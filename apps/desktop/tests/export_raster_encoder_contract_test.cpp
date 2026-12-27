@@ -187,6 +187,34 @@ int main() {
         );
     TIFFClose(high_bit_tiff);
 
+    QImage png_source = high_bit_image;
+    png_source.setDotsPerMeterX(14'173);
+    png_source.setDotsPerMeterY(14'173);
+    QBuffer png_destination;
+    if (!require(png_destination.open(QIODevice::WriteOnly), "PNG output opens for writing")) {
+        return EXIT_FAILURE;
+    }
+    BackendExportOptions png_options = high_bit_options;
+    png_options.format = QStringLiteral("png");
+    writeEncodedOutputRaster(png_destination, png_source, png_options);
+    const QImage decoded_png = QImage::fromData(png_destination.data(), "png");
+    const bool png_valid = require(decoded_png == png_source, "PNG preserves all RGB16 pixels")
+                           && require(
+                               decoded_png.colorSpace() == png_source.colorSpace(),
+                               "PNG preserves its Display P3 profile"
+                           )
+                           && require(
+                               decoded_png.dotsPerMeterX() == png_source.dotsPerMeterX()
+                                   && decoded_png.dotsPerMeterY() == png_source.dotsPerMeterY(),
+                               "PNG preserves print resolution"
+                           )
+                           && require(
+                               decoded_png.text(QStringLiteral("Author")) == options.creator
+                                   && decoded_png.text(QStringLiteral("Copyright"))
+                                          == options.copyright_notice,
+                               "PNG preserves the requested author and copyright"
+                           );
+
     bool rejected_fake_high_bit = false;
     try {
         QFile rejected_destination(root.filePath(QStringLiteral("fake-16.tif")));
@@ -209,7 +237,7 @@ int main() {
         final_write_failure.injected && rejected_final_write,
         "TIFF final directory write failure must prevent publication"
     );
-    return valid && high_bit_valid && final_write_valid
+    return valid && high_bit_valid && png_valid && final_write_valid
                    && require(
                        rejected_fake_high_bit,
                        "RGB8 input cannot be relabeled as a 16-bit TIFF"
