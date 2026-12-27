@@ -1,5 +1,6 @@
 #include "edit_preview_provider.hpp"
 
+#include "edit_detail_dust_view.hpp"
 #include "platform/edit_preview_texture_factory.hpp"
 
 #include <QBuffer>
@@ -355,15 +356,23 @@ QImage EditPreviewProvider::resolveImage(
             }
             return {};
         }
-        QImage image = rgb8_image(store_->detailSnapshot(ticket, generation));
-        if (image.isNull()) {
-            if (size != nullptr) {
-                *size = {};
-            }
-            return {};
+        auto snapshot = store_->detailSnapshot(ticket, generation);
+        QImage image;
+        if (!query.hasQueryItem(QStringLiteral("diagnostic"))) {
+            image = rgb8_image(std::move(snapshot));
+        } else if (
+            query.queryItemValue(QStringLiteral("diagnostic")) == QStringLiteral("dust")
+            && !snapshot.frame && !snapshot.bytes.isEmpty()
+        ) {
+            // Never materialize a native frame for this view. The immutable
+            // host tile stays alive throughout the asynchronous provider call.
+            image = edit_detail_dust_view(rgb8_image(snapshot), [&] {
+                const auto current = store_->detailSnapshot(ticket, generation);
+                return current.bytes.constData() == snapshot.bytes.constData();
+            });
         }
         if (size != nullptr) {
-            *size = image.size();
+            *size = image.isNull() ? QSize{} : image.size();
         }
         return image;
     }

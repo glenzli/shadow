@@ -27,6 +27,7 @@
 #include "review_travel_collection_coordinator.hpp"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -348,6 +349,7 @@ class ReviewController final : public QObject {
             remoteLibraryChanged
     )
     Q_PROPERTY(QAbstractItemModel* model READ model CONSTANT)
+    Q_PROPERTY(QObject* thumbnailProvider READ thumbnailProvider CONSTANT)
 
   public:
     explicit ReviewController(
@@ -358,6 +360,8 @@ class ReviewController final : public QObject {
         QObject* parent = nullptr
     );
     ~ReviewController() override;
+    [[nodiscard]] QObject* thumbnailProvider() const noexcept { return thumbnail_provider_; }
+    void setThumbnailProvider(QObject* provider) noexcept { thumbnail_provider_ = provider; }
 
     [[nodiscard]] bool busy() const noexcept;
     [[nodiscard]] bool scanning() const noexcept;
@@ -758,6 +762,7 @@ class ReviewController final : public QObject {
     void projectDecisionState(const BackendReviewDecisionState& state);
 
     std::shared_ptr<DesktopBackend> backend_;
+    QPointer<QObject> thumbnail_provider_;
     MapProviderPreferences* map_provider_preferences_ = nullptr;
     ReviewPhotoInspectionCoordinator photo_inspection_coordinator_;
     std::shared_ptr<ReviewFocusDetailStore> focus_detail_store_;

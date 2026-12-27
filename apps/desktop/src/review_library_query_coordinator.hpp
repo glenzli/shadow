@@ -156,6 +156,7 @@ class ReviewLibraryQueryCoordinator final : public QObject {
     bool has_more_ = false;
     bool append_pending_ = false;
     bool retained_import_window_ = false;
+    bool initial_import_visual_pending_ = false;
     int reset_target_rows_ = 96;
     PageKind active_page_kind_ = PageKind::InitialReset;
     QElapsedTimer request_clock_;

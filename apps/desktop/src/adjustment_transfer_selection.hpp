@@ -9,5 +9,6 @@
 namespace AdjustmentTransferSelection {
 [[nodiscard]] QVariantList options(const BackendGradeStack& stack);
 [[nodiscard]] AdjustmentTransferSource
-select(const AdjustmentTransferSource& source, const QVariantList& choices);
+select(const AdjustmentTransferSource& source, const QVariantList& choices,
+       bool match_reference = false);
 } // namespace AdjustmentTransferSelection

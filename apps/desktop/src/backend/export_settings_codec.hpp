@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QVariantMap>
+#include <QVector>
 
 #include <cstdint>
 
@@ -31,6 +32,8 @@ struct BackendExportOptions final {
 class ExportSettingsCodec final {
   public:
     [[nodiscard]] static BackendExportOptions fromVariantMap(const QVariantMap& values);
+    [[nodiscard]] static QVector<BackendExportOptions> selectedOutputs(const QVariantMap& values);
+    [[nodiscard]] static QString toJobJson(const QVector<BackendExportOptions>& outputs);
     [[nodiscard]] static BackendExportOptions fromDurableJson(const QString& settings_json);
     [[nodiscard]] static QString toDurableJson(const BackendExportOptions& options);
     [[nodiscard]] static QVariantMap

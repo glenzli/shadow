@@ -15,6 +15,9 @@ Item {
     property bool loadFailed: false
     property bool initialized: false
     readonly property bool ready: activeSlot >= 0
+    property bool dustViewEnabled: false
+
+    signal dustViewFailed()
 
     function stage() {
         const nextSource = String(tile.source || "")
@@ -71,4 +74,29 @@ Item {
 
     DetailImage { id: first; slotIndex: 0; objectName: "firstDetailSlot" }
     DetailImage { id: second; slotIndex: 1; objectName: "secondDetailSlot" }
+
+    // The diagnostic may only cover the exact tile currently on screen.
+    // Drop it immediately on replacement, even while the previous normal
+    // image is still visible. Leave pointer delivery to the repair overlay.
+    Image {
+        objectName: "detailDustView"
+        readonly property Image shownTile: surface.activeSlot === 0 ? first : second
+        x: shownTile.x
+        y: shownTile.y
+        width: shownTile.width
+        height: shownTile.height
+        source: surface.dustViewEnabled && surface.visible && surface.ready
+            && surface.pendingSlot < 0 && !surface.loadFailed
+            && String(shownTile.source) === surface.requestedSource
+            ? surface.requestedSource + (surface.requestedSource.includes("?") ? "&" : "?")
+                + "diagnostic=dust" : ""
+        visible: status === Image.Ready
+        enabled: false
+        fillMode: Image.Stretch
+        asynchronous: true
+        retainWhileLoading: false
+        cache: false
+        smooth: false
+        onStatusChanged: if (status === Image.Error) surface.dustViewFailed()
+    }
 }

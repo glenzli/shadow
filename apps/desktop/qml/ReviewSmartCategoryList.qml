@@ -126,10 +126,11 @@ ColumnLayout {
     ListView {
         id: categoryList
         Layout.fillWidth: true
+        visible: smartCategories.controller.hasPublishedResults
         Layout.preferredHeight: Math.min(contentHeight, 162)
         clip: true
         spacing: 1
-        model: smartCategories.controller.categories
+        model: visible ? smartCategories.controller.categories : []
 
         delegate: Rectangle {
             id: categoryRow

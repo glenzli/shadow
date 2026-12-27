@@ -143,6 +143,11 @@ QtObject {
     onSelectedInspectionChanged: Qt.callLater(refreshFocusDetail)
     onFocusDetailEnabledChanged: Qt.callLater(refreshFocusDetail)
 
+    property Timer navigationInspection: Timer {
+        interval: 180
+        onTriggered: selection.inspectPrimaryPhoto()
+    }
+
     readonly property int selectedPhotoCount:
         Object.keys(selectedPhotoTargets).length
 
@@ -289,6 +294,18 @@ QtObject {
     }
 
     function updatePrimaryPhoto(card) {
+        updatePrimary(card, false)
+    }
+
+    function inspectPrimaryPhoto() {
+        controller.clearFocusDetail()
+        if (selectedPhotoId.length > 0 && selectedSourceAvailable && !selectedIsRemote)
+            controller.requestPhotoInspection(selectedPhotoId, selectedRepresentationId)
+        else
+            controller.clearPhotoInspection()
+    }
+
+    function updatePrimary(card, deferInspection) {
         const identityChanged = selectedPhotoId !== card.photoId
             || selectedRepresentationId !== card.representationId
         const retainedRemoteInspection = !identityChanged && selectedIsRemote
@@ -347,17 +364,24 @@ QtObject {
         selectedHeight = card.visualHeight
         if (identityChanged) {
             primaryContextInvalidated()
-            controller.clearFocusDetail()
-            if (selectedSourceAvailable && !selectedIsRemote) {
-                controller.requestPhotoInspection(
-                    selectedPhotoId, selectedRepresentationId)
+            if (deferInspection) {
+                navigationInspection.restart()
             } else {
-                controller.clearPhotoInspection()
+                navigationInspection.stop()
+                inspectPrimaryPhoto()
             }
         }
     }
 
     function selectPhoto(card, modifiers) {
+        selectWithInspectionPolicy(card, modifiers, false)
+    }
+
+    function selectAdjacentPhoto(card) {
+        selectWithInspectionPolicy(card, Qt.NoModifier, true)
+    }
+
+    function selectWithInspectionPolicy(card, modifiers, deferInspection) {
         const modifierMask = Number(modifiers || 0)
         const additive = (modifierMask & Qt.ControlModifier) !== 0
             || (modifierMask & Qt.MetaModifier) !== 0
@@ -405,10 +429,11 @@ QtObject {
         selectedPhotoTargets = updated
         selectionAnchorPhotoId = card.photoId
         selectionAnchorRepresentationId = card.representationId
-        updatePrimaryPhoto(card)
+        updatePrimary(card, deferInspection)
     }
 
     function clearPrimaryPhoto() {
+        navigationInspection.stop()
         selectedPhotoId = ""
         selectedRepresentationId = ""
         selectedVisualHandle = ""
@@ -447,6 +472,8 @@ QtObject {
     }
 
     function refreshFocusDetail() {
+        if (navigationInspection.running)
+            return
         if (!focusDetailEnabled || selectedPhotoId.length === 0
                 || selectedPath.length === 0
                 || selectedIsRemote || !selectedSourceAvailable
@@ -475,6 +502,41 @@ QtObject {
             return
         }
         updatePrimaryPhoto(selectedPhotoTargets[keys[keys.length - 1]])
+    }
+
+    function refreshPrimaryVisual(card) {
+        if (!card || selectedPhotoId.length === 0 || card.photoId !== selectedPhotoId
+                || card.representationId !== selectedRepresentationId || !card.visualSource)
+            return
+
+        const visual = {
+            "visualHandle": String(card.visualHandle || ""),
+            "visualRole": String(card.visualRole || ""),
+            "visualSource": String(card.visualSource),
+            "visualAutoTransform": Boolean(card.visualAutoTransform),
+            "visualWidth": Number(card.visualWidth || 0),
+            "visualHeight": Number(card.visualHeight || 0)
+        }
+        if (selectedVisualHandle === visual.visualHandle && selectedRole === visual.visualRole
+                && selectedVisualSource === visual.visualSource
+                && selectedVisualAutoTransform === visual.visualAutoTransform
+                && selectedWidth === visual.visualWidth && selectedHeight === visual.visualHeight)
+            return
+
+        const key = selectionKey(selectedPhotoId, selectedRepresentationId)
+        const target = selectedPhotoTargets[key]
+        if (target !== undefined) {
+            const targets = Object.assign({}, selectedPhotoTargets)
+            targets[key] = Object.assign({}, target, visual)
+            selectedPhotoTargets = targets
+        }
+
+        selectedVisualHandle = visual.visualHandle
+        selectedRole = visual.visualRole
+        selectedVisualAutoTransform = visual.visualAutoTransform
+        selectedWidth = visual.visualWidth
+        selectedHeight = visual.visualHeight
+        selectedVisualSource = visual.visualSource
     }
 
     function reconcileSelection() {

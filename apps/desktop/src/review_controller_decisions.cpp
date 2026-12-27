@@ -22,8 +22,7 @@ void ReviewController::setPhotoFlag(const QString& photo_id, const QString& flag
         }
         return;
     }
-    const bool admitted = !scanning() && !refreshing() && !query_coordinator_.pageRunning()
-                          && !comparison_coordinator_.busy();
+    const bool admitted = !comparison_coordinator_.busy();
     static_cast<void>(decision_coordinator_.setFlag(photo_id, flag, admitted));
 }
 
@@ -39,8 +38,7 @@ void ReviewController::setPhotoRating(const QString& photo_id, const int rating)
         }
         return;
     }
-    const bool admitted = !scanning() && !refreshing() && !query_coordinator_.pageRunning()
-                          && !comparison_coordinator_.busy();
+    const bool admitted = !comparison_coordinator_.busy();
     static_cast<void>(decision_coordinator_.setRating(photo_id, rating, admitted));
 }
 
@@ -85,8 +83,7 @@ void ReviewController::setPhotoLiked(const QString& photo_id, const bool liked) 
 }
 
 void ReviewController::undoLastDecision() {
-    const bool admitted = !scanning() && !refreshing() && !query_coordinator_.pageRunning()
-                          && !comparison_coordinator_.busy();
+    const bool admitted = !comparison_coordinator_.busy();
     static_cast<void>(decision_coordinator_.undo(admitted));
 }
 

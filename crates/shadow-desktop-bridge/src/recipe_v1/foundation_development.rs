@@ -103,36 +103,6 @@ fn resolved_optics_settings(foundation: &PhotoFoundationNode) -> OpticsSettings 
     }
 }
 
-pub(crate) const fn preview_foundation_development_plan(
-    white_balance: RawWhiteBalance,
-) -> RawDevelopmentPlan {
-    foundation_development_plan(
-        RawDevelopmentPlan::preview(),
-        white_balance,
-        RawHighlightRecoveryIntent::ProviderDefault,
-    )
-}
-
-pub(crate) const fn detail_foundation_development_plan(
-    white_balance: RawWhiteBalance,
-) -> RawDevelopmentPlan {
-    foundation_development_plan(
-        RawDevelopmentPlan::detail(),
-        white_balance,
-        RawHighlightRecoveryIntent::ProviderDefault,
-    )
-}
-
-pub(crate) const fn export_foundation_development_plan(
-    white_balance: RawWhiteBalance,
-) -> RawDevelopmentPlan {
-    foundation_development_plan(
-        RawDevelopmentPlan::export_image(),
-        white_balance,
-        RawHighlightRecoveryIntent::ProviderDefault,
-    )
-}
-
 const fn foundation_development_plan(
     mut plan: RawDevelopmentPlan,
     white_balance: RawWhiteBalance,

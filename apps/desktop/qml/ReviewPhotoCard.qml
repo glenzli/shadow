@@ -10,6 +10,7 @@ Item {
 
     required property var workspace
     required property var entry
+    property bool upgradePreview: false
     readonly property int captionHeight: 48
     readonly property int surfaceRadius: 9
 
@@ -110,10 +111,8 @@ Item {
         }
     }
 
-    Component.onDestruction: {
-        cardMenu.releaseOwner(card)
-        smartFeedbackPopup.releaseOwner(card)
-    }
+    signal contextMenuRequested(Item anchor, real localX, real localY, var snapshot)
+    signal categoryCorrectionRequested(Item anchor, var snapshot)
 
     Accessible.role: Accessible.ListItem
     Accessible.name: title
@@ -162,27 +161,36 @@ Item {
             source: card.visualSource
             autoTransform: card.visualAutoTransform
             radius: card.surfaceRadius
-            // The card is an edge-to-edge browsing surface. Its geometry still
-            // follows visualWidth/visualHeight, while crop avoids letterboxed
-            // white gutters when metadata arrives late or is imperfect.
-            fillMode: Image.PreserveAspectCrop
+            // During import a new visual can arrive in a card with provisional
+            // geometry. Show the complete composition until the grid reflows.
+            fillMode: card.workspace.controller.scanning
+                ? Image.PreserveAspectFit : Image.PreserveAspectCrop
             asynchronous: true
             cache: true
-            // Fine foliage and fabric otherwise alias when a warm 1024px
-            // gallery texture is displayed as a much smaller card. Keep
-            // texture filtering stable while the SCALE control changes layout.
             smooth: true
             mipmap: true
-            // Gallery SCALE only changes layout geometry. It must not create a
-            // new image-provider request for every card while the thumb is
-            // dragged: that defeats both Qt's image cache and Shadow's local
-            // proxy cache. A fixed 1024px presentation layer remains sharp at
-            // the allowed gallery scale and reuses one decoded cache entry.
-            requestedSourceSize: Qt.size(1024, 1024)
+            requestedSourceSize: card.isRemote ? Qt.size(640, 640)
+                : Qt.size(Theme.reviewThumbnailEdge, Theme.reviewThumbnailEdge)
             opacity: card.sourceAvailable ? 1.0 : 0.46
 
             Behavior on opacity {
                 NumberAnimation { duration: 120 }
+            }
+        }
+
+        Loader {
+            id: largerThumbnail
+            anchors.fill: thumbnail
+            active: card.upgradePreview && !card.isRemote && thumbnail.status === Image.Ready
+            asynchronous: true
+            visible: item !== null && item.status === Image.Ready
+            sourceComponent: ShadowRoundedImage {
+                source: card.visualSource
+                autoTransform: card.visualAutoTransform
+                radius: thumbnail.radius
+                fillMode: thumbnail.fillMode
+                requestedSourceSize: Qt.size(320, 320)
+                opacity: thumbnail.opacity
             }
         }
 
@@ -426,19 +434,6 @@ Item {
             }
         }
 
-        ReviewPhotoContextMenu {
-            id: cardMenu
-            onSmartCategoryCorrectionRequested: {
-                smartFeedbackPopup.openFor(
-                    card, card.workspace, card.photoId,
-                    card.representationId, card.title)
-            }
-        }
-
-        ReviewSmartCategoryFeedbackPopup {
-            id: smartFeedbackPopup
-        }
-
         MouseArea {
             id: cardMouse
             anchors.fill: parent
@@ -450,14 +445,10 @@ Item {
                 const preserveSelection = mouse.button === Qt.RightButton
                     && card.selected
                 if (!preserveSelection)
-                    card.workspace.selectPhoto(card, mouse.modifiers)
+                    card.workspace.selectPhoto(card,
+                        mouse.button === Qt.RightButton ? Qt.NoModifier : mouse.modifiers)
                 if (mouse.button === Qt.RightButton) {
-                    card.workspace.controller.refreshSharedGradeNodes()
-                    cardMenu.openAt(
-                        cardMouse, mouse.x, mouse.y, card.workspace,
-                        card.photoId, card.locationId, card.title,
-                        card.sourcePath, card.sourceAvailable,
-                        card.liked, card.decisionFlag, card.isRemote,
+                    card.contextMenuRequested(cardMouse, mouse.x, mouse.y,
                         card.workspace.snapshotForCard(card))
                 }
             }
@@ -498,9 +489,8 @@ Item {
             accessibleName: toolTipText
             onClicked: {
                 card.workspace.selectPhoto(card, 0)
-                smartFeedbackPopup.openFor(
-                    smartCorrectionButton, card.workspace,
-                    card.photoId, card.representationId, card.title)
+                card.categoryCorrectionRequested(smartCorrectionButton,
+                    card.workspace.snapshotForCard(card))
             }
 
             Behavior on opacity { NumberAnimation { duration: 100 } }

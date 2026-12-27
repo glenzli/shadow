@@ -6,11 +6,7 @@
 
 use std::{
     path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::AtomicUsize,
-        mpsc::{self, SyncSender},
-    },
+    sync::{Arc, Mutex, atomic::AtomicUsize},
     thread::{self, JoinHandle},
 };
 
@@ -32,7 +28,7 @@ use super::{
     },
     pool::actor::decode_inspector_contract,
     runtime_state::DecodeInspectionState,
-    submission::{DecodeInspectionHandle, InspectionMessage, Message},
+    submission::{DecodeInspectionHandle, InspectionMessage},
     visual_cache::{
         VisualCacheContext, cache_embedded_preview, cache_generated_preview, cancelled_outcome,
         reuse_generated_proxy,
@@ -40,11 +36,12 @@ use super::{
     worker::{WorkerContext, inspect_source_and_record},
 };
 
-const QUICK_QUEUE_CAPACITY: usize = 32;
+const QUICK_QUEUE_CAPACITY: usize = 96;
+const REFINEMENT_QUEUE_CAPACITY: usize = 16_384;
 // Scheduling policy has its own owner; workers retain source/publication semantics.
-mod refinement_queue;
-use refinement_queue::RefinementQueue;
-pub use refinement_queue::{MAX_VISIBLE_REFINEMENTS, RefinementPriority};
+mod priority_queue;
+pub(super) use priority_queue::PriorityQueue;
+pub use priority_queue::{MAX_VISIBLE_REFINEMENTS, RefinementPriority};
 
 struct RefinementJob {
     inspection: InspectionMessage,
@@ -105,7 +102,8 @@ pub struct ProgressiveInspectionPool {
     handle: DecodeInspectionHandle,
     quick_workers: Vec<JoinHandle<()>>,
     refinement_workers: Vec<JoinHandle<()>>,
-    queue: Arc<RefinementQueue>,
+    quick_queue: Arc<PriorityQueue<InspectionMessage>>,
+    queue: Arc<PriorityQueue<RefinementJob>>,
     observer: Option<TechnicalObservationActor>,
 }
 
@@ -186,7 +184,10 @@ impl ProgressiveInspectionPool {
         }
         let refiners = inspectors.split_off(quick_count);
         let cache = ContentAddressedStore::open(cache_root)?;
-        let observer = TechnicalObservationActor::spawn_with_store(catalog.clone(), cache.clone())?;
+        let observer = TechnicalObservationActor::spawn_for_progressive_import(
+            catalog.clone(),
+            cache.clone(),
+        )?;
         let state = Arc::new(Mutex::new(DecodeInspectionState::default()));
         let services = Arc::new(Services {
             catalog,
@@ -195,11 +196,21 @@ impl ProgressiveInspectionPool {
             observer: observer.handle(),
             sink,
         });
-        let queue = Arc::new(RefinementQueue::new(priority));
+        let quick_queue = Arc::new(PriorityQueue::new(
+            priority.clone(),
+            QUICK_QUEUE_CAPACITY,
+            |inspection| inspection,
+        ));
+        let queue = Arc::new(PriorityQueue::new(
+            priority,
+            REFINEMENT_QUEUE_CAPACITY,
+            |job: &RefinementJob| &job.inspection,
+        ));
         let mut pool = Self {
             handle: DecodeInspectionHandle {
                 senders: Arc::from([]),
                 next_worker: Arc::new(AtomicUsize::new(0)),
+                priority_queue: Some(Arc::clone(&quick_queue)),
                 state,
                 provider_id: contract.provider_id,
                 provider_version: contract.provider_version,
@@ -214,51 +225,41 @@ impl ProgressiveInspectionPool {
             },
             quick_workers: Vec::new(),
             refinement_workers: Vec::new(),
+            quick_queue,
             queue,
             observer: Some(observer),
         };
         for (index, inspector) in refiners.into_iter().enumerate() {
             let services = Arc::clone(&services);
+            let quick_queue = Arc::clone(&pool.quick_queue);
             let queue = Arc::clone(&pool.queue);
             pool.refinement_workers.push(
                 thread::Builder::new()
                     .name(format!("shadow-import-refinement-{index}"))
                     .spawn(move || {
-                        guarded_worker(&services, &queue, || {
+                        guarded_worker(&services, &quick_queue, &queue, || {
                             run_refinement(inspector, &queue, &services)
                         })
                     })
                     .map_err(DecodeInspectionError::WorkerStart)?,
             );
         }
-        let mut senders: Vec<SyncSender<Message>> = Vec::new();
         for (index, inspector) in inspectors.into_iter().enumerate() {
-            let (sender, receiver) = mpsc::sync_channel(QUICK_QUEUE_CAPACITY.div_ceil(quick_count));
             let services = Arc::clone(&services);
+            let quick_queue = Arc::clone(&pool.quick_queue);
             let queue = Arc::clone(&pool.queue);
             let worker = thread::Builder::new()
                 .name(format!("shadow-import-quick-{index}"))
                 .spawn(move || {
-                    guarded_worker(&services, &queue, || {
+                    guarded_worker(&services, &quick_queue, &queue, || {
                         let mut inspector = inspector;
-                        while let Ok(message) = receiver.recv() {
-                            match message {
-                                Message::Inspect(inspection) => {
-                                    run_quick(&mut inspector, inspection, &queue, &services)
-                                }
-                                Message::Shutdown(response) => {
-                                    let _ = response.send(DecodePerformance::default());
-                                    break;
-                                }
-                            }
+                        while let Some(inspection) = quick_queue.pop() {
+                            run_quick(&mut inspector, inspection, &queue, &services);
                         }
                     })
                 })
                 .map_err(DecodeInspectionError::WorkerStart)?;
-            senders.push(sender);
             pool.quick_workers.push(worker);
-            // A partial spawn still owns every already-started worker's shutdown channel.
-            pool.handle.senders = senders.clone().into();
         }
         Ok(pool)
     }
@@ -279,22 +280,16 @@ impl ProgressiveInspectionPool {
     }
 
     fn stop_and_join(&mut self) -> Result<DecodeInspectionSummary, DecodeInspectionError> {
+        self.quick_queue.close();
         self.handle
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .stopping = true;
         let mut unavailable = false;
-        for sender in self.handle.senders.iter() {
-            let (sender_ack, _) = mpsc::sync_channel(1);
-            if sender.send(Message::Shutdown(sender_ack)).is_err() {
-                unavailable = true;
-            }
-        }
         for worker in self.quick_workers.drain(..) {
             unavailable |= worker.join().is_err();
         }
-        self.handle.senders = Arc::from([]);
         self.queue.close();
         for worker in self.refinement_workers.drain(..) {
             unavailable |= worker.join().is_err();
@@ -323,22 +318,28 @@ impl Drop for ProgressiveInspectionPool {
     }
 }
 
-fn guarded_worker(services: &Services, queue: &RefinementQueue, run: impl FnOnce()) {
+fn guarded_worker(
+    services: &Services,
+    quick_queue: &PriorityQueue<InspectionMessage>,
+    queue: &PriorityQueue<RefinementJob>,
+    run: impl FnOnce(),
+) {
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
+        quick_queue.close();
+        queue.close();
         let mut state = services
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.worker_panicked = true;
         state.stopping = true;
-        queue.close();
     }
 }
 
 fn run_quick(
     inspector: &mut impl DecodeInspector,
     inspection: InspectionMessage,
-    queue: &RefinementQueue,
+    queue: &PriorityQueue<RefinementJob>,
     services: &Services,
 ) {
     let mut performance = DecodePerformance::default();
@@ -382,7 +383,21 @@ fn run_quick(
         services.visual_context(&job),
         &services.state,
         &mut performance,
+        true,
     );
+    if let Some(preview @ PreviewCacheOutcome::StoredEmbeddedPreview { .. }) = job.fallback {
+        // A durable camera JPEG of sufficient size already has a Library frame.
+        // Full development stays available on entering Precision or exporting.
+        services.finish(
+            job.inspection,
+            Ok(DecodeInspectionOutcome::Recorded {
+                provider_id: job.provider_id,
+                provider_version: job.provider_version,
+                preview,
+            }),
+        );
+        return;
+    }
     if let Some(PreviewCacheOutcome::Discarded(reason)) = &job.fallback {
         let result = Ok(DecodeInspectionOutcome::Discarded(*reason));
         services.finish(job.inspection, result);
@@ -400,7 +415,7 @@ fn run_quick(
 
 fn run_refinement(
     mut inspector: impl DecodeInspector,
-    queue: &RefinementQueue,
+    queue: &PriorityQueue<RefinementJob>,
     services: &Services,
 ) {
     while let Some(mut job) = queue.pop() {

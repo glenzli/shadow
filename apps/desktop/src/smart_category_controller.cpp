@@ -356,6 +356,15 @@ void SmartCategoryController::ensureCurrent() {
         refresh();
 }
 
+void SmartCategoryController::notifyLibraryChanged() {
+    if (state_ == State::Running || state_ == State::Paused)
+        library_changed_during_run_ = true;
+    if (state_ == State::Ready) {
+        state_ = State::NeedsUpdate;
+        emit stateChanged();
+    }
+}
+
 void SmartCategoryController::refresh() {
     if (busy()) {
         refresh_queued_ = true;
@@ -653,7 +662,8 @@ void SmartCategoryController::restoreSnapshot() {
         } else if (snapshot.config_revision != current_revision) {
             state_ = State::NeedsUpdate;
         } else if (snapshot.status == QStringLiteral("complete")) {
-            state_ = adaptation_pending_ ? State::NeedsUpdate : State::Ready;
+            state_ = adaptation_pending_ || library_changed_during_run_
+                ? State::NeedsUpdate : State::Ready;
         } else if (snapshot.status == QStringLiteral("failed")) {
             state_ = State::Failed;
         } else {
@@ -685,6 +695,7 @@ void SmartCategoryController::startRun(const bool start_new, const bool clear_em
     }
     config_revision_ = configurationRevision();
     if (start_new) {
+        library_changed_during_run_ = false;
         generation_.clear();
         processed_photos_ = 0;
         total_photos_ = 0;

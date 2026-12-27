@@ -169,6 +169,7 @@ void JustifiedReviewLayoutModel::setSourceModel(QAbstractItemModel* const source
             full_rebuild_pending_ = false;
             append_pending_ = false;
             all_items_dirty_ = false;
+            visual_reflow_deferred_ = false;
             beginResetModel();
             source_model_ = nullptr;
             source_connections_.clear();
@@ -225,6 +226,21 @@ void JustifiedReviewLayoutModel::setSpacing(const int spacing) {
     spacing_ = normalized;
     rebuild();
     emit layoutChanged();
+}
+
+bool JustifiedReviewLayoutModel::streamingImport() const noexcept {
+    return streaming_import_;
+}
+
+void JustifiedReviewLayoutModel::setStreamingImport(const bool streaming) {
+    if (streaming_import_ == streaming) {
+        return;
+    }
+    streaming_import_ = streaming;
+    if (!streaming_import_ && visual_reflow_deferred_) {
+        requestRebuild();
+    }
+    emit streamingImportChanged();
 }
 
 QVariantList JustifiedReviewLayoutModel::sections() const {
@@ -313,6 +329,64 @@ QVariantList JustifiedReviewLayoutModel::sectionAnchors() const {
         );
     }
     return anchors;
+}
+
+QVariantList JustifiedReviewLayoutModel::browsingWindow(
+    int visible_first, int visible_last, int nearby_rows, const bool forward
+) const {
+    constexpr int max_entries = 96;
+    QVariantList results;
+    if (!source_model_ || rows_.isEmpty() || visible_first < 0 || visible_last < visible_first)
+        return results;
+    const auto roles = source_model_->roleNames();
+    const int photo_role = roles.key("photoId", -1);
+    const int representation_role = roles.key("representationId", -1);
+    const int visual_role = roles.key("visualSource", -1);
+    const int remote_role = roles.key("isRemote", -1);
+    if (photo_role < 0 || representation_role < 0 || visual_role < 0)
+        return results;
+
+    const int last_row = static_cast<int>(rows_.size()) - 1;
+    visible_first = std::min(visible_first, last_row);
+    visible_last = std::min(visible_last, last_row);
+    nearby_rows = std::clamp(nearby_rows, 0, 32);
+    const auto append = [&](const int row) {
+        if (row < 0 || row > last_row || results.size() >= max_entries)
+            return;
+        for (const QVariant& item : rows_.at(row).items) {
+            const auto geometry = item.toMap();
+            const auto source = source_model_->index(geometry.value(SOURCE_ROW_KEY).toInt(), 0);
+            const auto representation = geometry.value(QStringLiteral("representationId"));
+            // A stale position cannot warm a different photo. The next layout update
+            // can supply a fresh row without searching the whole model here.
+            if (!source.isValid() || source_model_->data(source, representation_role) != representation
+                || source_model_->data(source, photo_role) != geometry.value(QStringLiteral("photoId"))
+                || (remote_role >= 0 && source_model_->data(source, remote_role).toBool()))
+                continue;
+            results.append(QVariantMap{
+                {QStringLiteral("photoId"), geometry.value(QStringLiteral("photoId"))},
+                {QStringLiteral("representationId"), representation},
+                {QStringLiteral("visualSource"), source_model_->data(source, visual_role)},
+            });
+            if (results.size() >= max_entries)
+                return;
+        }
+    };
+    for (int row = visible_first; row <= visible_last && results.size() < max_entries; ++row)
+        append(row);
+    for (int distance = 1; distance <= nearby_rows && results.size() < max_entries; ++distance) {
+        append(forward ? visible_last + distance : visible_first - distance);
+        append(forward ? visible_first - distance : visible_last + distance);
+    }
+    return results;
+}
+
+QVariantList JustifiedReviewLayoutModel::browsingNeighbors(
+    const QString& photo_id, const QString& representation_id
+) const {
+    const auto position = item_positions_.value(photo_id + QChar{0x001f} + representation_id);
+    const int row = absoluteRow(position);
+    return browsingWindow(row, row, 5, true);
 }
 
 QVariantMap JustifiedReviewLayoutModel::navigationTarget(
@@ -489,7 +563,10 @@ QVariantMap JustifiedReviewLayoutModel::materializeItem(
         }
     }
     for (auto it = geometry.cbegin(); it != geometry.cend(); ++it) {
-        if (it.key() != SOURCE_ROW_KEY) {
+        const bool live_dimension =
+            (it.key() == QStringLiteral("visualWidth") || it.key() == QStringLiteral("visualHeight"))
+            && item.contains(it.key());
+        if (it.key() != SOURCE_ROW_KEY && !live_dimension) {
             item.insert(it.key(), it.value());
         }
     }
@@ -900,7 +977,11 @@ void JustifiedReviewLayoutModel::updateSourceItems(
         changed_rows.insert(index(absoluteRow(position.value()), 0));
     }
     pending_item_rows_.unite(changed_rows);
-    if (dimensions_changed || full_rebuild_pending_) {
+    if (dimensions_changed && streaming_import_ && sections_.isEmpty()) {
+        // Fill the existing cards as previews arrive. Rejustify once at the
+        // end of import so a late portrait cannot move the active culling row.
+        visual_reflow_deferred_ = true;
+    } else if (dimensions_changed || full_rebuild_pending_) {
         requestRebuild();
         return;
     }
@@ -918,6 +999,7 @@ void JustifiedReviewLayoutModel::rebuild() {
     rebuild_timer_.stop();
     full_rebuild_pending_ = false;
     append_pending_ = false;
+    visual_reflow_deferred_ = false;
     QVector<Row> next_rows;
     if (source_model_ != nullptr && available_width_ >= MIN_LAYOUT_WIDTH) {
         const int source_count = source_model_->rowCount();

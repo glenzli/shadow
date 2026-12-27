@@ -225,16 +225,23 @@ QVariantList AdjustmentTransferSelection::options(const BackendGradeStack& stack
 
 AdjustmentTransferSource AdjustmentTransferSelection::select(
     const AdjustmentTransferSource& source,
-    const QVariantList& choices
+    const QVariantList& choices,
+    bool match_reference
 ) {
     auto result = source;
     result.stack.grade_nodes.clear();
+    if (match_reference)
+        result.reference_stack = source.stack;
     QHash<QString, QSet<QString>> selected;
     for (const auto& value : choices) {
         const auto choice = value.toMap();
         const auto nodeId = choice.value("nodeId").toString();
-        for (const auto& key : choice.value("keys").toList())
-            selected[nodeId].insert(key.toString());
+        for (const auto& item : choice.value("keys").toList()) {
+            const auto key = item.toString();
+            if (match_reference && (key == "exposure" || key == "temperature" || key == "tint"))
+                continue;
+            selected[nodeId].insert(key);
+        }
     }
     for (const auto& node : source.stack.grade_nodes) {
         auto keys = selected.take(node.grade_node_id);
@@ -261,7 +268,7 @@ AdjustmentTransferSource AdjustmentTransferSelection::select(
             );
         result.stack.grade_nodes.push_back(std::move(copy));
     }
-    if (!selected.isEmpty() || result.stack.grade_nodes.isEmpty())
+    if (!selected.isEmpty() || (!match_reference && result.stack.grade_nodes.isEmpty()))
         throw std::invalid_argument(label(QT_TRANSLATE_NOOP(
                                               "AdjustmentTransferSelection",
                                               "Choose at least one modified adjustment setting."

@@ -22,8 +22,8 @@ namespace {
     return static_cast<int>(count);
 }
 
-[[nodiscard]] QString source_title(const BackendDurableExportItem& item) {
-    const QString title = QFileInfo(item.source_path).fileName();
+[[nodiscard]] QString output_title(const BackendDurableExportItem& item) {
+    const QString title = QFileInfo(item.output_path).fileName();
     return title.isEmpty() ? item.photo_id : title;
 }
 
@@ -111,9 +111,14 @@ ExportTaskResult ExportTaskRunner::runDurableExport(
 
             const auto item = backend->claimNextDurableExportItem();
             if (!item.has_value()) {
+                // The single startup drain can lose a claim to a terminal
+                // source or settings rejection inside the bridge. Count it
+                // once the queue is exhausted, never on pause or cancellation.
+                if (recover_existing)
+                    result.failed = std::max(result.failed, result.requested - result.completed);
                 break;
             }
-            const QString title = source_title(*item);
+            const QString title = output_title(*item);
             if (selected_job_id.isEmpty()) {
                 report_progress(
                     result.completed,

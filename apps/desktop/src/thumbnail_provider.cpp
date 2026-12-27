@@ -11,13 +11,42 @@
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QImageReader>
+#include <QMetaObject>
 #include <QMutexLocker>
+#include <QRunnable>
+#include <QSet>
+#include <QThread>
 
 #include <algorithm>
 #include <cstdint>
 #include <limits>
 
 namespace {
+
+constexpr int compact_preview_edge = 384;
+constexpr int gallery_preview_edge = 768;
+constexpr int prefetch_limit = 96;
+
+class ThumbnailResponse final : public QQuickImageResponse {
+  public:
+    void cancel() override {
+        cancelled.store(true, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] QQuickTextureFactory* textureFactory() const override {
+        return image_.isNull() ? nullptr : QQuickTextureFactory::textureFactoryForImage(image_);
+    }
+
+    void complete(QImage image) {
+        image_ = std::move(image);
+        emit finished();
+    }
+
+    std::atomic_bool cancelled{false};
+
+  private:
+    QImage image_;
+};
 
 [[nodiscard]] std::uint32_t unsigned_dimension(const int value) noexcept {
     return value > 0 ? static_cast<std::uint32_t>(value) : 0;
@@ -101,15 +130,101 @@ ThumbnailProvider::ThumbnailProvider(
     std::shared_ptr<DesktopBackend> backend,
     const ReviewModel* model
 )
-    : QQuickImageProvider(
-          QQuickImageProvider::Image,
-          QQmlImageProviderBase::ForceAsynchronousImageLoading
-      ),
-      backend_(std::move(backend)),
+    : backend_(std::move(backend)),
       model_(model) {
-    // A 1024px RGBA preview is roughly 4–8 MiB. 192 MiB keeps dozens of
-    // recently visible thumbnails warm without competing with edit previews.
+    // Slow inspection previews have their own worker so the compact images
+    // for browsing can continue to load when a large JPEG is in progress.
+    thumbnail_workers_.setMaxThreadCount(3);
+    large_preview_worker_.setMaxThreadCount(1);
+    prefetch_workers_.setMaxThreadCount(2);
+    prefetch_workers_.setThreadPriority(QThread::LowPriority);
     decoded_image_cache_.setMaxCost(192 * 1024);
+}
+
+ThumbnailProvider::~ThumbnailProvider() {
+    if (prefetch_cancelled_)
+        prefetch_cancelled_->store(true, std::memory_order_relaxed);
+    prefetch_workers_.clear();
+    prefetch_workers_.waitForDone();
+    thumbnail_workers_.waitForDone();
+    large_preview_worker_.waitForDone();
+}
+
+void ThumbnailProvider::prepareBrowsing(const QStringList& visual_sources, const int pixel_edge) {
+    const QString prefix = QStringLiteral("image://shadow/");
+    QStringList ids;
+    QSet<QString> unique;
+    const bool bounded_edge = pixel_edge > 0 && pixel_edge <= gallery_preview_edge;
+    for (const QString& source : visual_sources) {
+        if (!bounded_edge)
+            break;
+        if (ids.size() >= prefetch_limit)
+            break;
+        if (!source.startsWith(prefix))
+            continue;
+        const auto id = source.mid(prefix.size());
+        if (unique.contains(id))
+            continue;
+        const auto request = parseReviewVisualRequest(id);
+        if (!request || request->lifetime != ReviewVisualLifetime::Grid)
+            continue;
+        unique.insert(id);
+        ids.push_back(id);
+    }
+    if (ids == prefetch_ids_ && pixel_edge == prefetch_edge_)
+        return;
+    prefetch_ids_ = ids;
+    prefetch_edge_ = pixel_edge;
+    if (prefetch_cancelled_)
+        prefetch_cancelled_->store(true, std::memory_order_relaxed);
+    prefetch_workers_.clear();
+    prefetch_cancelled_ = std::make_shared<std::atomic_bool>(false);
+
+    const QSize requested_size{pixel_edge, pixel_edge};
+    for (const QString& id : ids) {
+        prefetch_workers_.start(QRunnable::create([this, id, requested_size, cancelled = prefetch_cancelled_] {
+            const auto request = parseReviewVisualRequest(id);
+            if (cancelled->load(std::memory_order_relaxed)
+                || !cachedImage(*request, requested_size).isNull())
+                return;
+            if (!loadImage(id, nullptr, requested_size, cancelled.get()).isNull())
+                ReviewDiagnostics::instance().count(ReviewDiagnostics::Counter::ThumbnailPrefetched);
+        }));
+    }
+}
+
+QQuickImageResponse* ThumbnailProvider::requestImageResponse(
+    const QString& id, const QSize& requested_size
+) {
+    auto* response = new ThumbnailResponse();
+    const auto request = parseReviewVisualRequest(id);
+    if (request && request->lifetime == ReviewVisualLifetime::Grid) {
+        QImage cached = cachedImage(*request, requested_size);
+        if (!cached.isNull()) {
+            ReviewDiagnostics::instance().count(ReviewDiagnostics::Counter::ThumbnailCacheHit);
+            QMetaObject::invokeMethod(response, [response, cached = std::move(cached)]() mutable {
+                response->complete(response->cancelled.load(std::memory_order_relaxed)
+                                       ? QImage{} : std::move(cached));
+            }, Qt::QueuedConnection);
+            return response;
+        }
+    }
+    const int edge = std::max(requested_size.width(), requested_size.height());
+    auto& pool = edge > 0 && edge <= gallery_preview_edge ? thumbnail_workers_ : large_preview_worker_;
+    const int priority = edge > 0 && edge <= compact_preview_edge ? 1 : 0;
+    pool.start(QRunnable::create([this, id, requested_size, response] {
+        response->complete(loadImage(id, nullptr, requested_size, &response->cancelled));
+    }), priority);
+    return response;
+}
+
+QImage ThumbnailProvider::cachedImage(
+    const ReviewVisualRequest& request, const QSize& requested_size
+) {
+    const auto key = cacheKey(request, requested_size);
+    const QMutexLocker lock(&decoded_image_cache_mutex_);
+    const auto* cached = decoded_image_cache_.object(key);
+    return cached ? *cached : QImage{};
 }
 
 QString ThumbnailProvider::cacheKey(
@@ -137,6 +252,13 @@ QImage ThumbnailProvider::requestImage(
     QSize* size,
     const QSize& requested_size
 ) {
+    return loadImage(id, size, requested_size, nullptr);
+}
+
+QImage ThumbnailProvider::loadImage(
+    const QString& id, QSize* size, const QSize& requested_size,
+    const std::atomic_bool* cancelled
+) {
     auto& diagnostics = ReviewDiagnostics::instance();
     const bool diagnose = diagnostics.enabled();
     QElapsedTimer clock;
@@ -150,22 +272,15 @@ QImage ThumbnailProvider::requestImage(
     if (!request) {
         return {};
     }
-    const auto generation_is_current = [this, &request]() {
-        return !request->requiresCurrentGeneration()
-            || model_->isGenerationCurrent(request->generation);
+    const auto generation_is_current = [this, &request, cancelled]() {
+        return (cancelled == nullptr || !cancelled->load(std::memory_order_relaxed))
+            && (!request->requiresCurrentGeneration() || model_->isGenerationCurrent(request->generation));
     };
     if (!generation_is_current()) {
         return {};
     }
     const QString cache_key = cacheKey(*request, requested_size);
-    QImage cached_image;
-    {
-        const QMutexLocker lock(&decoded_image_cache_mutex_);
-        if (const QImage* const cached = decoded_image_cache_.object(cache_key);
-            cached != nullptr) {
-            cached_image = *cached;
-        }
-    }
+    const QImage cached_image = cachedImage(*request, requested_size);
     if (!cached_image.isNull()) {
         if (size != nullptr) {
             *size = cached_image.size();
@@ -202,7 +317,10 @@ QImage ThumbnailProvider::requestImage(
     reader.setAutoTransform(true);
     const QSize original_size = reader.size();
     const QSize target_size = thumbnail_target_size(original_size, requested_size);
-    const QSize decode_size = thumbnail_decode_size(original_size, target_size);
+    const int requested_edge = std::max(requested_size.width(), requested_size.height());
+    const bool browsing = request->lifetime == ReviewVisualLifetime::Grid
+        && requested_edge > 0 && requested_edge <= gallery_preview_edge;
+    const QSize decode_size = browsing ? target_size : thumbnail_decode_size(original_size, target_size);
     if (decode_size.isValid() && decode_size != original_size) {
         reader.setScaledSize(decode_size);
     }
@@ -228,7 +346,8 @@ QImage ThumbnailProvider::requestImage(
     }
     diagnostics.record(
         ReviewDiagnostics::Stage::ThumbnailDecode,
-        diagnose ? clock.elapsed() - load_ms : 0
+        diagnose ? clock.elapsed() - load_ms : 0,
+        requested_edge
     );
 
     if (payload.requires_frame_receipt) {

@@ -66,10 +66,20 @@ set_tests_properties(shadow-desktop-storage-profiles-qml PROPERTIES
     add_executable(shadow-export-workflow-contract-test
         tests/export_workflow_contract_test.cpp)
     target_compile_features(shadow-export-workflow-contract-test PRIVATE cxx_std_20)
-    target_compile_definitions(shadow-export-workflow-contract-test PRIVATE
-        SHADOW_DESKTOP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(shadow-export-workflow-contract-test PRIVATE
-        Qt6::Quick Qt6::Qml Qt6::Test)
+        Qt6::Quick Qt6::Qml Qt6::QuickControls2 Qt6::Test)
+    qt_add_qml_module(shadow-export-workflow-contract-test
+        URI Shadow.ExportWorkflowContract VERSION 1.0 RESOURCE_PREFIX "/qt/qml" NO_PLUGIN
+        QML_FILES
+            qml/ExportDialog.qml qml/ExportActivityButton.qml qml/ExportPresetSidebar.qml
+            qml/ExportPresetMenus.qml qml/ExportSettingsPane.qml qml/ExportWatermarkPane.qml
+            qml/ShadowButton.qml qml/ShadowCheckBox.qml qml/ShadowComboBox.qml
+            qml/ShadowIcon.qml qml/ShadowIconButton.qml qml/ShadowInlineSlider.qml
+            qml/ShadowTabButton.qml qml/ShadowTextField.qml qml/Theme.qml)
+    qt_add_resources(shadow-export-workflow-contract-test export-workflow-icons
+        PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
+        FILES icons/check.svg icons/chevron-down.svg icons/clear.svg
+            icons/edit.svg icons/node-add.svg icons/trash.svg)
     add_test(NAME shadow-desktop-export-workflow-contract
         COMMAND shadow-export-workflow-contract-test)
     set_tests_properties(shadow-desktop-export-workflow-contract PROPERTIES

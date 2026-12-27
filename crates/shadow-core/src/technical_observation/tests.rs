@@ -82,7 +82,7 @@ fn detached_observation_failure_is_reported_on_shutdown() {
                 source,
                 artifact: preferred_artifact,
             }),
-            Completion::Detached,
+            Completion::Detached(ScanCancellation::new()),
         ))
         .expect("submit detached missing cache blob");
     assert!(matches!(
@@ -90,6 +90,40 @@ fn detached_observation_failure_is_reported_on_shutdown() {
         Err(TechnicalObservationError::Cache(_))
     ));
 
+    finish_fixture(catalog_actor, root);
+}
+
+#[test]
+fn cancelled_detached_work_does_not_open_its_cache_blob() {
+    let ObservationFixture {
+        root,
+        catalog_actor,
+        catalog,
+        cache_root,
+        source,
+        representation_id,
+        mut preferred_artifact,
+        ..
+    } = observation_fixture();
+    let observer = TechnicalObservationActor::spawn(catalog, cache_root).expect("start observer");
+    let cancellation = ScanCancellation::new();
+    cancellation.cancel();
+    preferred_artifact.blob_digest = [9; 32];
+    observer
+        .handle()
+        .sender
+        .send(Message::Observe(
+            Box::new(CachedArtifactRecord {
+                representation_id,
+                source,
+                artifact: preferred_artifact,
+            }),
+            Completion::Detached(cancellation),
+        ))
+        .expect("submit cancelled descriptor");
+    observer
+        .shutdown()
+        .expect("cancelled work never reads the missing blob");
     finish_fixture(catalog_actor, root);
 }
 

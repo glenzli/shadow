@@ -75,6 +75,30 @@ fn nearest_rank_percentiles_and_histogram_boundaries_are_explicit() {
 }
 
 #[test]
+fn selecting_multiple_ranks_matches_sorted_samples_with_ties() {
+    for len in [1, 2, 9, 101, 512] {
+        let mut samples = (0_u16..len)
+            .map(|i| f32::from((i * 37 + 13) % 43) / 43.0)
+            .collect::<Vec<_>>();
+        let mut sorted = samples.clone();
+        sorted.sort_unstable_by(f32::total_cmp);
+        let len = usize::from(len);
+        assert_eq!(
+            nearest_rank(&mut samples, 1, 100),
+            f64::from(sorted[(len - 1) / 100])
+        );
+        assert_eq!(
+            nearest_rank(&mut samples, 1, 2),
+            f64::from(sorted[(len - 1) / 2])
+        );
+        assert_eq!(
+            nearest_rank(&mut samples, 99, 100),
+            f64::from(sorted[(99 * len - 1) / 100])
+        );
+    }
+}
+
+#[test]
 fn near_black_and_white_thresholds_are_inclusive() {
     let samples = [0.0, 0.01, 0.02, 0.98, 0.99, 1.0];
     let metrics = observe_display_luma(plane(6, 1, 6, &samples))

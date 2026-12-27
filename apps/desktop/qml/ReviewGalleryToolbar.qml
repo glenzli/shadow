@@ -152,43 +152,6 @@ Rectangle {
 
         Item { Layout.fillWidth: true }
 
-        Item {
-            visible: toolbar.workspace.culling.candidateCount > 0
-            implicitWidth: 32
-            implicitHeight: 28
-
-            ShadowIconButton {
-                id: candidateArenaButton
-                anchors.centerIn: parent
-                source: "qrc:/icons/candidate.svg"
-                variant: ShadowIconButton.Tinted
-                enabled: toolbar.workspace.culling.canStartArena
-                toolTipText: enabled
-                    ? qsTr("Open the candidate duel")
-                    : qsTr("Add at least two photos to start the candidate duel")
-                accessibleName: toolTipText
-                onClicked: toolbar.workspace.culling.startArena()
-            }
-
-            Rectangle {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                width: Math.max(13, candidateCountLabel.implicitWidth + 5)
-                height: 13
-                radius: height / 2
-                color: candidateArenaButton.enabled ? Theme.accent : Theme.textDisabled
-
-                Label {
-                    id: candidateCountLabel
-                    anchors.centerIn: parent
-                    text: toolbar.workspace.culling.candidateCount
-                    color: Theme.accentSelectionText
-                    font.pixelSize: Theme.fontMicro
-                    font.weight: Font.Bold
-                }
-            }
-        }
-
         ShadowIconButton {
             source: "qrc:/icons/review-grid.svg"
             selected: toolbar.workspace.galleryPresentation

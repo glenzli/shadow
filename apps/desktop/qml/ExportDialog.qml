@@ -7,9 +7,12 @@ import QtQuick.Layouts
 
 Popup {
     id: dialog
+    objectName: "exportDialog"
 
     required property var exportController
     property var targets: []
+    readonly property bool versionExport: targets.length === 1
+        && targets[0].recipeCommitId !== undefined
 
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2)
@@ -31,6 +34,15 @@ Popup {
         open();
     }
 
+    function selectedOptions() {
+        return presetSidebar.selectedOptions()
+    }
+
+    function startInFolder(folder) {
+        if (exportStart.enabled)
+            exportController.startExport(targets, folder, selectedOptions())
+    }
+
     background: Rectangle {
         radius: Theme.controlRadius + 2
         color: Theme.panelRaised
@@ -41,7 +53,7 @@ Popup {
     FolderDialog {
         id: destinationFolderDialog
         title: qsTr("Choose export folder")
-        onAccepted: dialog.exportController.startExport(dialog.targets, selectedFolder, exportSettings.options())
+        onAccepted: dialog.startInFolder(selectedFolder)
     }
 
     contentItem: ColumnLayout {
@@ -65,8 +77,14 @@ Popup {
                     font.weight: Font.DemiBold
                 }
                 Label {
-                    text: qsTr("%L1 selected photos").arg(dialog.exportController.busy
-                        ? dialog.exportController.totalCount : dialog.targets.length)
+                    objectName: "exportSelectionLabel"
+                    Layout.fillWidth: true
+                    text: dialog.versionExport
+                        ? qsTr("Saved version · %1").arg(dialog.targets[0].versionName)
+                        : qsTr("%L1 selected photos").arg(dialog.targets.length)
+                    visible: dialog.targets.length > 0
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontMeta
                 }
@@ -77,6 +95,18 @@ Popup {
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
+            }
+
+            Label {
+                objectName: "exportFileCount"
+                visible: dialog.exportController.busy || presetSidebar.multiple
+                text: dialog.exportController.busy
+                    ? qsTr("%L1 files").arg(dialog.exportController.totalCount)
+                    : qsTr("%L1 presets · %L2 files").arg(presetSidebar.outputCount)
+                        .arg(dialog.targets.length * presetSidebar.outputCount)
+                color: Theme.textSecondary
+                font.pixelSize: Theme.fontSection
+                font.weight: Font.Medium
             }
 
             ShadowIconButton {
@@ -100,9 +130,11 @@ Popup {
 
             ExportPresetSidebar {
                 id: presetSidebar
+                objectName: "exportPresetSidebar"
                 Layout.preferredWidth: 220
                 Layout.fillHeight: true
                 exportController: dialog.exportController
+                rasterOnly: dialog.versionExport
                 optionProvider: function() { return exportSettings.options() }
                 onPresetActivated: preset => exportSettings.applyPreset(preset)
             }
@@ -115,9 +147,11 @@ Popup {
 
             ExportSettingsPane {
                 id: exportSettings
+                objectName: "exportSettingsPane"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 exportController: dialog.exportController
+                rasterOnly: dialog.versionExport
             }
         }
 
@@ -261,9 +295,13 @@ Popup {
             }
 
             ShadowButton {
+                id: exportStart
+                objectName: "exportStartButton"
                 text: dialog.exportController.busy ? qsTr("EXPORTING…") : qsTr("EXPORT")
                 variant: ShadowButton.Primary
                 enabled: !dialog.exportController.busy && dialog.targets.length > 0
+                    && presetSidebar.outputCount > 0
+                    && (!dialog.versionExport || exportSettings.format !== "dng")
                 onClicked: destinationFolderDialog.open()
             }
         }

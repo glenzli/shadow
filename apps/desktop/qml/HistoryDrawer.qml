@@ -14,6 +14,8 @@ Drawer {
 
     property string photoTitle: ""
     property int scopeIndex: 0
+    property bool exportBusy: false
+    signal exportVersionRequested(var target)
     readonly property string loadedCommitId: editor.versionDraft
         ? editor.editBaseCommitId : ""
 
@@ -428,20 +430,52 @@ Drawer {
                                 wrapMode: Text.WordWrap
                             }
 
-                            Label {
+                            RowLayout {
+                                id: versionActions
                                 Layout.fillWidth: true
-                                text: qsTr("%1 · %L2 parent(s)")
-                                    .arg(drawer.dateText(photoRow.createdAtMs))
-                                    .arg(photoRow.parentCommitIds.length)
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontCaption
-                                elide: Text.ElideRight
+                                spacing: 8
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("%1 · %L2 parent(s)")
+                                        .arg(drawer.dateText(photoRow.createdAtMs))
+                                        .arg(photoRow.parentCommitIds.length)
+                                    color: Theme.textMuted
+                                    font.pixelSize: Theme.fontCaption
+                                    elide: Text.ElideRight
+                                }
+
+                                ShadowButton {
+                                    id: exportVersionButton
+                                    objectName: "exportPhotoVersion-" + photoRow.commitId
+                                    visible: drawer.canUsePhotoEditor && photoRow.isNamed
+                                    enabled: visible && !drawer.exportBusy && !drawer.editor.stateBusy
+                                        && Boolean(drawer.editor.representationId)
+                                        && Boolean(drawer.editor.sourcePath)
+                                    compact: true
+                                    text: qsTr("Export version…")
+                                    toolTipText: qsTr("Export this version without loading it or changing your current edits.")
+                                    onClicked: {
+                                        // Capture values now. History can refresh or the editor can
+                                        // move on while the destination dialog is open.
+                                        drawer.exportVersionRequested({
+                                            "photoId": drawer.editor.photoId,
+                                            "sourcePath": drawer.editor.sourcePath,
+                                            "representationId": drawer.editor.representationId,
+                                            "title": drawer.editor.title,
+                                            "recipeCommitId": photoRow.commitId,
+                                            "versionName": photoRow.name
+                                        })
+                                    }
+                                }
                             }
                         }
 
                         MouseArea {
                             objectName: "loadPhotoHistory-" + photoRow.commitId
                             anchors.fill: parent
+                            // Keep the action row out of the load hit area even while export is busy.
+                            anchors.bottomMargin: exportVersionButton.visible ? versionActions.height + 11 : 0
                             enabled: photoRow.canLoad
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: drawer.loadPhotoVersion(photoRow.commitId)

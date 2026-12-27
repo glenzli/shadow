@@ -15,6 +15,9 @@ Item {
     property bool includeColorLabels: true
 
     readonly property bool decisionEnabled: review.canMutateDecision
+    readonly property bool organizationEnabled: decisionEnabled
+        && !review.controller.scanning && !review.controller.refreshing
+        && !review.controller.busy && !review.controller.loadingMore
         && review.selectedPhotoCount === 1
     readonly property int controlSize: 28
 
@@ -140,7 +143,7 @@ Item {
                 ? qsTr("Remove Like from selected photo")
                 : qsTr("Like selected photo")
             accessibleName: toolTipText
-            enabled: root.decisionEnabled
+            enabled: root.organizationEnabled
             onClicked: {
                 root.review.controller.setPhotoLiked(
                     root.review.selectedPhotoId, !root.review.selectedLiked)
@@ -152,31 +155,6 @@ Item {
             Layout.preferredWidth: 1
             Layout.preferredHeight: 17
             color: Theme.border
-        }
-
-        ShadowIconButton {
-            focusPolicy: Qt.TabFocus
-            buttonSize: root.controlSize
-            iconSize: 16
-            source: "qrc:/icons/candidate.svg"
-            selected: root.review.culling.containsCandidate(
-                root.review.selectedVisualSnapshot())
-            selectedSurfaceColor: Theme.accentSurface
-            selectedHoverSurfaceColor: Theme.accentSurface
-            selectedPressedSurfaceColor: Theme.accentSurfacePressed
-            selectedIconColor: Theme.accentSelectionText
-            toolTipText: selected
-                ? qsTr("Remove selected photo from candidates")
-                : qsTr("Add selected photo to candidates (C)")
-            accessibleName: toolTipText
-            enabled: root.review.selectedPhotoCount === 1
-                && root.review.selectedVisualSource.length > 0
-                && !root.review.comparison.compareMode
-                && !root.review.culling.arenaActive
-            onClicked: {
-                root.review.toggleSelectedCandidate()
-                root.review.focusGallery()
-            }
         }
 
         Rectangle {
@@ -201,7 +179,7 @@ Item {
                 selected: root.review.selectedColorLabel === modelData.value
                 toolTipText: qsTr("Set color label: %1").arg(modelData.name)
                 accessibleName: toolTipText
-                enabled: root.decisionEnabled
+                enabled: root.organizationEnabled
                 onClicked: {
                     root.review.controller.setPhotoColorLabel(
                         root.review.selectedPhotoId,

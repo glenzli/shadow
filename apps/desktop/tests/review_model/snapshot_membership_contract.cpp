@@ -1,5 +1,7 @@
 #include "review_model_fixture.hpp"
 
+#include <QSortFilterProxyModel>
+
 namespace review_model_test {
 
 void snapshot_reconciliation_moves_rows_without_losing_persistent_identity() {
@@ -124,6 +126,89 @@ void prefix_reconciliation_updates_the_front_without_dropping_loaded_tail() {
     require(
         ids.size() == 5 && QSet<QString>(ids.cbegin(), ids.cend()).size() == 5,
         "the final presented prefix and tail must contain no duplicate photo id"
+    );
+}
+
+void large_reorder_publishes_one_layout_and_preserves_photo_identity() {
+    QVector<ReviewItem> original;
+    for (int row = 0; row < 64; ++row) {
+        const auto key = QByteArray::number(row);
+        auto item = keyed_item(key.constData(), key.constData());
+        if (row > 0)
+            item.color_label = QStringLiteral("blue");
+        original.push_back(std::move(item));
+    }
+    ReviewModel model;
+    model.replace({}, 40);
+    ModelSignalCounts observed;
+    observe_model(model, observed);
+    require(model.reconcileSnapshot(original, 40), "the initial page must reconcile");
+    require(
+        observed.inserted == 1 && observed.inserted_rows == 64 && observed.resets == 0,
+        "an empty gallery publishes its first page in one insertion"
+    );
+    observed = {};
+
+    QSortFilterProxyModel proxy;
+    proxy.setSourceModel(&model);
+    proxy.setFilterRole(ReviewModel::ColorLabelRole);
+    proxy.setFilterFixedString(QStringLiteral("blue"));
+    const QPersistentModelIndex stable(model.index(22, 0));
+    const QPersistentModelIndex stable_proxy(proxy.mapFromSource(stable));
+    const QPersistentModelIndex removed(model.index(11, 0));
+    const QPersistentModelIndex filtered_out(proxy.mapFromSource(model.index(41, 0)));
+    QPersistentModelIndex registered_during_layout;
+    int layout_changes = 0;
+    QObject::connect(&model, &QAbstractItemModel::layoutAboutToBeChanged, [&] {
+        registered_during_layout =
+            model.index(model.rowOfPhoto(QStringLiteral("19-photo"), QStringLiteral("19")), 0);
+    });
+    QObject::connect(&model, &QAbstractItemModel::layoutChanged, [&] { ++layout_changes; });
+
+    auto newest = keyed_item("new", "New arrival");
+    newest.color_label = QStringLiteral("blue");
+    QVector<ReviewItem> replacement{newest};
+    for (int row = 63; row >= 0; --row) {
+        if (row == 11)
+            continue;
+        auto item = original.at(row);
+        if (row == 0)
+            item.color_label = QStringLiteral("blue");
+        if (row == 41)
+            item.color_label = QStringLiteral("red");
+        if (row == 22) {
+            item.decision_head_sequence = 4;
+            item.decision_flag = QStringLiteral("picked");
+        }
+        replacement.push_back(std::move(item));
+    }
+    require(model.reconcileSnapshot(replacement, 40), "a mixed large snapshot must reconcile");
+    require(
+        layout_changes == 1 && observed.moved == 0 && observed.resets == 0
+            && observed.inserted_rows == 1 && observed.removed_rows == 1 && observed.changed == 3,
+        "a large reorder must publish one permutation and exact membership and data changes"
+    );
+    for (int row = 0; row < model.rowCount(); ++row) {
+        require(
+            value(model, row, ReviewModel::PhotoIdRole).toString() == replacement.at(row).photo_id,
+            "the final catalog order must match the snapshot"
+        );
+    }
+    require(
+        stable.isValid() && stable.data(ReviewModel::PhotoIdRole) == QStringLiteral("22-photo")
+            && stable_proxy.isValid() && proxy.mapToSource(stable_proxy) == stable
+            && registered_during_layout.isValid()
+            && registered_during_layout.data(ReviewModel::PhotoIdRole) == QStringLiteral("19-photo")
+            && !removed.isValid() && !filtered_out.isValid(),
+        "existing and newly registered persistent indexes must follow their logical photos"
+    );
+    const auto moved_state = model.decisionFor(QStringLiteral("22-photo"));
+    require(
+        proxy.rowCount() == 63 && proxy.mapFromSource(model.index(63, 0)).isValid() && moved_state
+            && moved_state->head_sequence == 4
+            && model.updateDecision(QStringLiteral("22-photo"), 5, QStringLiteral("picked"), 3)
+            && stable.data(ReviewModel::DecisionRatingRole).toInt() == 3,
+        "proxy membership and later decision writes must use the final row indexes"
     );
 }
 

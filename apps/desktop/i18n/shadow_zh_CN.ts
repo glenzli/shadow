@@ -5,13 +5,13 @@
     <name>AdjustmentTransferBar</name>
     <message>
         <location filename="../qml/AdjustmentTransferBar.qml" line="96"/>
-        <source>Copy style…</source>
-        <translation>复制样式…</translation>
+        <source>Copy style or reference…</source>
+        <translation>复制风格或参考片…</translation>
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferBar.qml" line="98"/>
-        <source>Choose adjustment nodes and modified settings to copy</source>
-        <translation>选择要复制的调整节点和已修改设置</translation>
+        <source>Choose a style, a lighting reference, or both</source>
+        <translation>可选择风格、光线参考，或同时选择两项</translation>
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferBar.qml" line="118"/>
@@ -30,8 +30,8 @@
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferBar.qml" line="134"/>
-        <source>Append copied adjustments to the selected photos; the source photo is excluded</source>
-        <translation>向所选照片添加已复制的调整，不包含来源照片</translation>
+        <source>Apply to the selected photos other than the source</source>
+        <translation>应用于所选目标片，跳过来源照片</translation>
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferBar.qml" line="143"/>
@@ -68,6 +68,14 @@
         <location filename="../qml/AdjustmentTransferBar.qml" line="201"/>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
+    </message>
+    <message>
+        <source>Apply reference</source>
+        <translation>应用参考片</translation>
+    </message>
+    <message>
+        <source>Match this photo to the copied reference</source>
+        <translation>根据参考片匹配这张照片的光线</translation>
     </message>
 </context>
 <context>
@@ -196,6 +204,18 @@
         <source>Adjustments saved; preview could not be refreshed · %1</source>
         <translation>调整已保存；预览更新失败 · %1</translation>
     </message>
+    <message>
+        <source>Copy cancelled</source>
+        <translation>已取消复制</translation>
+    </message>
+    <message>
+        <source>Lighting reference · %1</source>
+        <translation>光线参考 · %1</translation>
+    </message>
+    <message>
+        <source>Lighting kept</source>
+        <translation>已保留原有光线</translation>
+    </message>
 </context>
 <context>
     <name>AdjustmentTransferDialog</name>
@@ -206,8 +226,8 @@
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferDialog.qml" line="92"/>
-        <source>Copy style</source>
-        <translation>复制样式</translation>
+        <source>Copy style or reference</source>
+        <translation>复制风格或参考片</translation>
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferDialog.qml" line="113"/>
@@ -251,11 +271,6 @@
         <translation>复制的节点会添加到每张目标照片，原有编辑会被保留。</translation>
     </message>
     <message>
-        <location filename="../qml/AdjustmentTransferDialog.qml" line="157"/>
-        <source>Only modified settings are shown</source>
-        <translation>仅显示已修改的设置</translation>
-    </message>
-    <message>
         <location filename="../qml/AdjustmentTransferDialog.qml" line="164"/>
         <source>Select all</source>
         <translation>全选</translation>
@@ -282,8 +297,8 @@
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferDialog.qml" line="266"/>
-        <source>RAW development, crop, repair, and other structural edits are not copied.</source>
-        <translation>不复制 RAW 显影、裁切、修补等照片自身的编辑。</translation>
+        <source>Each photo keeps its own crop, repairs and other structural edits.</source>
+        <translation>每张照片都保留自己的裁剪、修复和其他结构性编辑。</translation>
     </message>
     <message>
         <location filename="../qml/AdjustmentTransferDialog.qml" line="282"/>
@@ -354,6 +369,34 @@
         <location filename="../qml/AdjustmentTransferDialog.qml" line="454"/>
         <source>Copy</source>
         <translation>复制</translation>
+    </message>
+    <message>
+        <source>Adds a small exposure correction based on the destination preview, before applying the style.</source>
+        <translation>根据目标照片的预览做小幅曝光补偿，再应用风格。</translation>
+    </message>
+    <message>
+        <source>Adjust exposure for each destination photo</source>
+        <translation>逐张调整目标照片的曝光</translation>
+    </message>
+    <message>
+        <source>Style only</source>
+        <translation>仅选风格</translation>
+    </message>
+    <message>
+        <source>Match exposure and white balance to this photo</source>
+        <translation>按此参考片匹配曝光和白平衡</translation>
+    </message>
+    <message>
+        <source>Measures each photo separately. Works best for related scenes, and protects highlights and photos without a reliable neutral sample.</source>
+        <translation>逐张测量，适合同一组场景。保护高光，缺少可靠中性色时保留原白平衡。</translation>
+    </message>
+    <message>
+        <source>Each photo gets its own RAW white balance and an editable exposure layer when needed.</source>
+        <translation>逐张匹配 RAW 白平衡，需要时添加可编辑的曝光层。</translation>
+    </message>
+    <message>
+        <source>Copy reference</source>
+        <translation>复制参考片</translation>
     </message>
 </context>
 <context>
@@ -489,6 +532,58 @@
         <location filename="../src/adjustment_transfer_operations.cpp" line="564"/>
         <source>prepared Recipe plan is no longer available</source>
         <translation>已准备的配方适配方案已失效</translation>
+    </message>
+    <message>
+        <source>Auto exposure</source>
+        <translation>自动曝光</translation>
+    </message>
+    <message>
+        <source>Could not measure lighting from the photo preview</source>
+        <translation>无法从照片预览测量光线</translation>
+    </message>
+    <message>
+        <source>the exposure layer and style would exceed the 16-layer limit</source>
+        <translation>曝光层和风格层合计将超过 16 层上限</translation>
+    </message>
+    <message>
+        <source>White balance kept · no reliable RAW neutral sample</source>
+        <translation>保留白平衡 · 缺少可靠的 RAW 中性色样本</translation>
+    </message>
+    <message>
+        <source>White balance already close</source>
+        <translation>白平衡已接近</translation>
+    </message>
+    <message>
+        <source>RAW white balance %L1 K · tint %L2</source>
+        <translation>RAW 白平衡 %L1 K · 色调 %L2</translation>
+    </message>
+    <message>
+        <source>White balance kept · highlight protection</source>
+        <translation>保留白平衡 · 保护高光</translation>
+    </message>
+    <message>
+        <source>Exposure kept · insufficient midtone detail</source>
+        <translation>保留曝光 · 中间调细节不足</translation>
+    </message>
+    <message>
+        <source>Exposure already close</source>
+        <translation>曝光已接近</translation>
+    </message>
+    <message>
+        <source>Exposure kept · adjustment stack is full</source>
+        <translation>保留曝光 · 调整层已满</translation>
+    </message>
+    <message>
+        <source>Match reference exposure</source>
+        <translation>匹配参考片曝光</translation>
+    </message>
+    <message>
+        <source>Exposure %L1 EV</source>
+        <translation>曝光 %L1 EV</translation>
+    </message>
+    <message>
+        <source>Exposure kept · brightness or highlight check</source>
+        <translation>保留曝光 · 亮度或高光校验未通过</translation>
     </message>
 </context>
 <context>
@@ -2742,11 +2837,6 @@
         <translation>请选择要复制的调色节点。</translation>
     </message>
     <message>
-        <location filename="../src/edit_adjustment_transfer.cpp" line="38"/>
-        <source>This photo has no adjustment nodes to copy.</source>
-        <translation>这张照片没有可复制的调色节点。</translation>
-    </message>
-    <message>
         <location filename="../src/edit_shared_grade_link.cpp" line="37"/>
         <source>Open an editable photo before sharing adjustments.</source>
         <translation>请先打开可编辑的照片，再共享调整。</translation>
@@ -3822,18 +3912,18 @@ R %2 · G %3 · B %4</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="306"/>
-        <source>Queueing %1 photos…</source>
-        <translation>正在将 %1 张照片加入队列…</translation>
+        <source>Queueing %1 files…</source>
+        <translation>正在将 %1 个文件加入队列…</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="352"/>
-        <source>Cancelling after the current photo…</source>
-        <translation>将在当前照片完成后取消…</translation>
+        <source>Cancelling after the current file…</source>
+        <translation>将在当前文件完成后取消…</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="422"/>
-        <source>Exports paused · remaining photos will resume when this library reopens</source>
-        <translation>导出已暂停 · 重开此资料库时将继续导出剩余照片</translation>
+        <source>Exports paused · remaining files will resume when this library reopens</source>
+        <translation>导出已暂停 · 重开此资料库时将继续导出剩余文件</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="428"/>
@@ -3847,8 +3937,8 @@ R %2 · G %3 · B %4</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="436"/>
-        <source>Resumed %1 photos · %2 need attention</source>
-        <translation>已恢复 %1 张照片 · %2 张需要处理</translation>
+        <source>Resumed %1 files · %2 need attention</source>
+        <translation>已恢复 %1 个文件 · %2 个需要处理</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="441"/>
@@ -3863,27 +3953,27 @@ R %2 · G %3 · B %4</translation>
     <message>
         <location filename="../src/export_controller.cpp" line="451"/>
         <source>Export cancelled · %1 exported · %2 failed</source>
-        <translation>导出已取消 · 已导出 %1 张 · %2 张失败</translation>
+        <translation>导出已取消 · 已导出 %1 个文件 · %2 个失败</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="456"/>
-        <source>Exported %1 photos · %2 need attention</source>
-        <translation>已导出 %1 张照片 · %2 张需要处理</translation>
+        <source>Exported %1 files · %2 need attention</source>
+        <translation>已导出 %1 个文件 · %2 个需要处理</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="461"/>
-        <source>Exported %1 photos</source>
-        <translation>已导出 %1 张照片</translation>
+        <source>Exported %1 files</source>
+        <translation>已导出 %1 个文件</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="466"/>
-        <source>Exported %1 photos · %2 failed</source>
-        <translation>已导出 %1 张照片 · %2 张失败</translation>
+        <source>Exported %1 files · %2 failed</source>
+        <translation>已导出 %1 个文件 · %2 个失败</translation>
     </message>
     <message>
         <location filename="../src/export_controller.cpp" line="506"/>
         <source>Exporting %1 of %2 · %3</source>
-        <translation>正在导出第 %1 / %2 张 · %3</translation>
+        <translation>正在导出第 %1 / %2 个文件 · %3</translation>
     </message>
     <message>
         <location filename="../src/export_preset_store.cpp" line="22"/>
@@ -3904,6 +3994,18 @@ R %2 · G %3 · B %4</translation>
         <location filename="../src/export_preset_store.cpp" line="31"/>
         <source>Print TIFF</source>
         <translation>打印 TIFF</translation>
+    </message>
+    <message>
+        <source>This version is missing its photo or source. Reopen History and try again.</source>
+        <translation>此版本缺少照片或来源信息。请重新打开历史记录后重试。</translation>
+    </message>
+    <message>
+        <source>Choose JPEG, PNG, or TIFF to export a saved version.</source>
+        <translation>导出已保存的版本时，请选择 JPEG、PNG 或 TIFF。</translation>
+    </message>
+    <message>
+        <source>Check the settings for each export preset.</source>
+        <translation>请检查各导出预设的设置。</translation>
     </message>
 </context>
 <context>
@@ -4190,6 +4292,26 @@ R %2 · G %3 · B %4</translation>
         <location filename="../qml/ExportDialog.qml" line="264"/>
         <source>EXPORTING…</source>
         <translation>正在导出…</translation>
+    </message>
+    <message>
+        <source>Saved version · %1</source>
+        <translation>已保存的版本 · %1</translation>
+    </message>
+    <message>
+        <source>Multiple presets</source>
+        <translation>同时导出多个预设</translation>
+    </message>
+    <message>
+        <source>Select a row to edit its settings. Each checked preset creates a file.</source>
+        <translation>点击预设可调整设置，每个勾选的预设各导出一个文件。</translation>
+    </message>
+    <message>
+        <source>%L1 presets · %L2 files</source>
+        <translation>%L1 套预设 · %L2 个文件</translation>
+    </message>
+    <message>
+        <source>%L1 files</source>
+        <translation>%L1 个文件</translation>
     </message>
 </context>
 <context>
@@ -4655,6 +4777,14 @@ R %2 · G %3 · B %4</translation>
         <location filename="../qml/HistoryDrawer.qml" line="727"/>
         <source>Load more references</source>
         <translation>加载更多引用</translation>
+    </message>
+    <message>
+        <source>Export version…</source>
+        <translation>导出此版本…</translation>
+    </message>
+    <message>
+        <source>Export this version without loading it or changing your current edits.</source>
+        <translation>直接导出此版本，保留当前编辑状态。</translation>
     </message>
 </context>
 <context>
@@ -8930,26 +9060,6 @@ R %2 · G %3 · B %4</translation>
         <translation>曝光</translation>
     </message>
     <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="176"/>
-        <source>NODES</source>
-        <translation>节点</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="183"/>
-        <source>GRADES %L1 / %L2</source>
-        <translation>调整节点 %L1 / %L2</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="194"/>
-        <source>Add an adjustment or open a structural tool</source>
-        <translation>添加调整节点或打开结构工具</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="195"/>
-        <source>Add node</source>
-        <translation>添加节点</translation>
-    </message>
-    <message>
         <location filename="../qml/PrecisionGradeNodePane.qml" line="204"/>
         <source>Import / export grading…</source>
         <translation>导入／导出调色…</translation>
@@ -8983,11 +9093,6 @@ R %2 · G %3 · B %4</translation>
         <location filename="../qml/PrecisionGradeNodePane.qml" line="283"/>
         <source>PHOTO · BYPASSED</source>
         <translation>照片 · 已旁路</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="762"/>
-        <source>Read from bottom source to top output. Fixed-order photo nodes appear only after you add them.</source>
-        <translation>从底部源图读到顶部输出。固定顺序的照片节点只在主动添加后显示。</translation>
     </message>
     <message>
         <location filename="../qml/PrecisionGradeNodeMenus.qml" line="99"/>
@@ -9327,39 +9432,9 @@ R %2 · G %3 · B %4</translation>
         <translation>已联动 · V%1</translation>
     </message>
     <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="366"/>
-        <source> · ENABLED</source>
-        <translation> · 已启用</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="366"/>
-        <source> · BYPASSED</source>
-        <translation> · 已停用</translation>
-    </message>
-    <message>
         <location filename="../qml/PrecisionGradeNodePane.qml" line="631"/>
         <source>SOURCE · AI OFF</source>
         <translation>源图 · AI 已关闭</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="691"/>
-        <source>Duplicate selected Grade Node</source>
-        <translation>创建所选调色节点的副本</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="699"/>
-        <source>Delete selected Grade Node</source>
-        <translation>删除所选调色节点</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="708"/>
-        <source>Move selected Grade Node up</source>
-        <translation>上移选中的调色节点</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionGradeNodePane.qml" line="716"/>
-        <source>Move selected Grade Node down</source>
-        <translation>下移选中的调色节点</translation>
     </message>
     <message>
         <location filename="../qml/PrecisionCanvasToolbar.qml" line="86"/>
@@ -11907,6 +11982,50 @@ R %2 · G %3 · B %4</translation>
         <source>Close the assistant and keep the applied node · Esc</source>
         <translation>关闭助手并保留已应用节点 · Esc</translation>
     </message>
+    <message>
+        <source>%L1% strength</source>
+        <translation>强度 %L1%</translation>
+    </message>
+    <message>
+        <source>ADJUSTMENT LAYERS</source>
+        <translation>调整图层</translation>
+    </message>
+    <message>
+        <source>Add adjustment layer</source>
+        <translation>添加调整图层</translation>
+    </message>
+    <message>
+        <source>Adjustments apply from bottom to top.</source>
+        <translation>调整从下往上依次应用。</translation>
+    </message>
+    <message>
+        <source>Delete adjustment layer</source>
+        <translation>删除调整图层</translation>
+    </message>
+    <message>
+        <source>Duplicate adjustment layer</source>
+        <translation>复制调整图层</translation>
+    </message>
+    <message>
+        <source>Move adjustment layer down</source>
+        <translation>下移调整图层</translation>
+    </message>
+    <message>
+        <source>Move adjustment layer up</source>
+        <translation>上移调整图层</translation>
+    </message>
+    <message>
+        <source>Photo tools and shared layers</source>
+        <translation>照片工具和共享图层</translation>
+    </message>
+    <message>
+        <source>Dust view</source>
+        <translation>显尘视图</translation>
+    </message>
+    <message>
+        <source>Inspect spots at 100% or higher. Use Heal or Clone to repair them.</source>
+        <translation>在 100% 或更高倍率下查看尘点。可用修复或仿制工具处理。</translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>
@@ -12543,11 +12662,6 @@ Details: %3</source>
         <translation>已移除关键词分配 · %1 项已更改</translation>
     </message>
     <message>
-        <location filename="../src/review_controller_library_query.cpp" line="59"/>
-        <source>Preview refresh requires selected local photos with generated proxies</source>
-        <translation>刷新预览需要选择具有已生成代理的本地照片</translation>
-    </message>
-    <message>
         <location filename="../src/review_controller_library_query.cpp" line="70"/>
         <source>Refresh selected previews from one source folder at a time</source>
         <translation>请每次仅刷新同一源文件夹中的所选预览</translation>
@@ -12561,6 +12675,10 @@ Details: %3</source>
         <location filename="../src/review_controller_library_query.cpp" line="96"/>
         <source>Could not refresh the selected previews</source>
         <translation>无法刷新所选预览</translation>
+    </message>
+    <message>
+        <source>Preview refresh requires selected local photos with cached previews</source>
+        <translation>刷新预览需要选中已有缓存预览的本地照片</translation>
     </message>
 </context>
 <context>
@@ -12642,16 +12760,6 @@ Details: %3</source>
         <location filename="../qml/ReviewDecisionToolbar.qml" line="141"/>
         <source>Like selected photo</source>
         <translation>喜欢所选照片</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewDecisionToolbar.qml" line="169"/>
-        <source>Remove selected photo from candidates</source>
-        <translation>从候选中移除所选照片</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewDecisionToolbar.qml" line="170"/>
-        <source>Add selected photo to candidates (C)</source>
-        <translation>将所选照片加入候选（C）</translation>
     </message>
     <message>
         <location filename="../qml/ReviewDecisionToolbar.qml" line="202"/>
@@ -12873,18 +12981,13 @@ Details: %3</source>
     </message>
     <message>
         <location filename="../qml/ReviewPhotoContextMenu.qml" line="227"/>
-        <source>Copy style…</source>
-        <translation>复制样式…</translation>
+        <source>Copy style or reference…</source>
+        <translation>复制风格或参考片…</translation>
     </message>
     <message>
         <location filename="../qml/ReviewPhotoContextMenu.qml" line="248"/>
         <source>Paste style</source>
         <translation>粘贴样式</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewPhotoContextMenu.qml" line="273"/>
-        <source>Compare selected photos</source>
-        <translation>比较所选照片</translation>
     </message>
     <message>
         <location filename="../qml/ReviewPhotoContextMenu.qml" line="293"/>
@@ -12905,11 +13008,6 @@ Details: %3</source>
         <location filename="../qml/ReviewPhotoContextMenu.qml" line="313"/>
         <source>Refresh preview</source>
         <translation>刷新预览</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewPhotoContextMenu.qml" line="334"/>
-        <source>Set location for selected photos…</source>
-        <translation>设置所选照片的位置…</translation>
     </message>
     <message>
         <location filename="../qml/ReviewPhotoContextMenu.qml" line="335"/>
@@ -12937,26 +13035,6 @@ Details: %3</source>
         <translation>喜欢</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewPhotoContextMenu.qml" line="403"/>
-        <source>Clear pick flag</source>
-        <translation>清除入选标记</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewPhotoContextMenu.qml" line="403"/>
-        <source>Pick</source>
-        <translation>入选</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewPhotoContextMenu.qml" line="418"/>
-        <source>Clear reject flag</source>
-        <translation>清除淘汰标记</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewPhotoContextMenu.qml" line="418"/>
-        <source>Reject</source>
-        <translation>淘汰</translation>
-    </message>
-    <message>
         <location filename="../qml/ReviewPhotoContextMenu.qml" line="432"/>
         <source>Rating</source>
         <translation>星级</translation>
@@ -12982,14 +13060,41 @@ Details: %3</source>
         <translation>应用共享调整节点</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewPhotoContextMenu.qml" line="565"/>
-        <source>More shared nodes…</source>
-        <translation>更多共享节点…</translation>
-    </message>
-    <message>
         <location filename="../qml/ReviewPhotoContextMenu.qml" line="582"/>
         <source>Export photo</source>
         <translation>导出照片</translation>
+    </message>
+    <message>
+        <source>Clear pick flag (U)</source>
+        <translation>取消入选标记 (U)</translation>
+    </message>
+    <message>
+        <source>Clear rating (0)</source>
+        <translation>清除星级 (0)</translation>
+    </message>
+    <message>
+        <source>Clear reject flag (U)</source>
+        <translation>取消淘汰标记 (U)</translation>
+    </message>
+    <message>
+        <source>Compare selected photos (C)</source>
+        <translation>比较选中的两张照片 (C)</translation>
+    </message>
+    <message>
+        <source>More photo actions</source>
+        <translation>更多照片操作</translation>
+    </message>
+    <message>
+        <source>Pick (P)</source>
+        <translation>标记入选 (P)</translation>
+    </message>
+    <message>
+        <source>Reject (X)</source>
+        <translation>标记淘汰 (X)</translation>
+    </message>
+    <message>
+        <source>Apply reference</source>
+        <translation>应用参考片</translation>
     </message>
 </context>
 <context>
@@ -14355,11 +14460,6 @@ Details: %3</source>
         <translation>请先创建手动相册</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewGalleryToolbar.qml" line="167"/>
-        <source>Open the candidate duel</source>
-        <translation>打开精选对决</translation>
-    </message>
-    <message>
         <location filename="../qml/LibraryMapWorkspace.qml" line="127"/>
         <source>Hide Library scope selector</source>
         <translation>收起图库范围选择器</translation>
@@ -14368,11 +14468,6 @@ Details: %3</source>
         <location filename="../qml/LibraryMapWorkspace.qml" line="128"/>
         <source>Show Library scope selector</source>
         <translation>展开图库范围选择器</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewGalleryToolbar.qml" line="168"/>
-        <source>Add at least two photos to start the candidate duel</source>
-        <translation>至少加入两张照片才能开始精选对决</translation>
     </message>
     <message>
         <location filename="../qml/ReviewGalleryToolbar.qml" line="214"/>
@@ -15431,6 +15526,10 @@ Shadow 会立即显示内嵌预览，随后以本地生成的代理替换。</tr
         <location filename="../qml/ReviewGallerySurface.qml" line="270"/>
         <source>Suggested by reciprocal nearby similarity · compare to confirm</source>
         <translation>依据附近照片的双向相似关系建议 · 请对比确认</translation>
+    </message>
+    <message>
+        <source>Compare candidates (%L1)</source>
+        <translation>比较候选照片 (%L1)</translation>
     </message>
 </context>
 <context>

@@ -23,7 +23,10 @@ use shadow_catalog::{
 use shadow_domain::{PreviewCodec, RepresentationId};
 use thiserror::Error;
 
-use crate::performance::{TechnicalPerformance, measure_if};
+use crate::{
+    ScanCancellation,
+    performance::{TechnicalPerformance, measure_if},
+};
 
 const OBSERVATION_QUEUE_CAPACITY: usize = 16;
 
@@ -104,7 +107,7 @@ enum Message {
 
 enum Completion {
     Ticket(Sender<Result<TechnicalObservationOutcome, TechnicalObservationError>>),
-    Detached,
+    Detached(ScanCancellation),
 }
 
 impl TechnicalObservationActor {
@@ -119,7 +122,7 @@ impl TechnicalObservationActor {
         cache_root: impl Into<PathBuf>,
     ) -> Result<Self, TechnicalObservationError> {
         let cache = ContentAddressedStore::open(cache_root)?;
-        Self::spawn_with_store_mode(catalog, cache, false)
+        Self::spawn_with_store_mode(catalog, cache, OBSERVATION_QUEUE_CAPACITY, false)
     }
 
     /// Starts one bounded observation worker with monotonic phase profiling.
@@ -136,29 +139,41 @@ impl TechnicalObservationActor {
         cache_root: impl Into<PathBuf>,
     ) -> Result<Self, TechnicalObservationError> {
         let cache = ContentAddressedStore::open(cache_root)?;
-        Self::spawn_with_store_mode(catalog, cache, true)
+        Self::spawn_with_store_mode(catalog, cache, OBSERVATION_QUEUE_CAPACITY, true)
     }
 
     pub(crate) fn spawn_with_store(
         catalog: CatalogHandle,
         cache: ContentAddressedStore,
     ) -> Result<Self, TechnicalObservationError> {
-        Self::spawn_with_store_mode(catalog, cache, false)
+        Self::spawn_with_store_mode(catalog, cache, OBSERVATION_QUEUE_CAPACITY, false)
     }
 
     pub(crate) fn spawn_with_store_profiled(
         catalog: CatalogHandle,
         cache: ContentAddressedStore,
     ) -> Result<Self, TechnicalObservationError> {
-        Self::spawn_with_store_mode(catalog, cache, true)
+        Self::spawn_with_store_mode(catalog, cache, OBSERVATION_QUEUE_CAPACITY, true)
+    }
+
+    /// Give folder import a separate budget for detached observation descriptors.
+    /// Only representation identities and fingerprints wait here. The durable
+    /// preview owns the JPEG until the observer reads it.
+    pub(crate) fn spawn_for_progressive_import(
+        catalog: CatalogHandle,
+        cache: ContentAddressedStore,
+    ) -> Result<Self, TechnicalObservationError> {
+        const IMPORT_OBSERVATION_QUEUE_CAPACITY: usize = 2_048;
+        Self::spawn_with_store_mode(catalog, cache, IMPORT_OBSERVATION_QUEUE_CAPACITY, false)
     }
 
     fn spawn_with_store_mode(
         catalog: CatalogHandle,
         cache: ContentAddressedStore,
+        queue_capacity: usize,
         profiled: bool,
     ) -> Result<Self, TechnicalObservationError> {
-        let (sender, receiver) = mpsc::sync_channel(OBSERVATION_QUEUE_CAPACITY);
+        let (sender, receiver) = mpsc::sync_channel(queue_capacity);
         let join_handle = thread::Builder::new()
             .name("shadow-technical-observer".to_owned())
             .spawn(move || run_worker(&catalog, &cache, &receiver, profiled))
@@ -284,12 +299,16 @@ impl TechnicalObservationHandle {
         &self,
         representation_id: RepresentationId,
         expected_source: shadow_catalog::RepresentationFingerprint,
+        cancellation: &ScanCancellation,
     ) -> Result<(), TechnicalObservationError> {
+        if cancellation.is_cancelled() {
+            return Ok(());
+        }
         self.sender
             .send(Message::ObservePreferred(
                 representation_id,
                 expected_source,
-                Completion::Detached,
+                Completion::Detached(cancellation.clone()),
             ))
             .map_err(|_| TechnicalObservationError::WorkerUnavailable)
     }
@@ -322,6 +341,9 @@ fn run_worker(
     };
     while let Ok(message) = receiver.recv() {
         match message {
+            Message::Observe(_, Completion::Detached(cancellation))
+            | Message::ObservePreferred(_, _, Completion::Detached(cancellation))
+                if cancellation.is_cancelled() => {}
             Message::Observe(artifact, completion) => {
                 let result = measure_if(
                     profiled,
@@ -368,7 +390,7 @@ fn complete_observation(
                 *first_unobserved_error = Some(error);
             }
         }
-        Completion::Detached => {
+        Completion::Detached(_) => {
             if first_unobserved_error.is_none()
                 && let Err(error) = result
             {

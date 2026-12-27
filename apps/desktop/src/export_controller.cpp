@@ -4,15 +4,13 @@
 #include "backend/export_settings_codec.hpp"
 #include "desktop_backend.hpp"
 #include "export_preset_store.hpp"
+#include "export_target_plan.hpp"
 #include "export_watermark_store.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QEvent>
-#include <QFileInfo>
 #include <QMetaObject>
-#include <QRegularExpression>
-#include <QSet>
 #include <QTimer>
 #include <QtConcurrentRun>
 
@@ -29,39 +27,6 @@ namespace {
         throw std::length_error("export selection exceeds the desktop count limit");
     }
     return static_cast<int>(count);
-}
-
-struct ExportPhoto final {
-    QString photo_id;
-    QString source_path;
-    QString title;
-};
-
-[[nodiscard]] QString safe_stem(const QString& requested, const QString& source_path) {
-    QString stem = requested.trimmed();
-    if (stem.isEmpty()) {
-        stem = QFileInfo(source_path).completeBaseName();
-    }
-    stem.replace(QRegularExpression(QStringLiteral(R"([/\\:\*\?"<>\|])")), QStringLiteral("_"));
-    stem = stem.trimmed();
-    return stem.isEmpty() ? QStringLiteral("Shadow export") : stem;
-}
-
-[[nodiscard]] QString unique_destination(
-    const QDir& folder,
-    const QString& stem,
-    const QString& suffix,
-    const QString& extension,
-    QSet<QString>& reserved_destinations
-) {
-    const QString base = stem + suffix;
-    QString candidate = folder.filePath(base + QStringLiteral(".") + extension);
-    for (int copy = 2; QFileInfo::exists(candidate) || reserved_destinations.contains(candidate);
-         ++copy) {
-        candidate = folder.filePath(QStringLiteral("%1-%2.%3").arg(base).arg(copy).arg(extension));
-    }
-    reserved_destinations.insert(candidate);
-    return candidate;
 }
 
 [[nodiscard]] std::shared_ptr<ExportBackend>
@@ -125,11 +90,13 @@ void ExportController::setProfileSwitchPending(const bool pending) {
 }
 
 bool ExportController::busy() const noexcept {
-    return watcher_.isRunning();
+    // Keep admission closed until finishExport consumes the queued completion,
+    // even if the worker has already returned on another thread.
+    return cancellation_token_ != nullptr;
 }
 
 QString ExportController::statusText() const {
-    return raw_status_text_.isEmpty() ? status_message_.translated() : raw_status_text_;
+    return status_message_.translated();
 }
 
 int ExportController::completedCount() const noexcept {
@@ -166,7 +133,7 @@ QVariantList ExportController::watermarks() const {
 
 bool ExportController::eventFilter(QObject* const watched, QEvent* const event) {
     if (watched == QCoreApplication::instance() && event->type() == QEvent::LanguageChange) {
-        if (raw_status_text_.isEmpty() && !status_message_.isEmpty()) {
+        if (!status_message_.isEmpty()) {
             emit statusTextChanged();
         }
         if (preset_store_->retranslateBuiltins()) {
@@ -240,70 +207,52 @@ void ExportController::startExport(
         );
         return;
     }
-    QVector<ExportPhoto> photos;
-    photos.reserve(targets.size());
-    QSet<QString> seen;
-    for (const auto& value : targets) {
-        const QVariantMap target = value.toMap();
-        const QString photo_id = target.value(QStringLiteral("photoId")).toString();
-        const QString source_path = target.value(QStringLiteral("sourcePath")).toString();
-        if (photo_id.isEmpty() || source_path.isEmpty() || seen.contains(photo_id)) {
-            continue;
-        }
-        seen.insert(photo_id);
-        photos.push_back({
-            .photo_id = photo_id,
-            .source_path = source_path,
-            .title = target.value(QStringLiteral("title")).toString(),
-        });
+    ExportTargetPlan plan;
+    QString settings_json;
+    try {
+        const auto outputs = ExportSettingsCodec::selectedOutputs(options);
+        settings_json = ExportSettingsCodec::toJobJson(outputs);
+        plan = ExportTargetPlan::prepareOutputs(
+            targets,
+            QDir(QDir(folder_path).absolutePath()),
+            outputs
+        );
+    } catch (const std::exception&) {
+        setStatusMessage(export_message(
+            QT_TRANSLATE_NOOP("ExportController", "Check the settings for each export preset.")
+        ));
+        return;
     }
-    if (photos.isEmpty()) {
+    if (plan.error == ExportTargetPlan::Error::InvalidVersion) {
+        setStatusMessage(export_message(QT_TRANSLATE_NOOP(
+            "ExportController",
+            "This version is missing its photo or source. Reopen History and try again."
+        )));
+        return;
+    }
+    if (plan.error == ExportTargetPlan::Error::VersionRequiresRaster) {
+        setStatusMessage(export_message(QT_TRANSLATE_NOOP(
+            "ExportController",
+            "Choose JPEG, PNG, or TIFF to export a saved version."
+        )));
+        return;
+    }
+    if (plan.targets.isEmpty()) {
         setStatusMessage(export_message(
             QT_TRANSLATE_NOOP("ExportController", "Select at least one photo to export")
         ));
         return;
     }
-    BackendExportOptions export_options;
-    try {
-        export_options = ExportSettingsCodec::fromVariantMap(options);
-    } catch (const std::exception& error) {
-        setRawStatusText(QString::fromUtf8(error.what()));
-        return;
-    }
-    const QString extension =
-        export_options.format == QStringLiteral("png")    ? QStringLiteral("png")
-        : export_options.format == QStringLiteral("dng")  ? QStringLiteral("dng")
-        : export_options.format == QStringLiteral("tiff") ? QStringLiteral("tif")
-                                                          : QStringLiteral("jpg");
-    const QString suffix = export_options.filename_suffix;
-    const QDir folder(QDir(folder_path).absolutePath());
-    QSet<QString> reserved_destinations;
-    QVector<BackendDurableExportTarget> durable_targets;
-    durable_targets.reserve(photos.size());
-    for (const auto& photo : photos) {
-        durable_targets.push_back({
-            .photo_id = photo.photo_id,
-            .source_path = photo.source_path,
-            .output_path = unique_destination(
-                folder,
-                safe_stem(photo.title, photo.source_path),
-                suffix,
-                extension,
-                reserved_destinations
-            ),
-        });
-    }
-    const QString settings_json = ExportSettingsCodec::toDurableJson(export_options);
     completed_count_ = 0;
     failed_count_ = 0;
     current_count_ = 0;
-    total_count_ = checked_export_count(photos.size());
+    total_count_ = checked_export_count(plan.targets.size());
     cancellation_requested_ = false;
     errors_.clear();
     cancellation_token_ = std::make_shared<std::atomic_bool>(false);
     pause_token_ = std::make_shared<std::atomic_bool>(false);
     setStatusMessage(
-        export_message(QT_TRANSLATE_NOOP("ExportController", "Queueing %1 photos…"), {total_count_})
+        export_message(QT_TRANSLATE_NOOP("ExportController", "Queueing %1 files…"), {total_count_})
     );
     emit progressChanged();
     emit cancellationRequestedChanged();
@@ -331,7 +280,7 @@ void ExportController::startExport(
         QtConcurrent::run(
             ExportTaskRunner::runDurableExport,
             export_backend_,
-            durable_targets,
+            plan.targets,
             settings_json,
             false,
             cancellation_token_,
@@ -349,7 +298,7 @@ void ExportController::cancelExport() {
     cancellation_requested_ = true;
     cancellation_token_->store(true, std::memory_order_relaxed);
     setStatusMessage(
-        export_message(QT_TRANSLATE_NOOP("ExportController", "Cancelling after the current photo…"))
+        export_message(QT_TRANSLATE_NOOP("ExportController", "Cancelling after the current file…"))
     );
     emit cancellationRequestedChanged();
 }
@@ -421,7 +370,7 @@ void ExportController::finishExport() {
     if (result.paused) {
         setStatusMessage(export_message(QT_TRANSLATE_NOOP(
             "ExportController",
-            "Exports paused · remaining photos will resume when this library reopens"
+            "Exports paused · remaining files will resume when this library reopens"
         )));
     } else if (result.recovered_on_startup && result.requested == 0) {
         setStatusMessage(
@@ -433,7 +382,7 @@ void ExportController::finishExport() {
         );
     } else if (result.recovered_on_startup && result.paused_conflicts > 0) {
         setStatusMessage(export_message(
-            QT_TRANSLATE_NOOP("ExportController", "Resumed %1 photos · %2 need attention"),
+            QT_TRANSLATE_NOOP("ExportController", "Resumed %1 files · %2 need attention"),
             {result.completed, result.paused_conflicts}
         ));
     } else if (result.recovered_on_startup && result.failed == 0) {
@@ -453,17 +402,17 @@ void ExportController::finishExport() {
         ));
     } else if (result.paused_conflicts > 0) {
         setStatusMessage(export_message(
-            QT_TRANSLATE_NOOP("ExportController", "Exported %1 photos · %2 need attention"),
+            QT_TRANSLATE_NOOP("ExportController", "Exported %1 files · %2 need attention"),
             {result.completed, result.paused_conflicts}
         ));
     } else if (result.failed == 0) {
         setStatusMessage(export_message(
-            QT_TRANSLATE_NOOP("ExportController", "Exported %1 photos"),
+            QT_TRANSLATE_NOOP("ExportController", "Exported %1 files"),
             {result.completed}
         ));
     } else {
         setStatusMessage(export_message(
-            QT_TRANSLATE_NOOP("ExportController", "Exported %1 photos · %2 failed"),
+            QT_TRANSLATE_NOOP("ExportController", "Exported %1 files · %2 failed"),
             {result.completed, result.failed}
         ));
     }
@@ -511,19 +460,9 @@ void ExportController::applyProgress(
 }
 
 void ExportController::setStatusMessage(LocalizedUiMessage status) {
-    if (raw_status_text_.isEmpty() && status_message_ == status) {
+    if (status_message_ == status) {
         return;
     }
-    raw_status_text_.clear();
     status_message_ = std::move(status);
-    emit statusTextChanged();
-}
-
-void ExportController::setRawStatusText(QString status) {
-    if (status_message_.isEmpty() && raw_status_text_ == status) {
-        return;
-    }
-    status_message_.clear();
-    raw_status_text_ = std::move(status);
     emit statusTextChanged();
 }

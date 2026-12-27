@@ -17,6 +17,7 @@
 #include "xmp_develop_import.hpp"
 
 #include <QAbstractItemModel>
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QFuture>
 #include <QFutureWatcher>
@@ -1171,6 +1172,7 @@ class EditController final : public QObject {
     [[nodiscard]] const BackendMaskComponent* selectedLocalMaskComponent() const noexcept;
     void clampSelectedLocalMaskComponent();
     void finishActiveGesture();
+    [[nodiscard]] std::uint64_t currentPreviewGesture() const noexcept;
     void cancelActivePreview(bool force);
     void clearSessionHistory();
     void recordWorkingTransition(const QString& key, const BackendGradeStack& before);
@@ -1293,6 +1295,8 @@ class EditController final : public QObject {
     QFutureWatcher<EditDetailTaskResult> detail_watcher_;
     QFutureWatcher<EditDetailWarmupTaskResult> detail_warmup_watcher_;
     QTimer preview_debounce_;
+    QDeadlineTimer next_interactive_preview_;
+    std::uint64_t last_published_preview_gesture_ = 0;
     QTimer detail_debounce_;
     QTimer detail_warmup_debounce_;
     bool neighbor_preview_preparation_pending_ = false;
@@ -1385,10 +1389,8 @@ class EditController final : public QObject {
     bool before_requested_ = false;
     bool detail_queued_ = false;
     EditPreviewPolicy in_flight_preview_policy_ = EditPreviewPolicy::Settled;
-    // The first interactive frame in one gesture is protected from repeated
-    // slider samples so the user sees prompt feedback. Once it has presented,
-    // later interactive frames may be cancelled in favour of the latest value.
-    bool first_interactive_frame_presented_ = false;
+    std::uint64_t parameter_gesture_generation_ = 0;
+    std::uint64_t in_flight_preview_gesture_ = 0;
     int selected_grade_node_index_ = -1;
     QString selected_recipe_node_kind_ = QStringLiteral("grade");
     int selected_point_color_index_ = -1;

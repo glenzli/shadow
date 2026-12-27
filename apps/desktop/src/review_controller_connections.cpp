@@ -351,8 +351,9 @@ void ReviewController::initializeCoordinatorWiring() {
     );
     connect(&import_coordinator_, &ReviewImportCoordinator::progressChanged, this, [this]() {
         emit scanProgressChanged();
-        if (import_coordinator_
-                .takeStreamRefreshRequest(model_.rowCount(), query_coordinator_.pageRunning())) {
+        if (!decision_coordinator_.busy()
+            && import_coordinator_.takeStreamRefreshRequest(
+                model_.rowCount(), query_coordinator_.pageRunning())) {
             static_cast<void>(query_coordinator_.refreshStreamingPrefix(true));
         }
     });

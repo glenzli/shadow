@@ -43,7 +43,10 @@ BackendEditedPreview DesktopBackend::renderAutoStartPreview(
     return {
         .bytes = desktop_backend_projection::qbytes(result.bytes),
         .width = result.width,
-        .height = result.height
+        .height = result.height,
+        .as_shot_white_balance_available = result.as_shot_white_balance_available,
+        .as_shot_temperature_kelvin = result.as_shot_temperature_kelvin,
+        .as_shot_tint = result.as_shot_tint
     };
 }
 BackendPhotoEditState DesktopBackend::applyAutoStart(

@@ -3,7 +3,7 @@
 use rusqlite::{OptionalExtension, params};
 use shadow_domain::{EntityId, RepresentationId};
 
-use crate::{Catalog, CatalogError, TechnicalObservationRevision};
+use crate::{CULLING_CAMERA_PREVIEW_VARIANT, Catalog, CatalogError, TechnicalObservationRevision};
 
 use super::snapshot_store::{RepresentationFingerprint, sqlite_u64};
 
@@ -48,8 +48,9 @@ impl Catalog {
                         EXISTS(
                             SELECT 1 FROM representation_cached_artifacts a
                             WHERE a.representation_id = s.representation_id
-                              AND a.role = 'generated_proxy'
-                              AND a.variant_key = ?6
+                              AND ((a.role = 'generated_proxy' AND a.variant_key = ?6)
+                                OR (a.role = 'embedded_preview' AND a.variant_key = ?7
+                                    AND a.codec = 'jpeg'))
                               AND a.generator_id = s.provider_id
                               AND a.generator_version = s.provider_version
                               AND a.source_byte_len = s.source_byte_len
@@ -67,25 +68,18 @@ impl Catalog {
                     byte_len,
                     source.modified_at_ms,
                     proxy_variant_key,
+                    CULLING_CAMERA_PREVIEW_VARIANT,
                 ],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
-        let output_current =
-            current.is_some_and(|(has_preview, can_render, cached_preview, cached_proxy)| {
+        let output_current = current.is_some_and(
+            |(has_preview, can_render, cached_preview, cached_browsing)| {
                 !require_cached_preview
-                    || if can_render != 0 {
-                        // Embedded previews are immediate placeholders. Once
-                        // the provider can develop reference RGB, the durable
-                        // Review contract is complete only after the current
-                        // Shadow proxy exists.
-                        cached_proxy != 0
-                    } else if has_preview != 0 {
-                        cached_preview != 0
-                    } else {
-                        true
-                    }
-            });
+                    || cached_browsing != 0
+                    || (can_render == 0 && (has_preview == 0 || cached_preview != 0))
+            },
+        );
         if !output_current {
             return Ok(false);
         }

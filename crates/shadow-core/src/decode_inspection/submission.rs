@@ -20,12 +20,13 @@ use super::contract::{
     DecodeInspectionDiscardReason, DecodeInspectionError, DecodeInspectionOutcome,
     DecodeInspectionProgress, DecodeInspectionRequest,
 };
-use super::runtime_state::DecodeInspectionState;
+use super::{progressive::PriorityQueue, runtime_state::DecodeInspectionState};
 
 #[derive(Debug, Clone)]
 pub struct DecodeInspectionHandle {
     pub(super) senders: Arc<[SyncSender<Message>]>,
     pub(super) next_worker: Arc<AtomicUsize>,
+    pub(super) priority_queue: Option<Arc<PriorityQueue<InspectionMessage>>>,
     pub(super) state: Arc<Mutex<DecodeInspectionState>>,
     pub(super) provider_id: Arc<str>,
     pub(super) provider_version: Arc<str>,
@@ -47,6 +48,7 @@ pub(super) enum Message {
     Shutdown(SyncSender<DecodePerformance>),
 }
 
+#[derive(Debug)]
 pub(super) struct InspectionMessage {
     pub(super) request: DecodeInspectionRequest,
     pub(super) cancellation: ScanCancellation,
@@ -174,12 +176,41 @@ impl DecodeInspectionHandle {
         mut queue_full_hook: impl FnMut(),
     ) -> Result<DecodeInspectionSubmission, DecodeInspectionError> {
         let (response_sender, response_receiver) = mpsc::channel();
-        let mut message = Some(Message::Inspect(InspectionMessage {
+        let inspection = InspectionMessage {
             request,
             cancellation: cancellation.clone(),
             response: response_sender,
             enqueued_at: self.profiled.then(Instant::now),
-        }));
+        };
+        if let Some(queue) = &self.priority_queue {
+            let queue_full_events = match queue.push(inspection) {
+                Ok(events) => events,
+                Err(inspection) if cancellation.is_cancelled() => {
+                    let result = Ok(DecodeInspectionOutcome::Discarded(
+                        DecodeInspectionDiscardReason::Cancelled,
+                    ));
+                    self.state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .summary
+                        .record(&result);
+                    let _ = inspection.response.send(result);
+                    0
+                }
+                Err(_) => return Err(DecodeInspectionError::WorkerUnavailable),
+            };
+            return Ok(DecodeInspectionSubmission {
+                ticket: DecodeInspectionTicket {
+                    receiver: response_receiver,
+                },
+                queue_full_events: if observe_queue_full {
+                    queue_full_events
+                } else {
+                    0
+                },
+            });
+        }
+        let mut message = Some(Message::Inspect(inspection));
         let mut queue_full_events = 0_u64;
         let worker_count = self.senders.len();
         let mut first_worker = self.next_worker.fetch_add(1, Ordering::Relaxed) % worker_count;

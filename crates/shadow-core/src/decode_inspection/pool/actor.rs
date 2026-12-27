@@ -360,6 +360,7 @@ impl DecodeInspectionActor {
             handle: DecodeInspectionHandle {
                 senders,
                 next_worker: Arc::new(AtomicUsize::new(0)),
+                priority_queue: None,
                 state,
                 provider_id: contract.provider_id,
                 provider_version: contract.provider_version,

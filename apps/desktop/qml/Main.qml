@@ -238,6 +238,11 @@ ApplicationWindow {
         historyController: window.historyController
         editor: window.editor
         hostWindow: window
+        exportBusy: window.exportController.busy || window.storageProfileController.busy
+        onExportVersionRequested: target => {
+            historyDrawer.close()
+            exportDialog.present([target])
+        }
     }
 
     function openLutManager() {

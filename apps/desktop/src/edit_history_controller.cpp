@@ -67,7 +67,7 @@ void EditController::beginParameterEdit(const QString& parameter_key) {
     const bool could_undo = canUndo();
     const bool could_redo = canRedo();
     if (active_parameter_gestures_.isEmpty()) {
-        first_interactive_frame_presented_ = false;
+        ++parameter_gesture_generation_;
     }
     active_parameter_gestures_.insert(parameter_key);
     history_.beginGesture(
@@ -96,7 +96,6 @@ void EditController::endParameterEdit(const QString& parameter_key) {
     if (ended_active_gesture && active_parameter_gestures_.isEmpty()) {
         // Replace the low-latency gesture proxy with a normal-resolution
         // frame for the exact final slider value.
-        first_interactive_frame_presented_ = false;
         cancelActivePreview(true);
         schedulePreview(0);
     }
@@ -405,7 +404,6 @@ void EditController::finishActiveGesture() {
         cancelLiquifyLiveStroke();
     }
     active_parameter_gestures_.clear();
-    first_interactive_frame_presented_ = false;
     cancelActivePreview(true);
     const bool could_undo = canUndo();
     const bool could_redo = canRedo();

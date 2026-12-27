@@ -12,16 +12,50 @@ Item {
     required property url source
     required property bool autoTransform
     required property string selectionKey
+    property bool progressiveLoading: false
+    readonly property bool compactPreview: progressiveLoading && String(source).startsWith("image://shadow/visual?")
+    readonly property bool detailedImageReady: preview.status === Image.Ready
+        && String(preview.source) === String(source)
+    readonly property bool smallImageReady: compactPreview && smallPreview.status === Image.Ready
+        && String(smallPreview.source) === String(source)
     readonly property bool fitView: view.fitView
     readonly property real zoomFactor: view.zoomFactor
-    readonly property bool imageReady: preview.status === Image.Ready
-    readonly property bool imageFailed: preview.status === Image.Error
+    readonly property bool imageReady: detailedImageReady || smallImageReady
+    readonly property bool imageFailed: !imageReady && preview.status === Image.Error
     readonly property real centerX: view.centerX
     readonly property real centerY: view.centerY
     property bool applyingLinkedView: false
     property var pendingLinkedView: null
+    property bool initialized: false
+    property url detailedSource: ""
 
     signal viewChanged(var transform)
+
+    function scheduleDetailedPreview() {
+        if (!initialized)
+            return
+        detailDelay.stop()
+        detailedSource = ""
+        if (compactPreview)
+            detailDelay.restart()
+    }
+
+    onSourceChanged: scheduleDetailedPreview()
+    onCompactPreviewChanged: scheduleDetailedPreview()
+    onSmallImageReadyChanged: {
+        if (smallImageReady && initialized && String(detailedSource) !== String(source))
+            detailDelay.restart()
+    }
+    Component.onCompleted: {
+        initialized = true
+        scheduleDetailedPreview()
+    }
+
+    Timer {
+        id: detailDelay
+        interval: viewport.smallImageReady ? 240 : 420
+        onTriggered: viewport.detailedSource = viewport.source
+    }
 
     function currentView() {
         return { fitView: view.fitView, zoomFactor: view.zoomFactor,
@@ -55,7 +89,7 @@ Item {
         publishView()
     }
     function zoomAt(x, y, value) {
-        if (!imageReady)
+        if (!detailedImageReady)
             return
         view.zoomAt(x, y, value)
         publishView()
@@ -74,7 +108,12 @@ Item {
             resetView()
     }
 
-    onSelectionKeyChanged: resetView()
+    onSelectionKeyChanged: {
+        if (progressiveLoading)
+            Qt.callLater(resetView)
+        else
+            resetView()
+    }
     onImageReadyChanged: {
         if (imageReady && pendingLinkedView)
             applyView(pendingLinkedView)
@@ -96,8 +135,8 @@ Item {
     PrecisionViewportState {
         id: view
         flickable: pan
-        imagePixelWidth: Math.max(1, preview.implicitWidth)
-        imagePixelHeight: Math.max(1, preview.implicitHeight)
+        imagePixelWidth: Math.max(1, viewport.detailedImageReady ? preview.implicitWidth : smallPreview.implicitWidth)
+        imagePixelHeight: Math.max(1, viewport.detailedImageReady ? preview.implicitHeight : smallPreview.implicitHeight)
     }
 
     Flickable {
@@ -116,19 +155,40 @@ Item {
         onMovementEnded: viewport.publishView()
 
         Image {
+            id: smallPreview
+            x: view.imageX
+            y: view.imageY
+            width: view.imageWidth
+            height: view.imageHeight
+            source: viewport.compactPreview ? viewport.source : ""
+            autoTransform: viewport.autoTransform
+            fillMode: Image.Stretch
+            asynchronous: true
+            cache: true
+            visible: viewport.smallImageReady && !viewport.detailedImageReady
+            onStatusChanged: if (status === Image.Error && viewport.compactPreview
+                                 && String(source) === String(viewport.source))
+                viewport.detailedSource = viewport.source
+            // The filmstrip asks for this size too, so adjacent photos are often
+            // already decoded when the keyboard moves to them.
+            sourceSize: Qt.size(Theme.reviewThumbnailEdge, Theme.reviewThumbnailEdge)
+        }
+
+        Image {
             id: preview
             objectName: "reviewPreviewImage"
             x: view.imageX
             y: view.imageY
             width: view.imageWidth
             height: view.imageHeight
-            source: viewport.source
+            source: viewport.compactPreview ? viewport.detailedSource : viewport.source
             autoTransform: viewport.autoTransform
             fillMode: Image.Stretch
             asynchronous: true
             cache: true
             smooth: true
             mipmap: true
+            visible: viewport.detailedImageReady
             sourceSize: Qt.size(2048, 2048)
         }
     }
@@ -149,7 +209,7 @@ Item {
 
     PrecisionCanvasZoomInput {
         anchors.fill: parent
-        interactionEnabled: viewport.imageReady && viewport.visible
+        interactionEnabled: viewport.detailedImageReady && viewport.visible
         toolActive: false
         fitView: view.fitView
         zoomFactor: view.zoomFactor
@@ -181,7 +241,7 @@ Item {
                 variant: ShadowIconButton.Ghost
                 accessibleName: qsTr("Zoom out preview")
                 toolTipText: accessibleName
-                enabled: viewport.imageReady && !viewport.fitView
+                enabled: viewport.detailedImageReady && !viewport.fitView
                 onClicked: viewport.zoomBy(1 / 1.5)
             }
             ShadowIconButton {
@@ -190,7 +250,7 @@ Item {
                 variant: ShadowIconButton.Ghost
                 accessibleName: qsTr("Zoom in preview")
                 toolTipText: accessibleName
-                enabled: viewport.imageReady && (viewport.fitView || viewport.zoomFactor < 4)
+                enabled: viewport.detailedImageReady && (viewport.fitView || viewport.zoomFactor < 4)
                 onClicked: viewport.zoomBy(1.5)
             }
             ShadowButton {
@@ -202,7 +262,7 @@ Item {
                 variant: ShadowButton.Ghost
                 selected: !viewport.fitView && Math.abs(viewport.zoomFactor - 1.0) < 0.001
                 toolTipText: qsTr("Show preview pixels at 100%; use Precision for original detail")
-                enabled: viewport.imageReady
+                enabled: viewport.detailedImageReady
                 onClicked: viewport.zoomAt(viewport.width / 2, viewport.height / 2, 1)
             }
             ShadowIconButton {
@@ -212,7 +272,7 @@ Item {
                 accessibleName: qsTr("Fit")
                 selected: viewport.fitView
                 toolTipText: qsTr("Fit preview to window")
-                enabled: viewport.imageReady
+                enabled: viewport.detailedImageReady
                 onClicked: viewport.resetView()
             }
         }

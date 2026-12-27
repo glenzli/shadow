@@ -93,9 +93,9 @@ Rectangle {
                     objectName: "copyAdjustmentsButton"
                     anchors.fill: parent
                     compact: true
-                    text: qsTr("Copy style…")
+                    text: qsTr("Copy style or reference…")
                     enabled: bar.canCopy
-                    toolTipText: qsTr("Choose adjustment nodes and modified settings to copy")
+                    toolTipText: qsTr("Choose a style, a lighting reference, or both")
                     onClicked: bar.copyAdjustments()
                 }
 
@@ -115,11 +115,14 @@ Rectangle {
                 objectName: "pasteAdjustmentsButton"
                 compact: true
                 visible: bar.editorActive && bar.contextVisible
-                text: qsTr("Paste style")
+                text: bar.hasClipboard && bar.transferController.matchesReference
+                    ? qsTr("Apply reference") : qsTr("Paste style")
                 enabled: bar.admissionEnabled && bar.hasClipboard && !bar.busy
                     && bar.editorActive && !bar.editor.stateBusy
                     && String(bar.editor.photoId) !== String(bar.transferController.sourcePhotoId)
-                toolTipText: qsTr("Append copied adjustments and preserve this photo's existing edits")
+                toolTipText: bar.hasClipboard && bar.transferController.matchesReference
+                    ? qsTr("Match this photo to the copied reference")
+                    : qsTr("Append copied adjustments and preserve this photo's existing edits")
                 onClicked: bar.transferController.pasteToCurrentPhoto()
             }
 
@@ -131,7 +134,7 @@ Rectangle {
                 text: qsTr("Apply to %1 selected").arg(bar.destinationTargets.length)
                 variant: ShadowButton.Tinted
                 enabled: bar.admissionEnabled && !bar.busy
-                toolTipText: qsTr("Append copied adjustments to the selected photos; the source photo is excluded")
+                toolTipText: qsTr("Apply to the selected photos other than the source")
                 onClicked: bar.transferController.applyToPhotos(bar.destinationTargets)
             }
 
@@ -147,7 +150,7 @@ Rectangle {
                 font.pixelSize: Theme.fontMeta
                 elide: Text.ElideRight
                 ToolTip.visible: sourceHover.hovered && text.length > 0
-                ToolTip.text: bar.hasClipboard
+                ToolTip.text: bar.hasClipboard && !bar.transferController.matchesReference
                     ? qsTr("%1 · %2 nodes").arg(bar.transferController.sourceName)
                         .arg(bar.transferController.nodeCount) : text
                 HoverHandler { id: sourceHover }
@@ -164,7 +167,7 @@ Rectangle {
                 objectName: "cancelAdjustmentTransferButton"
                 compact: true
                 visible: bar.available && bar.transferController.busy
-                    && !bar.transferController.copying
+                    && !bar.transferController.preparingCopy
                 text: qsTr("Cancel")
                 onClicked: bar.transferController.cancel()
             }

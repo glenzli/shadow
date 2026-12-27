@@ -659,29 +659,13 @@ int main(int argc, char* argv[]) {
         &smart_category_controller,
         &SmartCategoryController::clearSelection
     );
-    QTimer smart_category_refresh_timer;
-    smart_category_refresh_timer.setSingleShot(true);
-    smart_category_refresh_timer.setInterval(700);
-    QObject::connect(
-        &smart_category_refresh_timer,
-        &QTimer::timeout,
-        &smart_category_controller,
-        [&controller, &smart_category_controller]() {
-            if (!controller.scanning() && !controller.refreshing() && controller.itemCount() > 0) {
-                smart_category_controller.ensureCurrent();
-            }
-        }
-    );
-    const auto schedule_smart_categories = [&smart_category_refresh_timer]() {
-        smart_category_refresh_timer.start();
-    };
     QObject::connect(
         &controller,
         &ReviewController::scanningChanged,
         &smart_category_controller,
         [&controller, &smart_category_controller]() {
-            if (!controller.scanning() && controller.itemCount() > 0) {
-                smart_category_controller.refresh();
+            if (!controller.scanning()) {
+                smart_category_controller.notifyLibraryChanged();
             }
         }
     );
@@ -694,7 +678,6 @@ int main(int argc, char* argv[]) {
                 image_understanding_controller.notifyLibraryChanged();
         }
     );
-    QTimer::singleShot(0, &smart_category_controller, schedule_smart_categories);
     JustifiedReviewLayoutModel justified_review_layout;
     justified_review_layout.setSourceModel(controller.model());
     ReviewGalleryGroupingController review_gallery_grouping;
@@ -945,6 +928,7 @@ int main(int argc, char* argv[]) {
     preferences.attachEngine(engine);
 
     auto* const thumbnail_provider = new ThumbnailProvider(backend, controller.reviewModel());
+    controller.setThumbnailProvider(thumbnail_provider);
     engine.addImageProvider(QStringLiteral("shadow"), thumbnail_provider);
     engine.addImageProvider(
         QStringLiteral("shadow-review-detail"),

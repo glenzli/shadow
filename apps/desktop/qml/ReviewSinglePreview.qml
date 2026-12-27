@@ -8,6 +8,7 @@ import QtQuick.Controls
 // both browsing presentations.
 Item {
     id: root
+    objectName: "reviewSinglePreview"
 
     required property var review
     required property var model
@@ -16,22 +17,13 @@ Item {
     property int lastPageRequestCount: -1
     property string pendingForwardPhotoId: ""
     property string pendingForwardRepresentationId: ""
+    property bool measureNavigation: false
+    property var navigationTiming: null
+    signal browsingAnchorChanged()
 
-    function publishVisibleRefinements() {
-        if (!visible)
-            return
-        const ids = []
-        const children = filmstrip.contentItem.children
-        for (let i = 0; i < children.length && ids.length < 512; ++i) {
-            const card = children[i]
-            if (!card.visible || card.x + card.width <= filmstrip.contentX
-                    || card.x >= filmstrip.contentX + filmstrip.width)
-                continue
-            const id = String(card.representationId || "")
-            if (id.length > 0)
-                ids.push(id)
-        }
-        review.controller.prioritizeVisibleRefinements(review.selectedRepresentationId, ids)
+    function browsingEntries() {
+        return visible ? review.justifiedReviewLayout.browsingNeighbors(
+            review.selectedPhotoId, review.selectedRepresentationId) : []
     }
 
     function clearPendingForward() {
@@ -74,7 +66,7 @@ Item {
             pendingForwardPhotoId, pendingForwardRepresentationId, 1, 0)
         if (target && String(target.photoId || "").length > 0) {
             clearPendingForward()
-            review.selectPhoto(target, Qt.NoModifier)
+            review.selectAdjacentPhoto(target)
         }
     }
 
@@ -92,6 +84,7 @@ Item {
             clearPendingForward()
         Qt.callLater(restoreSelection)
         Qt.callLater(maybeLoadMore)
+        browsingAnchorChanged()
     }
     onModelChanged: {
         lastPageRequestCount = -1
@@ -130,6 +123,7 @@ Item {
     }
 
     function navigate(direction) {
+        const started = measureNavigation ? Date.now() : 0
         const target = review.justifiedReviewLayout.navigationTarget(
             review.selectedPhotoId,
             review.selectedRepresentationId,
@@ -146,8 +140,11 @@ Item {
             }
             return
         }
+        const projected = measureNavigation ? Date.now() : 0
         clearPendingForward()
-        review.selectPhoto(target, 0)
+        review.selectAdjacentPhoto(target)
+        if (measureNavigation)
+            navigationTiming = { "projection": projected - started, "selection": Date.now() - projected }
     }
 
     function selectInitialPhoto() {
@@ -176,8 +173,20 @@ Item {
         // This surface stays alive in grid mode; visibility alone does not stop image loading.
         source: root.visible ? root.review.selectedVisualSource : ""
         autoTransform: root.review.selectedVisualAutoTransform
+        progressiveLoading: true
         selectionKey: root.review.selectedPhotoId.length > 0
             ? root.review.selectedPhotoId + "/" + root.review.selectedRepresentationId : ""
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            enabled: root.visible && root.review.selectedPhotoId.length > 0
+            onTapped: point => {
+                const photo = root.review.selectedVisualSnapshot()
+                if (!photo)
+                    return
+                filmMenu.openAt(heroImage, point.position.x, point.position.y, root.review, photo)
+            }
+        }
     }
 
     Label {
@@ -409,7 +418,7 @@ Item {
                     cache: true
                     smooth: true
                     mipmap: true
-                    requestedSourceSize: Qt.size(256, 256)
+                    requestedSourceSize: Qt.size(Theme.reviewThumbnailEdge, Theme.reviewThumbnailEdge)
                 }
 
                 Rectangle {
@@ -484,15 +493,12 @@ Item {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
                         if (mouse.button !== Qt.RightButton || !filmCard.selected)
-                            root.selectFilmstripPhoto(filmCard, mouse.modifiers)
+                            root.selectFilmstripPhoto(filmCard,
+                                mouse.button === Qt.RightButton ? Qt.NoModifier : mouse.modifiers)
                         else
                             root.forceGalleryFocus()
                         if (mouse.button === Qt.RightButton) {
-                            root.review.controller.refreshSharedGradeNodes()
                             filmMenu.openAt(filmMouse, mouse.x, mouse.y, root.review,
-                                filmCard.photoId, filmCard.locationId, filmCard.title,
-                                filmCard.sourcePath, filmCard.sourceAvailable,
-                                filmCard.liked, filmCard.decisionFlag, filmCard.isRemote,
                                 root.review.snapshotForCard(filmCard))
                         }
                     }
@@ -611,6 +617,7 @@ Item {
     Connections {
         target: root.review
         function onSelectedPhotoIdChanged() {
+            root.browsingAnchorChanged()
             if (root.pendingForwardPhotoId.length > 0
                     && root.review.selectedPhotoId !== root.pendingForwardPhotoId)
                 root.clearPendingForward()
@@ -618,6 +625,7 @@ Item {
                 Qt.callLater(filmstrip.syncCurrentSelection)
         }
         function onSelectedRepresentationIdChanged() {
+            root.browsingAnchorChanged()
             if (root.pendingForwardRepresentationId.length > 0
                     && root.review.selectedRepresentationId
                         !== root.pendingForwardRepresentationId)

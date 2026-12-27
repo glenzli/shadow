@@ -15,51 +15,92 @@ Rectangle {
     property string scrollAnchorRepresentationId: ""
     property real scrollAnchorOffset: 0
     property int scrollAnchorRevision: 0
+    property real lastScrollY: 0
+    property bool forwardWarmup: true
+    property bool gridDetailReady: false
+    readonly property int thumbnailPixelEdge: Math.round(Theme.reviewThumbnailEdge * Screen.devicePixelRatio)
 
-    function publishVisibleRefinements() {
-        if (!workspace || !workspace.controller || !workspace.controller.scanning)
+    function scheduleBrowsingWindow() {
+        if (!browsingWindowUpdate.running)
+            browsingWindowUpdate.start()
+    }
+
+    function publishBrowsingWindow() {
+        if (!workspace || !workspace.controller)
             return
-        const ids = []
+        const controller = workspace.controller
+        const provider = controller.thumbnailProvider
+        if (!provider && !controller.scanning)
+            return
+        let entries = []
         let selected = ""
         if (visible && justifiedGrid.visible) {
             const children = justifiedGrid.contentItem.children
             const top = justifiedGrid.contentY
             const bottom = top + justifiedGrid.height
-            for (let i = 0; i < children.length && ids.length < 512; ++i) {
+            let first = Infinity
+            let last = -1
+            for (let i = 0; i < children.length; ++i) {
                 const row = children[i]
-                if (row.rowKind !== "photos" || !row.visible || row.height <= 0
+                if (row.rowKind !== "photos" || row.height <= 0 || row.index === undefined
                         || row.y + row.height <= top || row.y >= bottom)
                     continue
-                for (let j = 0; j < row.items.length && ids.length < 512; ++j) {
-                    const entry = row.items[j]
-                    if (entry.isRemote)
-                        continue
-                    const id = String(entry.representationId || "")
-                    if (id.length > 0)
-                        ids.push(id)
-                }
+                first = Math.min(first, row.index)
+                last = Math.max(last, row.index)
             }
-            if (ids.indexOf(workspace.selectedRepresentationId) >= 0)
-                selected = workspace.selectedRepresentationId
+            if (last >= first)
+                entries = workspace.justifiedReviewLayout.browsingWindow(
+                    first, last, 2 * (last - first + 1), forwardWarmup)
         } else if (visible && singlePhotoPreview.visible) {
-            singlePhotoPreview.publishVisibleRefinements()
-            return
+            selected = workspace.selectedRepresentationId
+            entries = singlePhotoPreview.browsingEntries()
         }
-        workspace.controller.prioritizeVisibleRefinements(selected, ids)
+        if (controller.scanning)
+            controller.prioritizeVisibleRefinements(
+                entries.some(entry => String(entry.representationId) === selected) ? selected : "",
+                entries.map(entry => String(entry.representationId)))
+        if (provider)
+            provider.prepareBrowsing(entries.map(entry => String(entry.visualSource || "")),
+                thumbnailPixelEdge)
     }
 
-    // Sampling coalesces layout/scroll/selection changes and never walks the full library.
     Timer {
-        interval: 75
-        repeat: true
-        running: gallery.visible && gallery.workspace.controller.scanning
-        onTriggered: gallery.publishVisibleRefinements()
+        id: browsingWindowUpdate
+        interval: 28
+        onTriggered: gallery.publishBrowsingWindow()
     }
-    onVisibleChanged: if (!visible) publishVisibleRefinements()
+
+    Timer {
+        id: gridDetailDelay
+        interval: 260
+        onTriggered: gallery.gridDetailReady = justifiedGrid.visible
+    }
+
+    onVisibleChanged: scheduleBrowsingWindow()
+    onThumbnailPixelEdgeChanged: scheduleBrowsingWindow()
+
+    ReviewPhotoContextMenu {
+        id: gridPhotoMenu
+        objectName: "gridPhotoContextMenu"
+        onClosed: if (gallery.visible) gallery.forceGalleryFocus()
+        onSmartCategoryCorrectionRequested: gridCategoryFeedback.openFor(
+            gallery, gallery.workspace, gridPhotoMenu.photoId,
+            String(gridPhotoMenu.photoSnapshot.representationId || ""), gridPhotoMenu.photoTitle)
+    }
+
+    ReviewSmartCategoryFeedbackPopup { id: gridCategoryFeedback }
+
+    Component.onDestruction: {
+        gridPhotoMenu.releaseOwner(gallery)
+        gridCategoryFeedback.releaseOwner(gallery)
+    }
 
     function retainScrollAnchor() {
         scrollAnchorPhotoId = ""
         if (!justifiedGrid.visible || justifiedGrid.moving)
+            return
+        if (workspace.controller.scanning && justifiedGrid.atYBeginning
+                && workspace.selectedPhotoId.length === 0)
             return
         const first = justifiedGrid.indexAt(1, justifiedGrid.contentY + 1)
         for (let row = Math.max(0, first); row < Math.max(0, first) + 4; ++row) {
@@ -94,7 +135,11 @@ Rectangle {
         function onModelReset() {
             const revision = gallery.scrollAnchorRevision
             Qt.callLater(() => gallery.restoreScrollAnchor(revision))
+            gallery.scheduleBrowsingWindow()
         }
+        function onRowsInserted() { gallery.scheduleBrowsingWindow() }
+        function onRowsRemoved() { gallery.scheduleBrowsingWindow() }
+        function onDataChanged() { gallery.scheduleBrowsingWindow() }
     }
     property bool similarStackCollapsed: true
     property bool clusterHadResults: false
@@ -304,6 +349,12 @@ Rectangle {
         value: gallery.workspace.reviewGalleryGrouping.sections
     }
 
+    Binding {
+        target: gallery.workspace.justifiedReviewLayout
+        property: "streamingImport"
+        value: gallery.workspace.controller.scanning
+    }
+
     ListView {
         id: justifiedGrid
         objectName: "reviewJustifiedGrid"
@@ -326,7 +377,7 @@ Rectangle {
         // content safe area so the final caption can move fully above it.
         bottomMargin: galleryDecisionToolbar.visible
             ? galleryDecisionToolbar.height + 30 : 18
-        cacheBuffer: 900
+        cacheBuffer: Math.max(0, Math.min(900, height))
         // The opt-in benchmark drives an exact number of pages itself.
         property bool automaticPagingEnabled: true
         model: gallery.workspace.justifiedReviewLayout
@@ -356,7 +407,24 @@ Rectangle {
             = Math.max(0, Math.floor(width))
         Component.onCompleted: gallery.workspace.justifiedReviewLayout.availableWidth
             = Math.max(0, Math.floor(width))
-        onContentYChanged: maybeLoadMore()
+        onContentYChanged: {
+            maybeLoadMore()
+            if (contentY !== gallery.lastScrollY)
+                gallery.forwardWarmup = contentY > gallery.lastScrollY
+            gallery.lastScrollY = contentY
+            gallery.gridDetailReady = false
+            if (visible)
+                gridDetailDelay.restart()
+            gallery.scheduleBrowsingWindow()
+        }
+        onVisibleChanged: {
+            gallery.gridDetailReady = false
+            if (visible)
+                gridDetailDelay.restart()
+            else
+                gridDetailDelay.stop()
+            gallery.scheduleBrowsingWindow()
+        }
         onHeightChanged: Qt.callLater(maybeLoadMore)
         onCountChanged: Qt.callLater(maybeLoadMore)
 
@@ -389,6 +457,7 @@ Rectangle {
 
         delegate: Item {
             id: justifiedRow
+            required property int index
             required property string rowKind
             required property var items
             required property int rowHeight
@@ -477,7 +546,7 @@ Rectangle {
 
             Repeater {
                 model: justifiedRow.rowKind === "photos"
-                    && !justifiedRow.collapsedSimilarPhotoRow
+                    && justifiedGrid.visible && !justifiedRow.collapsedSimilarPhotoRow
                     ? justifiedRow.items : []
 
                 delegate: ReviewPhotoCard {
@@ -488,6 +557,14 @@ Rectangle {
                     height: justifiedRow.height
                     workspace: gallery.workspace
                     entry: modelData
+                    upgradePreview: gallery.gridDetailReady
+                        && justifiedRow.y + justifiedRow.height > justifiedGrid.contentY
+                        && justifiedRow.y < justifiedGrid.contentY + justifiedGrid.height
+                    onContextMenuRequested: (anchor, localX, localY, snapshot) =>
+                        gridPhotoMenu.openAt(anchor, localX, localY, gallery.workspace, snapshot)
+                    onCategoryCorrectionRequested: (anchor, snapshot) =>
+                        gridCategoryFeedback.openFor(anchor, gallery.workspace,
+                            snapshot.photoId, snapshot.representationId, snapshot.title)
                 }
             }
         }
@@ -515,6 +592,7 @@ Rectangle {
                 === ReviewWorkspace.SinglePhotoFilmstrip
         review: gallery.workspace
         model: gallery.workspace.controller.model
+        onBrowsingAnchorChanged: gallery.scheduleBrowsingWindow()
     }
 
     Label {

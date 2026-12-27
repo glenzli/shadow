@@ -77,6 +77,10 @@ void local_and_remote_rows_share_one_presentation_order() {
     older_local.captured_at_unix_seconds = 100;
     ReviewItem newer_local = keyed_item("local-new", "Alpha.nef");
     newer_local.captured_at_unix_seconds = 300;
+    model.replace({older_local, newer_local}, 4);
+    require(model.replaceRemoteItems({}), "an empty remote projection is accepted");
+    require(value(model, 0, ReviewModel::PhotoIdRole).toString() == "local-old-photo",
+            "an empty remote projection must not reorder a local import window");
     model.replace({newer_local, older_local}, 4);
 
     ReviewItem middle_remote = keyed_item("remote-middle", "Middle.nef");

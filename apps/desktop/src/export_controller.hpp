@@ -103,7 +103,6 @@ class ExportController final : public QObject {
         const QString& current_title
     );
     void setStatusMessage(LocalizedUiMessage status);
-    void setRawStatusText(QString status);
 
     std::shared_ptr<ExportBackend> export_backend_;
     bool profile_switch_pending_ = false;
@@ -111,7 +110,6 @@ class ExportController final : public QObject {
     std::unique_ptr<ExportPresetStore> preset_store_;
     std::unique_ptr<ExportWatermarkStore> watermark_store_;
     LocalizedUiMessage status_message_;
-    QString raw_status_text_;
     int completed_count_ = 0;
     int failed_count_ = 0;
     int current_count_ = 0;

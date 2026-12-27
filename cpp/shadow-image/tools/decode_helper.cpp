@@ -573,7 +573,7 @@ int quick_inspection(const fs::path& input, const fs::path& output, const std::s
     // Camera-preview failure is independent of factual metadata admission. Keep the source
     // snapshot and let the refinement stage recover instead of rejecting a readable photo.
     try {
-        return write_embedded_preview(*session, output, nonce);
+        return write_embedded_preview(*session, output, nonce, EmbeddedPreviewPurpose::Library);
     } catch (const std::exception&) {
         std::cout << "shadow-embedded-preview-v1 " << nonce << " failed\n";
         return 0;

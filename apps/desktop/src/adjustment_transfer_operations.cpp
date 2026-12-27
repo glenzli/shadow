@@ -1,14 +1,18 @@
 #include "adjustment_transfer_operations.hpp"
 
+#include "auto_start_policy.hpp"
 #include "desktop_backend.hpp"
 #include "edit_stack.hpp"
 
 #include <QCoreApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -294,6 +298,221 @@ struct ClosePlanOnExit final {
     }
 }
 
+[[nodiscard]] BackendEditedPreview lighting_preview(
+    DesktopBackend& backend,
+    const QString& photo,
+    const QString& path,
+    const QString& base,
+    const BackendGradeStack& stack,
+    const std::shared_ptr<AdjustmentTransferCancellation>& cancellation
+) {
+    check_cancelled(cancellation);
+    const auto token = backend.beginEditPreviewRequest();
+    cancellation->setActive([&backend, token] {
+        static_cast<void>(backend.cancelEditPreviewRequest(token));
+    });
+    const ClearActiveOnExit clear_active{cancellation};
+    auto preview = backend.renderAutoStartPreview(photo, path, base, stack, token, {});
+    check_cancelled(cancellation);
+    return preview;
+}
+
+[[nodiscard]] QImage lighting_image(const BackendEditedPreview& preview) {
+    const auto image = QImage::fromData(preview.bytes, "JPEG");
+    if (image.isNull()) {
+        fail(AdjustmentTransferIssue::Failed,
+             QT_TRANSLATE_NOOP("AdjustmentTransferOperations",
+                               "Could not measure lighting from the photo preview"));
+    }
+    return image;
+}
+
+[[nodiscard]] BackendRawWhiteBalancePickerResult current_white_balance(
+    const BackendGradeStack& stack, const BackendEditedPreview& preview
+) {
+    if (stack.foundation.raw_white_balance_mode == 1)
+        return {true, stack.foundation.temperature_kelvin, stack.foundation.tint};
+    return {preview.as_shot_white_balance_available, preview.as_shot_temperature_kelvin,
+            preview.as_shot_tint};
+}
+
+[[nodiscard]] BackendRawWhiteBalancePickerResult neutral_white_balance(
+    DesktopBackend& backend,
+    const QString& photo,
+    const QString& path,
+    const QString& base,
+    const BackendGradeStack& stack
+) {
+    if (!stack.foundation.enabled)
+        return {};
+    try {
+        // Same 1024-pixel admission as renderAutoStartPreview. The estimator
+        // reads the retained CFA directly and cannot open a different source.
+        return backend.autoRawWhiteBalance(photo, path, base, stack, 1024);
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+[[nodiscard]] AdjustmentReferenceLight::Reference measure_reference(
+    DesktopBackend& backend, const AdjustmentTransferSource& source
+) {
+    const auto cancellation = source.cancellation ? source.cancellation
+                                                   : std::make_shared<AdjustmentTransferCancellation>();
+    const auto study_stack = AdjustmentReferenceLight::lightingStack(*source.reference_stack);
+    const auto preview = lighting_preview(
+        backend, source.photo_id, source.source_path, source.base_commit_id, study_stack,
+        cancellation
+    );
+    const auto neutral = neutral_white_balance(
+        backend, source.photo_id, source.source_path, source.base_commit_id, study_stack
+    );
+    check_cancelled(cancellation);
+    return {
+        AdjustmentReferenceLight::measure(lighting_image(preview)),
+        AdjustmentReferenceLight::whiteBalanceIntent(
+            neutral, current_white_balance(study_stack, preview)
+        )
+    };
+}
+
+void match_destination_lighting(
+    DesktopBackend& backend,
+    const AdjustmentReferenceLight::Reference& reference,
+    const int style_layers,
+    AdjustmentTransferPrepared& prepared,
+    const std::shared_ptr<AdjustmentTransferCancellation>& cancellation
+) {
+    using namespace AdjustmentReferenceLight;
+    const auto& target = prepared.before;
+    auto& plan = prepared.plan_base;
+    auto study_stack = lightingStack(plan);
+    const auto render = [&] {
+        return lighting_preview(
+            backend, target.photo_id, target.source_path, target.base_commit_id, study_stack,
+            cancellation
+        );
+    };
+    const auto lighting_text = [](const char* text) {
+        return QCoreApplication::translate("AdjustmentTransferOperations", text);
+    };
+    const auto initial_preview = render();
+    const auto original = measure(lighting_image(initial_preview));
+    auto baseline = original;
+    auto white_status = lighting_text(QT_TRANSLATE_NOOP(
+        "AdjustmentTransferOperations", "White balance kept · no reliable RAW neutral sample"
+    ));
+    if (reference.white_balance) {
+        const auto wb = destinationWhiteBalance(
+            *reference.white_balance,
+            neutral_white_balance(
+                backend, target.photo_id, target.source_path, target.base_commit_id, study_stack
+            )
+        );
+        check_cancelled(cancellation);
+        if (wb.available) {
+            const auto current = current_white_balance(study_stack, initial_preview);
+            if (current.available && std::abs(int(current.temperature_kelvin)
+                                              - int(wb.temperature_kelvin)) < 40
+                && current.tint == wb.tint) {
+                white_status = lighting_text(QT_TRANSLATE_NOOP(
+                    "AdjustmentTransferOperations", "White balance already close"
+                ));
+            } else {
+                study_stack.foundation.raw_white_balance_mode = 1;
+                study_stack.foundation.temperature_kelvin = wb.temperature_kelvin;
+                study_stack.foundation.tint = wb.tint;
+                const auto proposed = measure(lighting_image(render()));
+                if (protectsHighlights(baseline, proposed)) {
+                    baseline = proposed;
+                    plan.foundation = study_stack.foundation;
+                    white_status = lighting_text(QT_TRANSLATE_NOOP(
+                        "AdjustmentTransferOperations", "RAW white balance %L1 K · tint %L2"
+                    )).arg(wb.temperature_kelvin).arg(wb.tint);
+                } else {
+                    study_stack.foundation = plan.foundation;
+                    white_status = lighting_text(QT_TRANSLATE_NOOP(
+                        "AdjustmentTransferOperations", "White balance kept · highlight protection"
+                    ));
+                }
+            }
+        }
+    }
+
+    const double stops = exposureStops(reference.tone, baseline);
+    QString exposure_status;
+    if (!reference.tone.usable || !baseline.usable) {
+        exposure_status = lighting_text(QT_TRANSLATE_NOOP(
+            "AdjustmentTransferOperations", "Exposure kept · insufficient midtone detail"
+        ));
+    } else if (stops == 0.) {
+        exposure_status = lighting_text(QT_TRANSLATE_NOOP(
+            "AdjustmentTransferOperations", "Exposure already close"
+        ));
+    } else if (plan.grade_nodes.size() + style_layers >= GradeNodeStack::maximum_grade_node_count) {
+        exposure_status = lighting_text(QT_TRANSLATE_NOOP(
+            "AdjustmentTransferOperations", "Exposure kept · adjustment stack is full"
+        ));
+    } else {
+        auto node = backend.newBasicGradeNode(lighting_text(QT_TRANSLATE_NOOP(
+            "AdjustmentTransferOperations", "Match reference exposure"
+        )));
+        node.basic.exposure_stops = stops;
+        study_stack.grade_nodes.push_back(node);
+        const auto proposed = measure(lighting_image(render()));
+        if (protectsHighlights(original, proposed)
+            && approachesReference(reference.tone, baseline, proposed)) {
+            plan.grade_nodes.push_back(std::move(node));
+            exposure_status = lighting_text(QT_TRANSLATE_NOOP(
+                "AdjustmentTransferOperations", "Exposure %L1 EV"
+            )).arg(stops, 0, 'f', 2);
+        } else {
+            exposure_status = lighting_text(QT_TRANSLATE_NOOP(
+                "AdjustmentTransferOperations", "Exposure kept · brightness or highlight check"
+            ));
+        }
+    }
+    prepared.lighting_detail = exposure_status + QLatin1Char('\n') + white_status;
+}
+
+void adapt_destination_exposure(
+    DesktopBackend& backend,
+    const BackendPhotoEditState& target,
+    const int style_layers,
+    BackendGradeStack& plan_base,
+    const std::shared_ptr<AdjustmentTransferCancellation>& cancellation
+) {
+    const auto preview = [&] {
+        return lighting_image(lighting_preview(
+            backend, target.photo_id, target.source_path, target.base_commit_id, plan_base,
+            cancellation
+        ));
+    };
+    const auto baseline = preview();
+    const double exposure = measureAutoStartTone(baseline, {}).basic.exposure_stops;
+    if (exposure == 0.0)
+        return;
+    if (plan_base.grade_nodes.size() + style_layers >= GradeNodeStack::maximum_grade_node_count)
+        fail(AdjustmentTransferIssue::NodeLimit,
+             QT_TRANSLATE_NOOP("AdjustmentTransferOperations",
+                               "the exposure layer and style would exceed the 16-layer limit"));
+
+    auto correction = backend.newBasicGradeNode(QCoreApplication::translate(
+        "AdjustmentTransferOperations", "Auto exposure"
+    ));
+    correction.basic.exposure_stops = exposure;
+    plan_base.grade_nodes.push_back(std::move(correction));
+
+    if (exposure > 0.0) {
+        const auto brightened = preview();
+        const double baseline_clipped = autoStartDisplayClippedFraction(baseline);
+        if (autoStartDisplayClippedFraction(brightened)
+            > baseline_clipped + std::max(.004, baseline_clipped * .1)) {
+            plan_base.grade_nodes.pop_back();
+        }
+    }
+}
+
 [[nodiscard]] AdjustmentTransferPrepared prepare_transfer(
     DesktopBackend& backend,
     const AdjustmentTransferClipboard& clipboard,
@@ -323,11 +542,6 @@ struct ClosePlanOnExit final {
                     "destination edit identity is incomplete or changed"
                 )
             );
-        const auto masks = inspect_document(
-            clipboard.document,
-            clipboard.node_count,
-            clipboard.allow_spatial_masks
-        );
         if (result.before.grade_stack.grade_nodes.size() + clipboard.node_count
             > GradeNodeStack::maximum_grade_node_count)
             fail(
@@ -337,7 +551,24 @@ struct ClosePlanOnExit final {
                     "destination would exceed the 16-node limit"
                 )
             );
+        result.plan_base = result.before.grade_stack;
+        if (clipboard.reference) {
+            match_destination_lighting(
+                backend, *clipboard.reference, clipboard.node_count, result, cancellation
+            );
+        } else if (clipboard.adapt_exposure) {
+            adapt_destination_exposure(
+                backend, result.before, clipboard.node_count, result.plan_base, cancellation
+            );
+        }
         check_cancelled(cancellation);
+        if (clipboard.node_count == 0 && clipboard.reference && clipboard.document.isEmpty()) {
+            result.after = result.plan_base;
+            return result;
+        }
+        const auto masks = inspect_document(
+            clipboard.document, clipboard.node_count, clipboard.allow_spatial_masks
+        );
         validate_preview(backend.previewShadowRecipe(clipboard.document), clipboard.node_count);
         check_cancelled(cancellation);
         const auto plan = backend.prepareSemanticRecipeImport(
@@ -345,7 +576,7 @@ struct ClosePlanOnExit final {
             target.source_path,
             result.before.base_commit_id,
             result.before.base_commit_id,
-            result.before.grade_stack,
+            result.plan_base,
             clipboard.document
         );
         RecipePlanLease pending_lease(backend, plan.plan_token, cancellation);
@@ -407,7 +638,7 @@ struct ClosePlanOnExit final {
             target.source_path,
             result.before.base_commit_id,
             result.before.base_commit_id,
-            result.before.grade_stack
+            result.plan_base
         );
         check_cancelled(cancellation);
         if (imported.grade_nodes.size() != clipboard.node_count)
@@ -420,7 +651,7 @@ struct ClosePlanOnExit final {
             );
         validate_source_masks(imported, clipboard.allow_spatial_masks);
         MaskCounts imported_masks;
-        result.after = result.before.grade_stack;
+        result.after = result.plan_base;
         for (const auto& node : imported.grade_nodes) {
             if (!node.shared_layer_id.isEmpty() || !node.shared_revision_id.isEmpty()
                 || !GradeNodeStack::canInsert(result.after, node))
@@ -468,7 +699,7 @@ AdjustmentTransferOperations adjustmentTransferOperations(DesktopBackend& backen
     return {
         .copy =
             [&backend](const AdjustmentTransferSource& source) {
-                if (source.stack.grade_nodes.isEmpty()
+                if ((source.stack.grade_nodes.isEmpty() && !source.reference_stack)
                     || source.stack.grade_nodes.size() > GradeNodeStack::maximum_grade_node_count)
                     fail(
                         AdjustmentTransferIssue::NodeLimit,
@@ -479,18 +710,19 @@ AdjustmentTransferOperations adjustmentTransferOperations(DesktopBackend& backen
                     );
                 validate_source_masks(source.stack, source.allow_spatial_masks);
                 AdjustmentTransferClipboard clipboard{
-                    .document = backend.exportShadowRecipe(
-                        source.photo_id,
-                        source.source_path,
-                        source.base_commit_id,
-                        source.stack,
-                        {}
-                    ),
                     .source_photo_id = source.photo_id,
                     .source_name = source.name,
                     .node_count = static_cast<int>(source.stack.grade_nodes.size()),
                     .allow_spatial_masks = source.allow_spatial_masks,
+                    .adapt_exposure = source.adapt_exposure,
                 };
+                if (source.reference_stack)
+                    clipboard.reference = measure_reference(backend, source);
+                if (clipboard.node_count == 0)
+                    return clipboard;
+                clipboard.document = backend.exportShadowRecipe(
+                    source.photo_id, source.source_path, source.base_commit_id, source.stack, {}
+                );
                 const auto masks = inspect_document(
                     clipboard.document,
                     clipboard.node_count,
@@ -548,8 +780,7 @@ AdjustmentTransferOperations adjustmentTransferOperations(DesktopBackend& backen
                             "destination edit identity is incomplete"
                         )
                     );
-                if (prepared.after.grade_nodes.isEmpty()
-                    || prepared.after.grade_nodes.size() > GradeNodeStack::maximum_grade_node_count)
+                if (prepared.after.grade_nodes.size() > GradeNodeStack::maximum_grade_node_count)
                     fail(
                         AdjustmentTransferIssue::NodeLimit,
                         QT_TRANSLATE_NOOP(
@@ -574,7 +805,7 @@ AdjustmentTransferOperations adjustmentTransferOperations(DesktopBackend& backen
                         prepared.content_anchor,
                         before.base_commit_id,
                         before.active_variant_id,
-                        before.grade_stack
+                        prepared.plan_base
                     );
                 }
                 // Undo supplies the old content anchor and stack independently of

@@ -126,7 +126,23 @@ remote Mac manifest / client-local proxy cache
   → normal local Catalog identity → Precision + local RecipePreview precedence
 ```
 
-QML never opens SQLite, calls LibRaw, or interprets blob paths. The global local Library loads its existing first page at startup; Add Folder starts a separate import job and no longer clears already visible photos. The first page owns startup priority on the serialized Catalog boundary: aggregate count, facets, albums, keywords, source health, and shared Grade Nodes begin only after that page has been projected, so secondary navigation cannot delay visible photos. The Rust bridge returns bounded Review metadata pages using a stable path/representation cursor and exposes a generation-bound progress snapshot for Qt to poll. During import, each live refresh covers the loaded window: matching rows move or update, new rows insert, and already loaded identities remain available. Paging retains a continuation and coalesces overlapping keyset results while source metadata changes. The terminal refresh reconciles the same loaded window before accepting its final continuation. Compressed visuals are not stored in the Qt model: a forced-asynchronous `QQuickImageProvider` requests a verified cache blob only when Qt needs that image and decodes only the requested display size. [`src/review_visual_request.hpp`](src/review_visual_request.hpp) owns the image-URL protocol: signed immutable grid requests use a stable URL across Library generations, allowing Qt to reuse decoded images and textures when the ticket is unchanged; comparison requests retain their generation identity. Grid requests may finish while the Library advances generations, whereas decoded-frame-receipt comparison requests remain strictly current-generation-bound.
+QML never opens SQLite, calls LibRaw, or interprets blob paths. The global local Library loads its existing first page at startup; Add Folder starts a separate import job and no longer clears already visible photos. The first page owns startup priority on the serialized Catalog boundary: aggregate count, facets, albums, keywords, source health, and shared Grade Nodes begin only after that page has been projected, so secondary navigation cannot delay visible photos. The Rust bridge returns bounded Review metadata pages using a stable path/representation cursor and exposes a generation-bound progress snapshot for Qt to poll. During import, each live refresh covers the loaded window: matching rows move or update, new rows insert, and already loaded identities remain available. Paging retains a continuation and coalesces overlapping keyset results while source metadata changes. The terminal refresh reconciles the same loaded window before accepting its final continuation. A `QQuickAsyncImageProvider` obtains the verified compressed visual and decodes to the requested display size when Qt needs it. [`src/review_visual_request.hpp`](src/review_visual_request.hpp) owns the image-URL protocol: signed immutable grid requests use a stable URL across Library generations, allowing Qt to reuse decoded images and textures when the ticket is unchanged; comparison requests retain their generation identity. Grid requests may finish while the Library advances generations, whereas decoded-frame-receipt comparison requests remain strictly current-generation-bound.
+
+During import, [`JustifiedReviewLayoutModel`](src/justified_review_layout_model.hpp) keeps the
+geometry of existing rows in the ungrouped gallery as previews fill their cards. New photos can
+extend the grid, and the cards fit each complete image inside its provisional slot. At completion,
+the gallery applies the final aspect ratios and restores the current scroll anchor.
+[`ReviewModel`](src/review_model.hpp) publishes a first page in one insertion. A reconciliation
+that would require many individual row moves uses one layout notification, remaps persistent
+indexes by photo identity, then publishes exact role updates at their new rows.
+
+[`ThumbnailProvider`](src/thumbnail_provider.hpp) owns the decoded browsing cache, with separate
+workers for visible requests, bounded lookahead, and larger previews. The gallery supplies local
+identities for the current window and up to two neighboring screens on each side. The filmstrip
+supplies neighbors of the exact selection. Both warm the same device-scaled compact raster shown
+by the grid, filmstrip, and single-photo preview. The grid and single-photo view upgrade to a
+larger raster after a pause. Qt uploads the display raster when it becomes visible. Precision,
+comparison receipts, and export use their dedicated source routes.
 
 ## Copying adjustments between photos
 
@@ -138,6 +154,13 @@ existing Recipe import inference lifecycle; each target is committed only after 
 Spatial masks require explicit normalized-position copying. Cropping, RAW development and Foundation
 remain specific to the target. Repeated application of the same clipboard uses acknowledged heads
 to avoid duplicates, and changed targets retain their newer edits.
+The style selection starts with portable unmasked adjustments. **Match exposure and white balance
+to this photo** also freezes the reference lighting for the clipboard, with or without style nodes.
+[`adjustment_reference_light.*`](src/adjustment_reference_light.hpp) measures display midtones with
+global exposure and compares the reference's effective RAW white balance to its own sampled neutral.
+Each target uses its own retained CFA neutral to interpret the reference's relative color offset.
+The results show whether a correction was applied, unnecessary, or limited by the available
+midtone, neutral, or highlight evidence. These bounded estimates are best suited to related scenes.
 
 [`edit_adjustment_transfer.cpp`](src/edit_adjustment_transfer.cpp) reserves the editor only during
 the final metadata transaction, then accepts the committed stack through the existing grade-history
@@ -148,6 +171,13 @@ background preview runs at a time; foreground rendering preempts it, and cancell
 acknowledged edits. Existing inference and rendering own their bounded input/output transfers; this
 controller introduces no separate pixel pipeline. Preview, detail and export consume the same
 persisted nodes and target-specific masks through their existing quality policies.
+Reference analysis renders transient 1024-pixel display JPEGs for host metering. It reuses the
+retained CFA and source development for each photo. A white-balance trial changes only the exact
+RAW rebind and downstream preview suffix. Exposure trials reuse that rebound input. Each preview
+has a cancellable token. The commit validates the working head and active Variant, and a style
+append also verifies the destination representation's registered fingerprint.
+The measurement JPEGs have no durable cache identity. Committed results use the normal Recipe
+identity and the same RAW balance and exposure values for preview, detail, and export.
 
 [`adjustment_transfer_selection.*`](src/adjustment_transfer_selection.hpp) owns the frozen-source
 inventory of modified settings and the exact selected-field projection. `ReviewPhotoContextMenu.qml`
@@ -156,6 +186,15 @@ provides the same independent style-copy/paste entry for grid and filmstrip phot
 `AdjustmentTransferBar.qml` presents clipboard actions and transfer activity in relevant workspaces.
 `grade_node_display_label.hpp` shares the localized projection of product-generated node names
 between the node list and copy choices without rewriting stored or user-authored labels.
+
+The opt-in [reference delivery smoke](src/desktop_smoke/reference_delivery.cpp) uses the packaged
+window, Review decisions, Precision editor, reference clipboard, and Export preset controls.
+Set `SHADOW_DESKTOP_SMOKE_TEST=1` and `SHADOW_DESKTOP_REFERENCE_DELIVERY_DIR` to an existing,
+empty output directory. Open an isolated profile with `SHADOW_DESKTOP_SCAN_FOLDER` containing a
+`00-` reference, a `90-` rejected photo, and two or more targets. The receipt reports committed
+decisions, lighting outcomes, JPEG/PNG dimensions, and wall-clock phase timings.
+`SHADOW_DESKTOP_REFERENCE_LIGHT_ONLY=1` exercises an unedited reference, light-only apply, batch
+undo and reapplication before delivery.
 
 ## Shared node links
 
@@ -250,8 +289,12 @@ titles, spacing and standard action buttons; acceptance policy remains with each
 
 ## Desktop source index
 
-Bulk import uses the core's separate quick-preview and refinement pool. Camera JPEGs remain
-session-local browsing visuals; deterministic generated proxies keep the existing render identity.
+Bulk import uses the core's separate quick-preview and refinement pool. The current-source camera
+JPEG is stored as a browsing preview when its long edge is at least 768 pixels, its short edge is
+at least 320 pixels, and its encoded size is at most 8 MiB. The camera artifact has a separate
+variant and sits behind Recipe previews and generated proxies. Smaller previews can remain
+session-local until refinement provides a generated proxy. Opening Precision or exporting still
+uses the authored Recipe and the selected source development pipeline.
 The Library query coordinator refreshes the loaded window and retains its continuation during
 import, while gallery and filmstrip paging remain available. Gallery layout updates retain the
 visible photo anchor rather than restarting browsing at the first page.
@@ -809,8 +852,10 @@ Its implementation follows the same navigation:
   this owner keeps every queued intent alive until its explicit consume or recovery boundary.
 - [`src/edit_render_coordinator.cpp`](src/edit_render_coordinator.cpp) owns current and neutral
   preview scheduling, cancellation, diagnostics, and presentation. During interaction it
-  publishes the bridge's shared immutable frame owner; settled and neutral frames retain their
-  encoded proxy contract for analysis and durable publication. Returning from Precision adds one
+  lets one sample from the active gesture complete while keeping the latest draft for the next
+  render. Gesture identity limits the lifetime of transient frames. The presentation still uses the
+  bridge's shared immutable frame owner; settled and neutral frames retain their encoded proxy
+  contract for analysis and durable publication. Returning from Precision adds one
   explicit presentation-commit render after the working Recipe is durable: it completes the exact
   source-checked Recipe preview transaction off the UI thread before `activeChanged` lets `Main`
   refresh Library. Ordinary settled frames keep their non-blocking rebuildable-cache behavior.
@@ -944,6 +989,9 @@ Precision presentation follows the same responsibility tree:
   [`qml/PrecisionRetouchRegionInspector.qml`](qml/PrecisionRetouchRegionInspector.qml) owns the
   selected region's size, feather, mode, and removal gestures. Any number of authored regions
   therefore feeds one inspector rather than one repeated control tree per region.
+  The [detail surface](qml/PrecisionDetailSurface.qml) can show a dust diagnostic over the exact
+  active tile at 100% or higher. The [detail contrast view](src/edit_detail_dust_view.hpp) uses
+  the existing display RGB tile and is independent of the authored repair.
 - [`qml/PrecisionActiveStrokeCoverage.qml`](qml/PrecisionActiveStrokeCoverage.qml) owns only the
   incremental swept-area feedback for the pointer gesture currently in flight. Mask and Retouch
   input keep that feedback independent of preview generation churn, then perform one history and
@@ -1118,6 +1166,8 @@ Library management uses the same page-composition boundary:
 `ExportController` remains the stable QObject/QML facade, while the durable workflow is split by
 admission, background execution, preset persistence, and backend publication:
 
+- [`src/export_target_plan.hpp`](src/export_target_plan.hpp) owns target identities and output
+  names, including the immutable Recipe and source selected by a named History version.
 - [`qml/ExportDialog.qml`](qml/ExportDialog.qml) owns modal export lifecycle, the two-pane preset
   library/output-settings composition, destination admission, progress, failures, and completion.
 - [`qml/ExportPresetSidebar.qml`](qml/ExportPresetSidebar.qml) owns Lightroom-style preset
@@ -1252,7 +1302,8 @@ Review presentation keeps the workspace as the composition and compatibility sur
   guided pairwise schedule, equal-preference top tier, direct runner-up pool, unresolved skips, and
   exact one-step undo.
   [`qml/ReviewCullingArena.qml`](qml/ReviewCullingArena.qml) owns its focused 1:1 presentation and
-  compact results. Candidates enter explicitly from the photo toolbar or context menu; the duel
+  compact results. Candidates enter from the secondary photo context menu and the duel opens from
+  the gallery's secondary actions. The duel
   uses one winner-stays comparison per entrant. Only photos that lose directly to the eventual
   winner remain in the runner-up pool, so a normal pass finds the best choice without fully sorting
   discarded photos. The user may launch one more bounded duel from that pool when a clearer second
@@ -1461,7 +1512,17 @@ Review presentation keeps the workspace as the composition and compatibility sur
   explicit destructive confirmation. The album coordinator remains the authoritative owner of
   data, selection, and mutations behind the stable controller facade.
 
-Import progress is intentionally absolute rather than a fabricated percentage: the scanner does not perform a separate counting walk. During active scanning the UI reports discovered/catalogued files and queued preview checks; exact completed, decode-failure, preview-failure, and cancelled-job counts are terminal summaries. The first catalogued batch can appear while enumeration and preview checks are still active, and those rows may already be opened in Precision. Manual decisions, Compare writes, and Add Folder remain disabled through the terminal stable-prefix refresh; gallery and filmstrip paging remain available during import. Stop Import uses one cooperative token across enumeration and queued decode jobs; already registered assets remain durable, queued jobs skip provider work, and one in-flight provider call may finish. If cancellation reaches enumeration/catalog registration, that journal ends as `cancelled`; if it arrives only during the `PreparingPreviews` tail, enumeration may already be journaled `completed` while the desktop/FFI job still terminates `cancelled` and queued preview work stops.
+Import progress reports discovered/catalogued files and queued preview checks without a separate
+counting walk. Exact completed, decode-failure, preview-failure, and cancelled-job counts are
+terminal summaries. Loaded photos support flags, ratings, undo, paging, and opening Precision
+during import. The initial empty window gives available previews priority. Later updates fill
+already-visible rows in place and append discoveries until the terminal refresh restores the
+configured sort. When an in-flight page carries an older decision, projection keeps
+the newer local ledger head for the grid and undo session. Compare evidence writes and Add Folder still wait for
+the terminal refresh. Stop Import shares one cooperative token across enumeration and queued
+decode jobs. Registered assets remain durable, queued jobs skip provider work, and the in-flight
+provider call can finish. The filesystem journal may already be completed if the user cancels
+during preview preparation.
 
 When the preferred cached visual is JPEG, the core also queues a maximum-512-edge
 display-luma observation on a separate bounded single-worker actor. Catalog commits
@@ -1737,6 +1798,18 @@ Release builds never embed or scan this repository-local path.
 
 Adding `SHADOW_DESKTOP_STREAMING_SCAN_SMOKE=1` proves that both the Review model and QML Grid become non-empty while `scanning` is still true, then requires `refreshing` to settle only after the terminal stable-prefix refresh. `SHADOW_DESKTOP_CANCEL_SCAN_SMOKE=1` requests cooperative cancellation after live progress begins and likewise waits for the final Library refresh before accepting a `cancelled` terminal snapshot. After a completed scan, launch the same isolated data root without `SHADOW_DESKTOP_SCAN_FOLDER` and add `SHADOW_DESKTOP_REOPEN_LIBRARY_SMOKE=1` to prove that the persisted Library appears without rescanning.
 
+`SHADOW_DESKTOP_CULLING_NAVIGATION_SMOKE=1` adds the [navigation workload](src/desktop_smoke/culling_navigation.cpp)
+to `SHADOW_DESKTOP_BULK_IMPORT_SMOKE=1` and `SHADOW_DESKTOP_BULK_CULLING_WORKLOAD=1`. It records
+first and next viewport readiness at 80 percent of the visible cards, then measures 16 Right-arrow
+steps and verifies four committed picks. When the wheel stops short, the workload measures a
+full-viewport position separately. An inactive test window uses the visible Pick button.
+
+`SHADOW_DESKTOP_CULLING_BURST_SMOKE=1` selects the [rapid navigation workload](src/desktop_smoke/culling_burst.cpp).
+It records wheel reversals, the ready-card fraction after full-viewport steps, requested and
+delivered arrow cadence, the final frame, and exact committed marks during import.
+The import receipt includes the longest GUI polling interval through the terminal refresh,
+covering pauses that fall outside the individual wheel-response samples.
+
 With at least one configured, populated remote mirror, `SHADOW_DESKTOP_REMOTE_LIBRARY_SMOKE=1`
 checks the packaged All Photos badge, remote rows in the gallery, and restoration through the
 QML All Photos action after a local-only camera filter. System collection counts combine local
@@ -1758,7 +1831,8 @@ no native import.
 
 Adding `SHADOW_DESKTOP_RAPID_PREVIEW_SMOKE=1` runs 96 rapid exposure samples through the same edit
 session and requires the final settled preview pixels and histogram to belong to the last requested
-generation. Set `SHADOW_DESKTOP_EDIT_SOURCE_PATH=/absolute/source/path` to select the exact scanned
+generation. Add `SHADOW_DESKTOP_RAPID_PREVIEW_POINTER=1` to drag the packaged Exposure slider
+through its real pointer gesture. Set `SHADOW_DESKTOP_EDIT_SOURCE_PATH=/absolute/source/path` to select the exact scanned
 Review item used by an edit smoke instead of relying on Library order.
 
 Adding `SHADOW_DESKTOP_REQUEST_BEFORE=1` to that edit smoke waits for a second, lazily requested

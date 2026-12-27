@@ -87,6 +87,7 @@ impl EmbeddedPreviewSink for Sink {
 struct Inspector {
     gate: Arc<Gate>,
     has_preview: bool,
+    culling_sized: bool,
 }
 impl DecodeInspector for Inspector {
     fn inspect(&mut self, _: &Path) -> Result<shadow_domain::DecoderSnapshot, String> {
@@ -94,7 +95,16 @@ impl DecodeInspector for Inspector {
     }
     fn extract_best_preview(&mut self, _: &Path) -> Result<Option<PreviewPayload>, String> {
         Ok(self.has_preview.then(|| PreviewPayload {
-            descriptor: preview_descriptor(),
+            descriptor: if self.culling_sized {
+                preview_descriptor()
+            } else {
+                let mut descriptor = preview_descriptor();
+                descriptor.dimensions = ImageDimensions {
+                    width: 256,
+                    height: 192,
+                };
+                descriptor
+            },
             byte_order: PreviewByteOrder::NotApplicable,
             bytes: DISPLAY_JPEG_BYTES.to_vec(),
         }))
@@ -129,6 +139,67 @@ fn wait_until(predicate: impl Fn() -> bool) {
 }
 
 #[test]
+fn sufficient_camera_jpeg_is_durable_without_reference_development() {
+    let fixture = Fixture::new();
+    let actor = CatalogActor::spawn(&fixture.0.join("catalog.sqlite")).unwrap();
+    let catalog = actor.handle();
+    let request = fixture.request(&catalog, 0);
+    let gate = Arc::new(Gate::default());
+    gate.release();
+    let sink = Arc::new(Sink::default());
+    let pool = ProgressiveInspectionPool::spawn(
+        catalog.clone(),
+        1,
+        1,
+        |_| {
+            Ok::<_, String>(Inspector {
+                gate: Arc::clone(&gate),
+                has_preview: true,
+                culling_sized: true,
+            })
+        },
+        &fixture.0.join("cache"),
+        sink.clone(),
+    )
+    .unwrap();
+    let outcome = pool
+        .handle()
+        .submit(request.clone())
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        DecodeInspectionOutcome::Recorded {
+            preview: PreviewCacheOutcome::StoredEmbeddedPreview { .. },
+            ..
+        }
+    ));
+    assert_eq!(sink.0.load(Ordering::SeqCst), 0);
+    assert_eq!(gate.entered.load(Ordering::SeqCst), 0);
+    let artifact = catalog
+        .preferred_cached_artifact(request.representation_id)
+        .unwrap()
+        .unwrap();
+    assert!(artifact.artifact.is_culling_camera_preview());
+    assert_eq!(artifact.source, request.expected_source);
+    assert!(
+        catalog
+            .is_decode_output_current(
+                request.representation_id,
+                pool.handle().provider_id(),
+                pool.handle().provider_version(),
+                request.expected_source,
+                true,
+                pool.handle().proxy_variant_key(),
+                None,
+            )
+            .unwrap()
+    );
+    pool.shutdown_with_summary().unwrap();
+}
+
+#[test]
 fn repeated_refinement_reuses_the_proxy_published_while_it_was_queued() {
     let fixture = Fixture::new();
     let actor = CatalogActor::spawn(&fixture.0.join("catalog.sqlite")).unwrap();
@@ -144,6 +215,7 @@ fn repeated_refinement_reuses_the_proxy_published_while_it_was_queued() {
             Ok::<_, String>(Inspector {
                 gate: Arc::clone(&gate),
                 has_preview: true,
+                culling_sized: false,
             })
         },
         &fixture.0.join("cache"),
@@ -199,6 +271,7 @@ fn quick_previews_cross_the_old_queue_limit_while_refinement_is_blocked() {
             Ok::<_, String>(Inspector {
                 gate: Arc::clone(&gate),
                 has_preview: true,
+                culling_sized: false,
             })
         },
         &fixture.0.join("cache"),
@@ -250,6 +323,7 @@ fn cancellation_drains_both_stages_without_publishing_queued_proxies() {
             Ok::<_, String>(Inspector {
                 gate: Arc::clone(&gate),
                 has_preview: true,
+                culling_sized: false,
             })
         },
         &fixture.0.join("cache"),
@@ -303,6 +377,7 @@ fn source_replacement_between_quick_preview_and_refinement_cannot_publish() {
             Ok::<_, String>(Inspector {
                 gate: Arc::clone(&gate),
                 has_preview: false,
+                culling_sized: false,
             })
         },
         &fixture.0.join("cache"),

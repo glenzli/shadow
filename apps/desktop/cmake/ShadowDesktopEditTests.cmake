@@ -46,6 +46,13 @@
     target_link_libraries(shadow-adjustment-transfer-controller-test PRIVATE Qt6::Core Qt6::Gui Qt6::Test Qt6::Concurrent)
     add_test(NAME shadow-desktop-adjustment-transfer-controller COMMAND shadow-adjustment-transfer-controller-test)
     set_tests_properties(shadow-desktop-adjustment-transfer-controller PROPERTIES TIMEOUT 40 LABELS "desktop;grading")
+    add_executable(shadow-adjustment-reference-light-test
+        tests/adjustment_reference_light_test.cpp src/adjustment_reference_light.cpp)
+    target_compile_features(shadow-adjustment-reference-light-test PRIVATE cxx_std_20)
+    target_include_directories(shadow-adjustment-reference-light-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(shadow-adjustment-reference-light-test PRIVATE Qt6::Gui Qt6::Test)
+    add_test(NAME shadow-desktop-adjustment-reference-light COMMAND shadow-adjustment-reference-light-test)
+    set_tests_properties(shadow-desktop-adjustment-reference-light PROPERTIES TIMEOUT 20 LABELS "desktop;grading")
     qt_add_executable(shadow-lut-export-controller-test
         tests/lut_export_controller_test.cpp
         src/lut_export_controller.cpp src/lut_export_controller.hpp)
@@ -531,14 +538,17 @@
     target_link_libraries(shadow-edit-before-preview-state-test PRIVATE Qt6::Gui)
     add_test(NAME shadow-desktop-edit-before-preview-state COMMAND shadow-edit-before-preview-state-test)
 
-    add_executable(
-        shadow-edit-preview-contract-test
-        tests/edit_preview_contract_test.cpp
+    set(SHADOW_EDIT_PREVIEW_PROVIDER_TEST_SOURCES
         src/edit_mask_coverage_store.cpp
         ${SHADOW_EDIT_PREVIEW_TEXTURE_FACTORY_SOURCE}
         src/edit_preview_presentation_context.cpp
         src/edit_preview_provider.cpp
         src/edit_preview_store.cpp
+    )
+    add_executable(
+        shadow-edit-preview-contract-test
+        tests/edit_preview_contract_test.cpp
+        ${SHADOW_EDIT_PREVIEW_PROVIDER_TEST_SOURCES}
     )
     target_compile_features(shadow-edit-preview-contract-test PRIVATE cxx_std_20)
     target_include_directories(
@@ -669,11 +679,7 @@
     add_executable(
         shadow-edit-mask-coverage-store-contract-test
         tests/edit_mask_coverage_store_contract_test.cpp
-        src/edit_mask_coverage_store.cpp
-        ${SHADOW_EDIT_PREVIEW_TEXTURE_FACTORY_SOURCE}
-        src/edit_preview_presentation_context.cpp
-        src/edit_preview_provider.cpp
-        src/edit_preview_store.cpp
+        ${SHADOW_EDIT_PREVIEW_PROVIDER_TEST_SOURCES}
     )
     target_compile_features(
         shadow-edit-mask-coverage-store-contract-test
@@ -1775,6 +1781,9 @@ foreach(contract IN ITEMS viewport detail_surface zoom_input)
     set_tests_properties(shadow-desktop-precision-${contract}-contract
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+target_include_directories(shadow-precision-detail_surface-contract-test PRIVATE src)
+target_sources(shadow-precision-detail_surface-contract-test PRIVATE
+    ${SHADOW_EDIT_PREVIEW_PROVIDER_TEST_SOURCES})
 
 # Tool preferences and raw pointer delivery are independent of photo/render state.
 foreach(contract IN ITEMS brush_presets stroke_input)

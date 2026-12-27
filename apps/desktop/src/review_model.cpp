@@ -2,6 +2,7 @@
 
 #include "review_visual_request.hpp"
 
+#include <QBitArray>
 #include <QSet>
 #include <QVariant>
 
@@ -31,6 +32,36 @@ namespace {
         keys.insert(item.photo_id);
     }
     return true;
+}
+
+[[nodiscard]] bool needs_layout_reorder(
+    const QVector<ReviewItem>& current,
+    const QVector<ReviewItem>& desired,
+    const QHash<QString, qsizetype>& current_rows,
+    const QSet<QString>& desired_keys
+) {
+    // Each individual move can synchronously update visible Qt Quick delegates.
+    // Count the moves in the incremental reconciliation without simulating them.
+    constexpr int maximum_individual_moves = 8;
+    if (current.size() <= maximum_individual_moves)
+        return false;
+    QBitArray placed(current.size());
+    qsizetype first_remaining = 0;
+    int moves = 0;
+    for (const auto& item : desired) {
+        const auto existing = current_rows.constFind(item.photo_id);
+        if (existing == current_rows.cend())
+            continue;
+        while (first_remaining < current.size()
+               && (placed.testBit(first_remaining)
+                   || !desired_keys.contains(current.at(first_remaining).photo_id))) {
+            ++first_remaining;
+        }
+        if (*existing != first_remaining && ++moves > maximum_individual_moves)
+            return true;
+        placed.setBit(*existing);
+    }
+    return false;
 }
 
 [[nodiscard]] bool presentation_before(
@@ -600,6 +631,15 @@ void ReviewModel::append(QVector<ReviewItem> items) {
     endInsertRows();
 }
 
+void ReviewModel::updateRow(const qsizetype row, ReviewItem&& replacement) {
+    const auto roles = changed_roles(items_.at(row), replacement);
+    if (roles.isEmpty())
+        return;
+    items_[row] = std::move(replacement);
+    const auto changed = index(static_cast<int>(row), 0);
+    emit dataChanged(changed, changed, roles);
+}
+
 bool ReviewModel::appendSnapshot(
     QVector<ReviewItem> items,
     const quint64 generation,
@@ -623,12 +663,7 @@ bool ReviewModel::appendSnapshot(
                 additions.push_back(std::move(item));
                 continue;
             }
-            const auto roles = changed_roles(items_.at(*row), item);
-            if (!roles.isEmpty()) {
-                items_[*row] = std::move(item);
-                const auto changed = index(static_cast<int>(*row), 0);
-                emit dataChanged(changed, changed, roles);
-            }
+            updateRow(*row, std::move(item));
         }
         append(std::move(additions));
         return true;
@@ -641,16 +676,21 @@ bool ReviewModel::reconcileSnapshot(QVector<ReviewItem> items, const quint64 gen
     if (!isGenerationCurrent(generation) || !photo_index_valid_ || !has_unique_stable_keys(items)) {
         return false;
     }
-    // Structural signals may synchronously ask for a decision. Fall back to
-    // the current vector until every move/insert/remove has completed.
-    photo_index_valid_ = false;
+    if (items_.isEmpty()) {
+        append(std::move(items));
+        return true;
+    }
 
     QSet<QString> desired_keys;
     desired_keys.reserve(items.size());
     for (const auto& item : items) {
         desired_keys.insert(item.photo_id);
     }
+    const bool use_layout = needs_layout_reorder(items_, items, row_by_photo_id_, desired_keys);
 
+    // Structural signals may synchronously ask for a decision. Fall back to
+    // the current vector until the index reflects the new ordering.
+    photo_index_valid_ = false;
     qsizetype row = items_.size();
     while (row > 0) {
         --row;
@@ -668,8 +708,13 @@ bool ReviewModel::reconcileSnapshot(QVector<ReviewItem> items, const quint64 gen
         endRemoveRows();
     }
 
+    if (use_layout) {
+        reconcileLayout(std::move(items));
+        return true;
+    }
+
     for (qsizetype target_row = 0; target_row < items.size(); ++target_row) {
-        const auto& desired = items.at(target_row);
+        auto& desired = items[target_row];
         if (target_row >= items_.size() || items_.at(target_row).photo_id != desired.photo_id) {
             const auto existing = std::find_if(
                 items_.cbegin() + std::min(target_row, items_.size()),
@@ -680,7 +725,7 @@ bool ReviewModel::reconcileSnapshot(QVector<ReviewItem> items, const quint64 gen
             );
             if (existing == items_.cend()) {
                 beginInsertRows({}, static_cast<int>(target_row), static_cast<int>(target_row));
-                items_.insert(target_row, desired);
+                items_.insert(target_row, std::move(desired));
                 endInsertRows();
                 continue;
             }
@@ -697,16 +742,46 @@ bool ReviewModel::reconcileSnapshot(QVector<ReviewItem> items, const quint64 gen
             endMoveRows();
         }
 
-        const QList<int> roles = changed_roles(items_.at(target_row), desired);
-        if (roles.isEmpty()) {
-            continue;
-        }
-        items_[target_row] = desired;
-        const QModelIndex changed = index(static_cast<int>(target_row), 0);
-        emit dataChanged(changed, changed, roles);
+        updateRow(target_row, std::move(desired));
     }
     rebuildPhotoIndex();
     return true;
+}
+
+void ReviewModel::reconcileLayout(QVector<ReviewItem> desired) {
+    rebuildPhotoIndex();
+    QVector<ReviewItem> additions;
+    for (const auto& item : desired) {
+        if (!row_by_photo_id_.contains(item.photo_id))
+            additions.push_back(item);
+    }
+    append(std::move(additions));
+
+    // Publish a single permutation for the retained membership. Preserve old
+    // role data through the layout change so proxies can process the exact
+    // role updates at the new indexes, including any change in filter status.
+    QVector<ReviewItem> ordered;
+    ordered.reserve(desired.size());
+    QVector<int> destination_by_row(items_.size());
+    for (qsizetype row = 0; row < desired.size(); ++row) {
+        const auto source = row_by_photo_id_.value(desired.at(row).photo_id);
+        ordered.push_back(items_.at(source));
+        destination_by_row[source] = static_cast<int>(row);
+    }
+    emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
+    // Proxies can create persistent indexes in their about-to-change handler.
+    const auto previous = persistentIndexList();
+    items_.swap(ordered);
+    rebuildPhotoIndex();
+    QModelIndexList moved;
+    moved.reserve(previous.size());
+    for (const auto& old : previous)
+        moved.push_back(index(destination_by_row.at(old.row()), old.column()));
+    changePersistentIndexList(previous, moved);
+    emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
+
+    for (qsizetype row = 0; row < desired.size(); ++row)
+        updateRow(row, std::move(desired[row]));
 }
 
 bool ReviewModel::reconcilePrefixSnapshot(QVector<ReviewItem> items, const quint64 generation) {
@@ -730,6 +805,13 @@ bool ReviewModel::reconcilePrefixSnapshot(QVector<ReviewItem> items, const quint
 }
 
 bool ReviewModel::replaceRemoteItems(QVector<ReviewItem> items) {
+    if (items.isEmpty()
+        && std::none_of(items_.cbegin(), items_.cend(), [](const ReviewItem& item) {
+               return item.is_remote;
+           })) {
+        // A local page sets its own order, including the stable window during import.
+        return true;
+    }
     if (!has_unique_stable_keys(items)
         || std::any_of(items.cbegin(), items.cend(), [](const ReviewItem& item) {
                return !item.is_remote;

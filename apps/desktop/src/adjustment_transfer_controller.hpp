@@ -27,11 +27,13 @@ struct AdjustmentTransferEditor final {
 class AdjustmentTransferController final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool hasClipboard READ hasClipboard NOTIFY changed)
+    Q_PROPERTY(bool matchesReference READ matchesReference NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool copying READ copying NOTIFY changed)
     Q_PROPERTY(bool preparingCopy READ preparingCopy NOTIFY changed)
     Q_PROPERTY(QVariantList copyOptions READ copyOptions NOTIFY changed)
     Q_PROPERTY(QString copySourceName READ copySourceName NOTIFY changed)
+    Q_PROPERTY(bool copySourceReady READ copySourceReady NOTIFY changed)
     Q_PROPERTY(QString copyError READ copyError NOTIFY changed)
     Q_PROPERTY(bool admissionEnabled READ admissionEnabled NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
@@ -54,7 +56,13 @@ class AdjustmentTransferController final : public QObject {
     );
     ~AdjustmentTransferController() override;
     bool hasClipboard() const {
-        return !clipboard_.document.isEmpty();
+        return !clipboard_.document.isEmpty() || matchesReference();
+    }
+    bool matchesReference() const {
+        return clipboard_.reference.has_value();
+    }
+    bool copySourceReady() const {
+        return !copy_source_.photo_id.isEmpty();
     }
     bool busy() const {
         return busy_;
@@ -102,7 +110,10 @@ class AdjustmentTransferController final : public QObject {
 
     Q_INVOKABLE void copyAdjustments(bool selected_only = false, bool allow_spatial_masks = false);
     Q_INVOKABLE bool prepareCopy(const QVariantMap& target = {});
-    Q_INVOKABLE void copyChosenAdjustments(const QVariantList& choices, bool allow_spatial_masks);
+    Q_INVOKABLE void copyChosenAdjustments(
+        const QVariantList& choices, bool allow_spatial_masks, bool adapt_exposure = false,
+        bool match_reference = false
+    );
     Q_INVOKABLE void applyToPhotos(const QVariantList& targets);
     Q_INVOKABLE void pasteToCurrentPhoto();
     Q_INVOKABLE void cancel();
@@ -128,6 +139,7 @@ class AdjustmentTransferController final : public QObject {
         QString title;
         QString state = QStringLiteral("pending");
         AdjustmentTransferFailure failure;
+        QString lighting;
     };
     struct Receipt {
         BackendPhotoEditState before;

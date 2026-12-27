@@ -182,7 +182,7 @@ endif()
 #decoder work.A native crash in LibRaw or a locally installed vendor module
 #then becomes one failed preview instead of a crashed photo application.
 add_executable(shadow-image-decode-helper tools/decode_helper.cpp tools/embedded_preview.cpp)
-target_link_libraries(shadow-image-decode-helper PRIVATE Shadow::Image)
+target_link_libraries(shadow-image-decode-helper PRIVATE Shadow::Image JPEG::JPEG)
 shadow_image_enable_warnings(shadow-image-decode-helper)
 
 if(BUILD_TESTING)

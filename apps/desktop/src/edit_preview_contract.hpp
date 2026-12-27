@@ -106,6 +106,8 @@ struct EditPreviewGeneration final {
     std::uint64_t recipe_revision = 0;
     std::optional<EditMaskCoverageRequest> mask_coverage_request;
     EditPreviewPresentationBinding presentation_binding;
+    /// Transient lifetime for adjacent samples of one parameter gesture.
+    std::uint64_t parameter_gesture = 0;
     /// Framing/optics identity, independent from ordinary colour edits.
     std::uint64_t before_revision = 0;
 
@@ -139,21 +141,17 @@ struct NeutralBeforeStartState final {
 
 struct EditPreviewCancellationState final {
     bool force = false;
-    bool current_rendering = false;
     EditPreviewPolicy in_flight_policy = EditPreviewPolicy::Settled;
-    bool gesture_active = false;
-    bool first_interactive_frame_presented = false;
+    bool same_parameter_gesture = false;
 };
 
-/// Interactive preview is strictly latest-wins. A source-stage change may
-/// take materially longer than a Grade-only render, so protecting the first
-/// gesture sample would turn subsequent slider values into an unbounded queue.
-/// Every stale overview is therefore cancellable, including the first
-/// interactive sample before it presents.
+// Keep one sample in flight while a gesture is active. The controller holds
+// only the latest draft, so pointer events cannot starve presentation or build
+// a frame backlog. A different gesture or a forced transition still cancels.
 [[nodiscard]] constexpr bool
 should_cancel_edit_preview(const EditPreviewCancellationState state) noexcept {
-    static_cast<void>(state);
-    return true;
+    return state.force || state.in_flight_policy != EditPreviewPolicy::Interactive
+           || !state.same_parameter_gesture;
 }
 
 [[nodiscard]] constexpr bool accepts_edit_preview(
@@ -172,15 +170,22 @@ should_cancel_edit_preview(const EditPreviewCancellationState state) noexcept {
 
 // A completed current-preview frame can still improve visual feedback while a
 // newer Recipe revision is queued. It is safe to present only for the same
-// photo and never as a neutral-before frame. Exact acceptance above remains the
-// gate for declaring the preview settled and publishing its histogram.
+// photo, and transient frames belong to the gesture that requested them.
+// Exact acceptance above still gates settled state and histogram publication.
 [[nodiscard]] constexpr bool can_present_edit_preview(
     const EditPreviewGeneration result,
     const std::uint64_t current_photo,
-    const std::uint64_t current_revision
+    const std::uint64_t current_revision,
+    const std::uint64_t current_gesture = 0
 ) noexcept {
-    return result.kind() == EditPreviewKind::Current && result.photo == current_photo
-           && result.current_revision <= current_revision;
+    if (result.kind() != EditPreviewKind::Current || result.photo != current_photo
+        || result.current_revision > current_revision) {
+        return false;
+    }
+    if (result.policy == EditPreviewPolicy::Interactive) {
+        return current_gesture != 0 && result.parameter_gesture == current_gesture;
+    }
+    return current_gesture == 0 || result.current_revision == current_revision;
 }
 
 [[nodiscard]] constexpr bool accepts_edit_detail(

@@ -12,6 +12,16 @@ fn manual_white_balance() -> RawWhiteBalance {
     )
 }
 
+fn resolved_with_white_balance(white_balance: RawWhiteBalance) -> ResolvedFoundationDevelopment {
+    let snapshot = RecipeSnapshot::new_with_input_settings(
+        1,
+        RecipeInputSettings::default().with_raw_white_balance(white_balance),
+        Vec::new(),
+    )
+    .expect("build Foundation with absolute white balance");
+    ResolvedFoundationDevelopment::from_snapshot(&snapshot)
+}
+
 fn receipt(
     path: RawPipelinePath,
     requested_plan: RawDevelopmentPlan,
@@ -32,18 +42,14 @@ fn receipt(
 fn every_render_intent_binds_the_same_foundation_white_balance() {
     let white_balance = manual_white_balance();
 
-    assert_eq!(
-        preview_foundation_development_plan(white_balance).white_balance,
-        white_balance
-    );
-    assert_eq!(
-        detail_foundation_development_plan(white_balance).white_balance,
-        white_balance
-    );
-    assert_eq!(
-        export_foundation_development_plan(white_balance).white_balance,
-        white_balance
-    );
+    let resolved = resolved_with_white_balance(white_balance);
+    for plan in [
+        resolved.preview_plan(),
+        resolved.detail_plan(),
+        resolved.export_plan(),
+    ] {
+        assert_eq!(plan.white_balance, white_balance);
+    }
 }
 
 #[test]
@@ -84,7 +90,7 @@ fn resolved_contract_keeps_foundation_bypass_and_ai_visibility_independent() {
 
 #[test]
 fn manual_white_balance_requires_an_exact_raw_frame_receipt() {
-    let requested = preview_foundation_development_plan(manual_white_balance());
+    let requested = resolved_with_white_balance(manual_white_balance()).preview_plan();
     let exact = receipt(RawPipelinePath::ShadowRawFrame, requested, requested);
     ensure_foundation_development_receipt(requested, &exact)
         .expect("exact RawFrame development receipt");
@@ -94,7 +100,7 @@ fn manual_white_balance_requires_an_exact_raw_frame_receipt() {
         .expect_err("decoded RGB cannot execute manual sensor white balance");
     assert!(error.to_string().contains("sensor-domain RawFrame"));
 
-    let as_shot_effective = preview_foundation_development_plan(RawWhiteBalance::AsShot);
+    let as_shot_effective = resolved_with_white_balance(RawWhiteBalance::AsShot).preview_plan();
     let changed = receipt(
         RawPipelinePath::ShadowRawFrame,
         requested,
@@ -108,9 +114,10 @@ fn manual_white_balance_requires_an_exact_raw_frame_receipt() {
 
 #[test]
 fn manual_white_balance_rejects_rgb_isolation_while_as_shot_allows_it() {
-    let manual = preview_foundation_development_plan(manual_white_balance());
+    let manual = resolved_with_white_balance(manual_white_balance()).preview_plan();
     assert!(ensure_foundation_allows_rgb_fallback(manual).is_err());
-    assert!(ensure_foundation_allows_rgb_fallback(RawDevelopmentPlan::preview()).is_ok());
+    let as_shot = resolved_with_white_balance(RawWhiteBalance::AsShot).preview_plan();
+    assert!(ensure_foundation_allows_rgb_fallback(as_shot).is_ok());
 }
 
 #[test]

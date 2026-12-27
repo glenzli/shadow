@@ -11,6 +11,7 @@ Item {
     id: settings
 
     required property var exportController
+    property bool rasterOnly: false
     property string format: "jpeg"
     property int maxEdge: 0
     property int quality: 90
@@ -117,6 +118,8 @@ Item {
                         onClicked: settings.format = "tiff"
                     }
                     ShadowTabButton {
+                        objectName: "exportDngFormat"
+                        visible: !settings.rasterOnly
                         Layout.fillWidth: true
                         text: "DNG"
                         active: settings.format === "dng"

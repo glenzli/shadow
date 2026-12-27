@@ -377,7 +377,15 @@ void ReviewGalleryGroupingController::setSourceModel(QAbstractItemModel* const s
     disconnectSourceModel();
     source_model_ = source_model;
     if (source_model_ != nullptr) {
-        const auto rebuild = [this]() { this->rebuild(); };
+        const auto rebuild = [this]() {
+            // With no grouping dimensions the sections come from the base selection.
+            // Live imports can move dozens of rows in one page without changing it.
+            if (selected_dimensions_.isEmpty()) {
+                projected_source_count_ = source_model_->rowCount();
+                return;
+            }
+            this->rebuild();
+        };
         source_connections_.append(
             connect(source_model_, &QAbstractItemModel::modelReset, this, rebuild)
         );

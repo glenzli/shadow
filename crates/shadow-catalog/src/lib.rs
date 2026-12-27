@@ -38,9 +38,9 @@ pub use backup::{
     verify_catalog_backup,
 };
 pub use cache_artifact::{
-    CachedArtifact, CachedArtifactGeneratorIdentity, CachedArtifactRecord, CachedArtifactRole,
-    InvalidateCachedArtifactStatus, LiveCachedArtifactBlob, RecordCachedArtifact,
-    RecordCachedArtifactStatus,
+    CULLING_CAMERA_PREVIEW_VARIANT, CachedArtifact, CachedArtifactGeneratorIdentity,
+    CachedArtifactRecord, CachedArtifactRole, InvalidateCachedArtifactStatus,
+    LiveCachedArtifactBlob, RecordCachedArtifact, RecordCachedArtifactStatus,
 };
 pub use catalog::{Catalog, CatalogStats};
 pub use decision::{MAX_PHOTO_DECISION_PAGE_SIZE, PhotoDecisionPage};

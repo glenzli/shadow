@@ -652,20 +652,28 @@ void before_waits_for_the_latest_current_preview() {
     );
 }
 
-void interactive_preview_is_latest_wins_from_the_first_sample() {
+void interactive_preview_makes_progress_during_continuous_input() {
     constexpr EditPreviewCancellationState first{
-        .current_rendering = true,
         .in_flight_policy = EditPreviewPolicy::Interactive,
-        .gesture_active = true,
+        .same_parameter_gesture = true,
     };
-    static_assert(should_cancel_edit_preview(first));
+    static_assert(!should_cancel_edit_preview(first));
 
-    auto after_first = first;
-    after_first.first_interactive_frame_presented = true;
-    require(
-        should_cancel_edit_preview(after_first),
-        "interactive frames after the first presentation must remain replaceable"
-    );
+    constexpr EditPreviewGeneration sample{
+        .policy = EditPreviewPolicy::Interactive,
+        .photo = 4,
+        .current_revision = 9,
+        .parameter_gesture = 3,
+    };
+    static_assert(can_present_edit_preview(sample, 4, 10, 3));
+    static_assert(!accepts_edit_preview(sample, 4, 10));
+    static_assert(!can_present_edit_preview(sample, 4, 10, 4));
+    static_assert(!can_present_edit_preview(sample, 4, 10, 0));
+    static_assert(!can_present_edit_preview(sample, 5, 10, 3));
+
+    auto new_gesture = first;
+    new_gesture.same_parameter_gesture = false;
+    require(should_cancel_edit_preview(new_gesture), "an older gesture must yield");
     auto gesture_end = first;
     gesture_end.force = true;
     require(
@@ -676,7 +684,6 @@ void interactive_preview_is_latest_wins_from_the_first_sample() {
     settled.in_flight_policy = EditPreviewPolicy::Settled;
     require(should_cancel_edit_preview(settled), "a stale settled frame must be replaceable");
     auto before = first;
-    before.current_rendering = false;
     before.in_flight_policy = EditPreviewPolicy::NeutralBefore;
     require(
         should_cancel_edit_preview(before),
@@ -755,7 +762,7 @@ int main() {
     detail_tiles_are_atomic_and_generation_guarded();
     stale_result_rules_are_kind_specific();
     before_waits_for_the_latest_current_preview();
-    interactive_preview_is_latest_wins_from_the_first_sample();
+    interactive_preview_makes_progress_during_continuous_input();
     benchmark_transport_when_requested();
     return EXIT_SUCCESS;
 }

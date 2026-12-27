@@ -7,10 +7,10 @@ use std::sync::Mutex;
 
 use shadow_cache::{ContentAddressedStore, StoredBlob};
 use shadow_catalog::{
-    CachedArtifact, CachedArtifactRole, CatalogHandle, RecordCachedArtifact,
-    RecordCachedArtifactStatus,
+    CULLING_CAMERA_PREVIEW_VARIANT, CachedArtifact, CachedArtifactRole, CatalogHandle,
+    RecordCachedArtifact, RecordCachedArtifactStatus,
 };
-use shadow_domain::{ImageDimensions, PreviewByteOrder, PreviewPayload};
+use shadow_domain::{ImageDimensions, PreviewByteOrder, PreviewCodec, PreviewPayload};
 
 use crate::import::ScanCancellation;
 use crate::performance::{DecodePerformance, measure_if};
@@ -54,7 +54,7 @@ pub(super) fn cache_preview(
     if let Some(outcome) = reuse_generated_proxy(inspector, context, performance) {
         return outcome;
     }
-    let fallback = cache_embedded_preview(inspector, context, inspection_state, performance);
+    let fallback = cache_embedded_preview(inspector, context, inspection_state, performance, false);
     if let Some(outcome @ PreviewCacheOutcome::Discarded(_)) = fallback {
         return outcome;
     }
@@ -67,13 +67,28 @@ pub(super) fn cache_embedded_preview(
     context: VisualCacheContext<'_>,
     inspection_state: &Mutex<DecodeInspectionState>,
     performance: &mut DecodePerformance,
+    prefer_camera_jpeg: bool,
 ) -> Option<PreviewCacheOutcome> {
     match extract_embedded_preview(inspector, context, performance) {
         Ok(Some(preview)) => {
-            let outcome = if let Some(sink) = context.embedded_preview_sink {
+            let ImageDimensions { width, height } = preview.descriptor.dimensions;
+            let culling = prefer_camera_jpeg
+                && preview.descriptor.codec == PreviewCodec::Jpeg
+                && width.max(height) >= 768
+                && width.min(height) >= 320
+                && preview.bytes.len() <= 8 * 1024 * 1024;
+            let outcome = if culling {
+                let prepared = prepare_embedded_cached_visual(
+                    context,
+                    preview,
+                    CULLING_CAMERA_PREVIEW_VARIANT,
+                );
+                store_prepared_cached_visual(context, prepared, inspection_state, performance)
+            } else if let Some(sink) = context.embedded_preview_sink {
                 publish_embedded_preview(context, sink, preview, inspection_state, performance)
             } else {
-                let prepared = prepare_embedded_cached_visual(context, preview);
+                let prepared =
+                    prepare_embedded_cached_visual(context, preview, context.provider_id);
                 store_prepared_cached_visual(context, prepared, inspection_state, performance)
             };
             Some(outcome)
@@ -165,15 +180,7 @@ fn store_prepared_cached_visual(
         created_at_ms: now_ms(),
         ..artifact
     };
-    let outcome = record_cached_visual(
-        context.catalog,
-        context.technical_observer,
-        context.request,
-        artifact,
-        stored_kind,
-        &blob,
-        performance,
-    );
+    let outcome = record_cached_visual(context, artifact, stored_kind, &blob, performance);
     count_published_visual(&outcome, inspection_state);
     outcome
 }
@@ -249,10 +256,11 @@ fn extract_embedded_preview(
 fn prepare_embedded_cached_visual(
     context: VisualCacheContext<'_>,
     preview: PreviewPayload,
+    variant_key: &str,
 ) -> PreparedCachedVisual {
     let artifact = CachedArtifact {
         role: CachedArtifactRole::EmbeddedPreview,
-        variant_key: context.provider_id.to_owned(),
+        variant_key: variant_key.to_owned(),
         generator_id: context.provider_id.to_owned(),
         generator_version: context.provider_version.to_owned(),
         recipe_snapshot_digest: None,
@@ -322,28 +330,29 @@ fn cancelled_preview() -> PreviewCacheOutcome {
 }
 
 fn record_cached_visual(
-    catalog: &CatalogHandle,
-    technical_observer: Option<&TechnicalObservationHandle>,
-    request: &DecodeInspectionRequest,
+    context: VisualCacheContext<'_>,
     artifact: CachedArtifact,
     stored_kind: CachedVisualKind,
     blob: &StoredBlob,
     performance: &mut DecodePerformance,
 ) -> PreviewCacheOutcome {
+    let request = context.request;
     let status = measure_if(
         performance.profiled,
         &mut performance.cache_artifact_catalog_commit,
         || {
-            catalog.record_cached_artifact(&RecordCachedArtifact {
-                representation_id: request.representation_id,
-                expected_source: request.expected_source,
-                artifact,
-            })
+            context
+                .catalog
+                .record_cached_artifact(&RecordCachedArtifact {
+                    representation_id: request.representation_id,
+                    expected_source: request.expected_source,
+                    artifact,
+                })
         },
     );
     match status {
         Ok(RecordCachedArtifactStatus::Recorded) => {
-            if let Some(observer) = technical_observer {
+            if let Some(observer) = context.technical_observer {
                 let _ = measure_if(
                     performance.profiled,
                     &mut performance.technical_submit_wait,
@@ -351,6 +360,7 @@ fn record_cached_visual(
                         observer.submit_preferred_detached(
                             request.representation_id,
                             request.expected_source,
+                            context.cancellation,
                         )
                     },
                 );

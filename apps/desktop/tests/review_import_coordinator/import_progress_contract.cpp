@@ -62,6 +62,20 @@ void run_import_progress_contracts() {
         );
     }
 
+    set_progress(state, {
+        .scan_id = 1,
+        .update_sequence = 3,
+        .files_seen = 1,
+        .supported_files = 1,
+        .inserted = 1,
+        .phase = BackendScanPhase::Discovering,
+        .valid = true,
+    });
+    wait_until([&coordinator]() {
+        return coordinator.progress().value(QStringLiteral("updateSequence")).toULongLong() == 3;
+    }, "first catalog row is visible before the camera preview arrives");
+    require(coordinator.takeStreamRefreshRequest(0, false), "the first catalog page is requested");
+
     set_progress(
         state,
         {
@@ -107,7 +121,7 @@ void run_import_progress_contracts() {
         coordinator.takeStreamRefreshRequest(0, false)
             && !coordinator.takeStreamRefreshRequest(0, false)
             && !coordinator.takeStreamRefreshRequest(0, true),
-        "a visible-prefix opportunity is consumed once and blocked by page work"
+        "the first camera preview refresh is admitted once while normal page work is paced"
     );
 
     release_scan(state);

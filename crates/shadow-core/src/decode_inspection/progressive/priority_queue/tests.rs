@@ -5,29 +5,28 @@ use shadow_catalog::RepresentationFingerprint;
 use shadow_domain::EntityId;
 use std::sync::mpsc;
 
-fn job(id: RepresentationId) -> RefinementJob {
-    RefinementJob {
-        inspection: InspectionMessage {
-            request: DecodeInspectionRequest {
-                representation_id: id,
-                path: "fixture.dng".into(),
-                expected_source: RepresentationFingerprint {
-                    byte_len: 1,
-                    modified_at_ms: Some(1),
-                },
+fn job(id: RepresentationId) -> InspectionMessage {
+    InspectionMessage {
+        request: DecodeInspectionRequest {
+            representation_id: id,
+            path: "fixture.dng".into(),
+            expected_source: RepresentationFingerprint {
+                byte_len: 1,
+                modified_at_ms: Some(1),
             },
-            cancellation: ScanCancellation::new(),
-            response: mpsc::channel().0,
-            enqueued_at: None,
         },
-        provider_id: "test".into(),
-        provider_version: "1".into(),
-        fallback: None,
+        cancellation: ScanCancellation::new(),
+        response: mpsc::channel().0,
+        enqueued_at: None,
     }
 }
 
-fn pop_id(queue: &RefinementQueue) -> RepresentationId {
-    queue.pop().unwrap().inspection.request.representation_id
+fn queue(priority: &RefinementPriority) -> PriorityQueue<InspectionMessage> {
+    PriorityQueue::new(priority.clone(), 32, |inspection| inspection)
+}
+
+fn pop_id(queue: &PriorityQueue<InspectionMessage>) -> RepresentationId {
+    queue.pop().unwrap().request.representation_id
 }
 
 #[test]
@@ -36,7 +35,7 @@ fn selected_then_visible_then_fifo_preserves_every_job() {
         .map(|_| RepresentationId::new_v7())
         .collect::<Vec<_>>();
     let priority = RefinementPriority::default();
-    let queue = RefinementQueue::new(priority.clone());
+    let queue = queue(&priority);
     for id in &ids {
         assert!(queue.push(job(*id)).is_ok());
     }
@@ -55,7 +54,7 @@ fn replaced_viewport_applies_to_queued_and_late_arriving_jobs() {
     let b = RepresentationId::new_v7();
     let c = RepresentationId::new_v7();
     let priority = RefinementPriority::default();
-    let queue = RefinementQueue::new(priority.clone());
+    let queue = queue(&priority);
     priority.replace(None, &[a]);
     assert!(queue.push(job(a)).is_ok());
     assert!(queue.push(job(b)).is_ok());
@@ -70,7 +69,7 @@ fn replaced_viewport_applies_to_queued_and_late_arriving_jobs() {
 #[test]
 fn continuous_foreground_work_cannot_starve_oldest_background_job() {
     let priority = RefinementPriority::default();
-    let queue = RefinementQueue::new(priority.clone());
+    let queue = queue(&priority);
     let background = RepresentationId::new_v7();
     assert!(queue.push(job(background)).is_ok());
     for _ in 0..PRIORITY_BURST {
@@ -97,11 +96,11 @@ fn hints_are_bounded_and_cancelled_admission_keeps_its_completion_owner() {
         priority.0.lock().unwrap().representations.len(),
         MAX_VISIBLE_REFINEMENTS
     );
-    let queue = RefinementQueue::new(priority);
+    let queue = queue(&priority);
     let pending = job(ids[0]);
-    pending.inspection.cancellation.cancel();
+    pending.cancellation.cancel();
     let returned = queue.push(pending).err().unwrap();
-    assert_eq!(returned.inspection.request.representation_id, ids[0]);
+    assert_eq!(returned.request.representation_id, ids[0]);
     queue.close();
     assert!(queue.pop().is_none());
 }

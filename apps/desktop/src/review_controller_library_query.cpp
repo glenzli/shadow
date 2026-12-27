@@ -58,7 +58,7 @@ void ReviewController::refreshSelectedPreviews(const QVariantList& targets) {
                 "ReviewController",
                 QT_TRANSLATE_NOOP(
                     "ReviewController",
-                    "Preview refresh requires selected local photos with generated proxies"
+                    "Preview refresh requires selected local photos with cached previews"
                 ),
             });
             return;

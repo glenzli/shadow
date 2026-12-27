@@ -1,9 +1,12 @@
 #include <shadow/image/private_decoder_plugin.hpp>
 
 #include <array>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace shadow::image {
@@ -52,8 +55,10 @@ class TestSession final : public DecodeSession {
     TestSession(
         const bool preview = false,
         const bool portrait = false,
-        const bool sixteen_bit = false
-    ) : has_preview_(preview), sixteen_bit_(sixteen_bit) {
+        const bool sixteen_bit = false,
+        std::vector<std::uint8_t> jpeg = {},
+        const bool missing_sample_layout = false
+    ) : jpeg_(std::move(jpeg)), has_preview_(preview || !jpeg_.empty()), sixteen_bit_(sixteen_bit) {
         metadata_.make = "Shadow";
         metadata_.model = "Private decoder test fixture";
         metadata_.image_dimensions = {2U, 1U};
@@ -65,13 +70,13 @@ class TestSession final : public DecodeSession {
             metadata_.orientation = portrait ? 6 : 0;
             capabilities_.embedded_previews = true;
             previews_[0] = PreviewDescriptor{
-                0U,
-                PreviewFormat::bitmap,
-                portrait ? Dimensions{1U, 2U} : Dimensions{2U, 1U},
-                static_cast<std::uint16_t>(sixteen_bit_ ? 16U : 8U),
-                3U,
-                sixteen_bit_ ? 12U : 6U,
-                true
+                .id = 0U,
+                .format = jpeg_.empty() ? PreviewFormat::bitmap : PreviewFormat::jpeg,
+                .dimensions = portrait ? Dimensions{1U, 2U} : Dimensions{2U, 1U},
+                .bits_per_channel = static_cast<std::uint16_t>(sixteen_bit_ ? 16U : 8U),
+                .channels = static_cast<std::uint16_t>(missing_sample_layout ? 0U : 3U),
+                .encoded_bytes = jpeg_.empty() ? (sixteen_bit_ ? 12U : 6U) : jpeg_.size(),
+                .decodable = true,
             };
         }
     }
@@ -92,6 +97,9 @@ class TestSession final : public DecodeSession {
     [[nodiscard]] PreviewPayload decode_preview(std::size_t) override {
         if (!has_preview_) {
             return {};
+        }
+        if (!jpeg_.empty()) {
+            return {previews_[0], ByteOrder::not_applicable, jpeg_};
         }
         return PreviewPayload{
             previews_[0],
@@ -173,6 +181,7 @@ class TestSession final : public DecodeSession {
   private:
     AssetMetadata metadata_;
     DecodeCapabilities capabilities_;
+    std::vector<std::uint8_t> jpeg_;
     bool has_preview_ = false;
     bool sixteen_bit_ = false;
     std::array<PreviewDescriptor, 1> previews_{};
@@ -192,6 +201,31 @@ class TestProvider final : public DecoderProvider {
     [[nodiscard]] std::unique_ptr<DecodeSession>
     open(const std::filesystem::path& path) const override {
         const auto name = path.filename().string();
+        if (name.starts_with("camera-jpeg-")) {
+            std::ifstream input(path.parent_path() / "camera-preview.jpg", std::ios::binary);
+            std::vector<std::uint8_t> jpeg(std::istreambuf_iterator<char>{input}, {});
+            if (name == "camera-jpeg-padded.raw") {
+                jpeg.insert(jpeg.end(), 7U, 0U);
+            } else if (name == "camera-jpeg-trailer.raw") {
+                jpeg.insert(jpeg.end(), {0x01U, 0x02U, 0x03U});
+                jpeg.insert(jpeg.end(), 178U, 0U);
+                jpeg.back() = 0x04U;
+            } else if (name == "camera-jpeg-excess-trailer.raw") {
+                jpeg.insert(jpeg.end(), 513U, 1U);
+            } else if (name == "camera-jpeg-truncated.raw") {
+                jpeg.resize(jpeg.size() - 2U);
+                jpeg.push_back(1U);
+            } else if (name == "camera-jpeg-missing-header.raw") {
+                jpeg = {0xffU, 0xd8U, 0xffU, 0xd9U};
+            }
+            return std::make_unique<TestSession>(
+                true,
+                name == "camera-jpeg-portrait.raw",
+                false,
+                std::move(jpeg),
+                name != "camera-jpeg-padded.raw"
+            );
+        }
         return std::make_unique<TestSession>(
             name.starts_with("camera-preview"),
             name.find("portrait") != std::string::npos,

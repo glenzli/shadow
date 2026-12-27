@@ -286,6 +286,8 @@ class ReviewModel final : public QAbstractListModel {
 
   private:
     void rebuildPhotoIndex();
+    void updateRow(qsizetype row, ReviewItem&& replacement);
+    void reconcileLayout(QVector<ReviewItem> desired);
     [[nodiscard]] std::optional<qsizetype> rowForPhoto(const QString& photo_id) const;
 
     QVector<ReviewItem> items_;

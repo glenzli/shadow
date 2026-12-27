@@ -40,13 +40,16 @@ AdjustmentTransferController::AdjustmentTransferController(
 ) : QObject(parent), operations_(std::move(operations)), editor_(std::move(editor)) {
     connect(&copy_watcher_, &QFutureWatcher<CopyResult>::finished, this, [this] {
         const auto result = copy_watcher_.result();
-        if (result.error.isEmpty() && !result.clipboard.document.isEmpty()) {
+        const bool cancelled = cancellation_ && cancellation_->cancelled();
+        if (!cancelled && result.error.isEmpty()
+            && (!result.clipboard.document.isEmpty() || result.clipboard.reference)) {
             clipboard_ = result.clipboard;
             ++clipboard_generation_;
             applied_.clear();
         }
-        error_ = result.error.isEmpty() ? QString{}
-                                        : tr("Could not copy adjustments · %1").arg(result.error);
+        error_ = cancelled ? tr("Copy cancelled")
+                           : result.error.isEmpty() ? QString{}
+                                                     : tr("Could not copy adjustments · %1").arg(result.error);
         copying_ = busy_ = false;
         emit changed();
     });
@@ -133,6 +136,8 @@ QString AdjustmentTransferController::statusText() const {
                    : tr("Applying adjustments · %1 / %2").arg(completed() + failed()).arg(total());
     if (!showing_copy_result_ && !rows_.isEmpty())
         return tr("%1 completed · %2 need attention").arg(completed()).arg(failed());
+    if (matchesReference())
+        return tr("Lighting reference · %1").arg(sourceName());
     if (hasClipboard())
         return tr("Copied %1 nodes from %2").arg(nodeCount()).arg(sourceName());
     return tr("Copy adjustments from an edited photo");
@@ -169,7 +174,7 @@ QVariantList AdjustmentTransferController::results() const {
         if (row.state == QStringLiteral("applied"))
             message = tr("Applied");
         if (row.state == QStringLiteral("unchanged"))
-            message = tr("Already applied");
+            message = row.lighting.isEmpty() ? tr("Already applied") : tr("Lighting kept");
         if (row.state == QStringLiteral("undone"))
             message = tr("Application undone");
         values.push_back(
@@ -179,6 +184,7 @@ QVariantList AdjustmentTransferController::results() const {
                 {"title", row.title},
                 {"state", row.state},
                 {"message", message},
+                {"lighting", row.lighting},
                 {"detail", row.failure.detail}
             }
         );
@@ -246,15 +252,18 @@ bool AdjustmentTransferController::prepareCopy(const QVariantMap& target) {
 
 void AdjustmentTransferController::copyChosenAdjustments(
     const QVariantList& choices,
-    bool allow_spatial_masks
+    bool allow_spatial_masks,
+    bool adapt_exposure,
+    bool match_reference
 ) {
     if (busy_ || !admissionEnabled() || copy_source_.photo_id.isEmpty())
         return;
     error_.clear();
     showing_copy_result_ = true;
     try {
-        auto source = AdjustmentTransferSelection::select(copy_source_, choices);
+        auto source = AdjustmentTransferSelection::select(copy_source_, choices, match_reference);
         source.allow_spatial_masks = allow_spatial_masks;
+        source.adapt_exposure = adapt_exposure && !match_reference;
         startCopy(std::move(source));
     } catch (const std::exception& error) {
         error_ = tr("Could not copy adjustments · %1").arg(QString::fromUtf8(error.what()));
@@ -264,6 +273,8 @@ void AdjustmentTransferController::copyChosenAdjustments(
 
 void AdjustmentTransferController::startCopy(AdjustmentTransferSource source) {
     busy_ = copying_ = true;
+    cancellation_ = std::make_shared<AdjustmentTransferCancellation>();
+    source.cancellation = cancellation_;
     copy_watcher_.setFuture(
         QtConcurrent::run([operation = operations_.copy, source = std::move(source)] {
             CopyResult result;
@@ -350,6 +361,7 @@ void AdjustmentTransferController::next() {
     auto& row = rows_[active_row_];
     row.state = QStringLiteral("running");
     row.failure = {};
+    row.lighting.clear();
     auto receipt = undoing_ ? undo_receipts_.value(row.target.photo_id) : Receipt{};
     if (!undoing_) {
         const auto applied = batch_applied_.value(row.target.photo_id);
@@ -384,8 +396,12 @@ void AdjustmentTransferController::next() {
                     } else {
                         result.unchanged = true;
                     }
-                } else
+                } else {
                     result.prepared = operations.prepare(clipboard, target, cancellation);
+                    result.unchanged = clipboard.reference && clipboard.node_count == 0
+                                       && result.prepared.failure.issue == AdjustmentTransferIssue::None
+                                       && result.prepared.before.grade_stack == result.prepared.after;
+                }
             } catch (const std::exception& error) {
                 result.prepared.failure = {
                     AdjustmentTransferIssue::Failed,
@@ -404,6 +420,7 @@ void AdjustmentTransferController::finishPrepare() {
     if (cancellation_->cancelled()) {
         finishRow(QStringLiteral("cancelled"), {AdjustmentTransferIssue::Cancelled, {}});
     } else if (result.unchanged) {
+        rows_[active_row_].lighting = result.prepared.lighting_detail;
         finishRow(QStringLiteral("unchanged"));
     } else if (result.prepared.failure.issue != AdjustmentTransferIssue::None) {
         finishRow(QStringLiteral("failed"), result.prepared.failure);
@@ -482,6 +499,7 @@ void AdjustmentTransferController::finishWrite() {
     } else {
         // A cancellation arriving during an acknowledged CAS cannot erase its receipt.
         rows_[active_row_].state = undoing_ ? QStringLiteral("undone") : QStringLiteral("applied");
+        rows_[active_row_].lighting = prepared_.lighting_detail;
         if (operations_.preview && !cancellation_->cancelled()
             && editor_.current().photo_id != result.state.photo_id) {
             preview_state_ = std::move(result.state);
@@ -554,7 +572,7 @@ void AdjustmentTransferController::finishRow(
     QTimer::singleShot(0, this, &AdjustmentTransferController::next);
 }
 void AdjustmentTransferController::cancel() {
-    if (busy_ && !copying_ && cancellation_)
+    if (busy_ && cancellation_)
         cancellation_->cancel();
     if (preview_cancellation_)
         preview_cancellation_->cancel();

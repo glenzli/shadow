@@ -18,6 +18,9 @@ pub(crate) use codec::{
     parse_codec, parse_role,
 };
 
+/// Durable, bounded camera JPEG admitted only for Library browsing.
+pub const CULLING_CAMERA_PREVIEW_VARIANT: &str = "culling-camera-jpeg-v1";
+
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub enum CachedArtifactRole {
     /// A rendered JPEG bound to one exact durable working Recipe snapshot.
@@ -56,6 +59,14 @@ pub struct CachedArtifact {
     pub bits_per_channel: u16,
     pub channels: u16,
     pub created_at_ms: i64,
+}
+
+impl CachedArtifact {
+    pub fn is_culling_camera_preview(&self) -> bool {
+        self.role == CachedArtifactRole::EmbeddedPreview
+            && self.variant_key == CULLING_CAMERA_PREVIEW_VARIANT
+            && self.codec == PreviewCodec::Jpeg
+    }
 }
 
 /// The exact implementation identity required for a cached artifact consumer.

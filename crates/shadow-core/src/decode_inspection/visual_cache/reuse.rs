@@ -103,6 +103,7 @@ fn try_reuse(
                 observer.submit_preferred_detached(
                     context.request.representation_id,
                     context.request.expected_source,
+                    context.cancellation,
                 )
             },
         )

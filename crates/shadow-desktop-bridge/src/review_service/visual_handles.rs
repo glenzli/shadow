@@ -99,9 +99,10 @@ impl ReviewService {
         let current_visual = visual.filter(|visual| {
             visual.representation_id == representation_id && visual.source == source
         });
-        if let Some(visual) = current_visual
-            .filter(|visual| visual.artifact.role == CachedArtifactRole::EmbeddedPreview)
-        {
+        if let Some(visual) = current_visual.filter(|visual| {
+            visual.artifact.role == CachedArtifactRole::EmbeddedPreview
+                && !visual.artifact.is_culling_camera_preview()
+        }) {
             // Older development builds persisted embedded camera previews. They
             // are not a valid Shadow rendering contract and can be visibly stale
             // after decoder/color-pipeline changes, so retire the exact obsolete
@@ -109,9 +110,10 @@ impl ReviewService {
             // may be reclaimed by normal cache garbage collection later.
             let _ = self.catalog.invalidate_cached_artifact(visual);
         }
-        if let Some(visual) = current_visual
-            .filter(|visual| visual.artifact.role != CachedArtifactRole::EmbeddedPreview)
-        {
+        if let Some(visual) = current_visual.filter(|visual| {
+            visual.artifact.role != CachedArtifactRole::EmbeddedPreview
+                || visual.artifact.is_culling_camera_preview()
+        }) {
             return Ok(Some(GridVisualPresentation {
                 handle: self.encode_grid_visual_handle(&ReviewVisualSelection {
                     photo_id,
@@ -187,7 +189,7 @@ impl ReviewService {
             .into_iter()
             .map(|ticket| {
                 if !matches!(ticket_route(&ticket), VisualTicketRoute::DurableGrid) {
-                    bail!("selected preview refresh requires durable generated proxies");
+                    bail!("selected preview refresh requires durable Library previews");
                 }
                 self.decode_grid_visual_handle(&ticket)
             })

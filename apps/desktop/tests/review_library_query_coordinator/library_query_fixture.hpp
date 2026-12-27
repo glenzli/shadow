@@ -54,6 +54,7 @@ struct QueryBackendState final {
     bool invalid_cursor = false;
     int blocked_page_call = 1;
     int bulk_rows = 0;
+    int bulk_rows_without_visual = 0;
     bool repeat_cursor_row = false;
     QString visual_revision;
 };
@@ -116,6 +117,10 @@ operations(const std::shared_ptr<QueryBackendState>& state) {
                     for (int row = first; row < last; ++row) {
                         auto value = item(QStringLiteral("bulk-%1").arg(row), QString::number(row));
                         value.visual_handle += state->visual_revision;
+                        value.has_visual = row >= state->bulk_rows_without_visual;
+                        if (!value.has_visual) {
+                            value.visual_handle.clear();
+                        }
                         page.items.push_back(std::move(value));
                     }
                     page.has_more = last < state->bulk_rows;

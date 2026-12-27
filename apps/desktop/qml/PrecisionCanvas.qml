@@ -56,6 +56,9 @@ Rectangle {
 
     // Public display-only diagnostic state. This never mutates the edit stack.
     property bool zebraEnabled: false
+    property bool dustViewEnabled: false
+    readonly property bool dustViewAvailable: editor.active && activeToolMode === toolRepair
+        && !comparisonActive && !fitView && zoomFactor >= 1.0
 
     // Public comparison constants, kept here so callers do not depend on the
     // implementation's popup or surface ids.
@@ -138,6 +141,7 @@ Rectangle {
     onComparisonModeChanged: comparisonStateChanged()
     onComparisonPositionChanged: comparisonStateChanged()
     onZebraEnabledChanged: analysisOverlayStateChanged()
+    onDustViewAvailableChanged: if (!dustViewAvailable) dustViewEnabled = false
     onActiveToolModeChanged: {
         detailLoupeState.close()
         zoomToolActive = false;
@@ -165,6 +169,7 @@ Rectangle {
     }
 
     function resetView() {
+        dustViewEnabled = false;
         viewportState.reset();
         detailImageReadyState = false;
         detailImageLoadFailedState = false;
@@ -173,6 +178,20 @@ Rectangle {
         editor.leaveDetailMode();
         if (detailLoupeVisible)
             Qt.callLater(detailLoupeState.requestDetail);
+    }
+
+    function toggleDustView() {
+        if (dustViewEnabled) {
+            dustViewEnabled = false
+            return
+        }
+        if (activeToolMode !== toolRepair || comparisonActive || !editor.active || editor.stateBusy)
+            return
+        if (fitView || zoomFactor < 1.0)
+            setPixelZoom(1.0)
+        else if (!editor.detailMode || editor.detailErrorText.length > 0)
+            requestVisibleDetail()
+        dustViewEnabled = dustViewAvailable && editor.detailMode && !detailImageLoadFailedState
     }
 
     function toggleDetailLoupe() {
@@ -364,7 +383,9 @@ Rectangle {
         PrecisionCanvasToolbar {
             id: canvasToolbar
             editor: canvas.editor
-            zebraEnabled: canvas.zebraEnabled
+            zebraEnabled: canvas.zebraEnabled && !canvas.dustViewEnabled
+            repairActive: canvas.activeToolMode === canvas.toolRepair
+            dustViewEnabled: canvas.dustViewEnabled
             comparisonActive: canvas.comparisonActive
             comparisonMode: canvas.comparisonMode
             comparisonWhole: canvas.comparisonWhole
@@ -378,6 +399,7 @@ Rectangle {
             detailLoupeVisible: canvas.detailLoupeVisible
             detailLoupeAvailable: canvas.detailLoupeAvailable
             onZebraToggleRequested: canvas.zebraEnabled = !canvas.zebraEnabled
+            onDustViewToggleRequested: canvas.toggleDustView()
             onComparisonDisableRequested: canvas.comparisonActive = false
             onComparisonModeRequested: mode => canvas.activateComparison(mode)
             onZoomRequested: value => canvas.setPixelZoom(value)
@@ -486,7 +508,8 @@ Rectangle {
                     retainWhileLoading: true
                     smooth: false
                     mipmap: false
-                    visible: canvas.zebraEnabled && canvas.scopePreviewAvailable && status === Image.Ready
+                    visible: canvas.zebraEnabled && !canvas.dustViewEnabled
+                        && canvas.scopePreviewAvailable && status === Image.Ready
                     z: 10
                 }
 
@@ -521,6 +544,8 @@ Rectangle {
                         ? canvas.editor.detailTiles[0] : ({})
                     displayScale: canvas.displayScale
                     visible: canvas.showingFullDetail
+                    dustViewEnabled: canvas.dustViewEnabled
+                    onDustViewFailed: canvas.dustViewEnabled = false
                     onReadyChanged: canvas.detailImageReadyState = ready
                     onLoadFailedChanged: canvas.detailImageLoadFailedState = loadFailed
                 }

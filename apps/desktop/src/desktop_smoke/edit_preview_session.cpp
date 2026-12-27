@@ -13,9 +13,11 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QModelIndex>
+#include <QMouseEvent>
 #include <QObject>
 #include <QPointer>
 #include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QRect>
 #include <QSize>
@@ -64,6 +66,29 @@ constexpr double DETAIL_CENTER = 0.5;
 
 [[nodiscard]] QString previewGeneration(const QString& source) {
     return QUrlQuery(QUrl(source)).queryItemValue(QStringLiteral("generation"));
+}
+
+[[nodiscard]] QQuickItem* exposureSlider(QQuickItem* item) {
+    if (!item || !item->isVisible() || !item->isEnabled())
+        return nullptr;
+    if (item->objectName() == QStringLiteral("shadowAdjustmentSliderInput")
+        && item->property("from").toDouble() == -5. && item->property("to").toDouble() == 5.)
+        return item;
+    for (auto* child : item->childItems())
+        if (auto* slider = exposureSlider(child))
+            return slider;
+    return nullptr;
+}
+
+void revealPointerTarget(QQuickItem& item) {
+    for (auto* parent = item.parentItem(); parent; parent = parent->parentItem()) {
+        const auto content = parent->property("contentY");
+        if (!content.isValid() || !parent->property("contentHeight").isValid())
+            continue;
+        const qreal y = item.mapToItem(parent, item.boundingRect().center()).y();
+        if (y < 0 || y >= parent->height())
+            parent->setProperty("contentY", content.toDouble() + y - parent->height() / 2.);
+    }
 }
 
 [[nodiscard]] bool validEditHistogram(const QVariantMap& histogram, const QString& source) {
@@ -190,6 +215,8 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
         AwaitReviewItem,
         AwaitCurrentPreview,
         AwaitSettledAfterRapidUpdates,
+        AwaitRapidUndo,
+        AwaitRapidRedo,
         AwaitInteractivePreview,
         AwaitSettledAfterInteractive,
         AwaitSceneGraphInvalidation,
@@ -211,6 +238,13 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
 
     enum class BeforeCompositionStep : std::uint8_t { Initial, Framed, Graded, Complete };
 
+    struct RapidPreviewSnapshot final {
+        QImage pixels;
+        QVariantMap histogram;
+
+        bool operator==(const RapidPreviewSnapshot&) const = default;
+    };
+
     EditPreviewSession(
         QCoreApplication& application,
         QQmlApplicationEngine& engine,
@@ -227,8 +261,9 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             fail(QStringLiteral("the application has no loaded QML root"));
             return;
         }
-        if (options_.request_full_detail && edit_preview_provider_ == nullptr) {
-            fail(QStringLiteral("the full-detail image provider is unavailable"));
+        if ((options_.request_full_detail || options_.rapid_parameter_updates)
+            && edit_preview_provider_ == nullptr) {
+            fail(QStringLiteral("the edit preview image provider is unavailable"));
             return;
         }
         if (options_.verify_adjacent_edit && options_.edit_neighbor_preheater == nullptr) {
@@ -260,7 +295,13 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             QObject::connect(options_.edit_neighbor_preheater,
                              &EditNeighborPreheater::targetsChanged, &application_, evaluate);
         }
-        QObject::connect(&editor_, &EditController::histogramChanged, &application_, evaluate);
+        QObject::connect(&editor_, &EditController::histogramChanged, &application_, [self]() {
+            if (self->rapid_update_timer_.isActive()
+                && self->editor_.histogram().value(QStringLiteral("updating")).toBool()) {
+                ++self->rapid_pending_histogram_publications_;
+            }
+            self->evaluate();
+        });
         QObject::connect(
             &editor_,
             &EditController::beforePreviewSourceChanged,
@@ -324,6 +365,10 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             break;
         case Stage::AwaitSettledAfterRapidUpdates:
             acceptSettledAfterRapidUpdatesIfReady();
+            break;
+        case Stage::AwaitRapidUndo:
+        case Stage::AwaitRapidRedo:
+            acceptRapidHistoryIfReady();
             break;
         case Stage::AwaitInteractivePreview:
             acceptInteractivePreviewIfReady();
@@ -445,53 +490,205 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
 
     void beginRapidParameterUpdates() {
         initial_settled_source_ = editor_.previewSource();
-        initial_luma_histogram_ = editor_.histogram().value(QStringLiteral("luma")).toList();
+        last_rapid_source_ = initial_settled_source_;
+        rapid_initial_preview_ = rapidPreviewSnapshot(initial_settled_source_);
+        if (rapid_initial_preview_.pixels.isNull()) {
+            fail(QStringLiteral("could not read the initial settled preview"));
+            return;
+        }
+        rapid_grade_node_id_ = editor_.selectedGradeNodeId();
+        rapid_gesture_clock_.start();
         rapid_initial_exposure_ = editor_.exposureStops();
         rapid_target_exposure_ = rapid_initial_exposure_ <= 0.0 ? 4.0 : -4.0;
         rapid_update_sample_ = 0;
         interactive_gesture_open_ = true;
         stage_ = Stage::AwaitSettledAfterRapidUpdates;
-        editor_.beginParameterEdit(QStringLiteral("exposure"));
+        if (qEnvironmentVariableIsSet("SHADOW_DESKTOP_RAPID_PREVIEW_POINTER")) {
+            auto* const workspace = qobject_cast<QQuickItem*>(precisionWorkspace(engine_));
+            auto* const slider = exposureSlider(workspace);
+            auto* const handle =
+                slider == nullptr
+                    ? nullptr
+                    : slider->findChild<QQuickItem*>(QStringLiteral("shadowInlineSliderHandle"));
+            if (!handle || !slider->window() || !handle->isVisible()) {
+                interactive_gesture_open_ = false;
+                fail(
+                    QStringLiteral("the packaged exposure slider is unavailable for pointer input")
+                );
+                return;
+            }
+            const qreal width = handle->width();
+            const qreal travel = slider->property("availableWidth").toDouble() - width;
+            if (travel <= 0.) {
+                interactive_gesture_open_ = false;
+                fail(QStringLiteral("the packaged exposure slider has no pointer range"));
+                return;
+            }
+            const auto center = handle->mapToItem(slider, handle->boundingRect().center());
+            const qreal logical = (rapid_target_exposure_ + 5.) / 10.;
+            const qreal visual = slider->property("mirrored").toBool() ? 1. - logical : logical;
+            const qreal x =
+                slider->property("leftPadding").toDouble() + width / 2. + visual * travel;
+            revealPointerTarget(*handle);
+            rapid_pointer_window_ = slider->window();
+            rapid_pointer_start_ = slider->mapToScene(center);
+            rapid_pointer_target_ = slider->mapToScene(QPointF(x, center.y()));
+            rapid_pointer_position_ = rapid_pointer_start_;
+            rapid_update_timer_.setTimerType(Qt::PreciseTimer);
+            sendRapidPointerEvent(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            const auto handle_children = handle->childItems();
+            const bool pressed =
+                slider->property("pressed").toBool()
+                || std::any_of(
+                    handle_children.cbegin(),
+                    handle_children.cend(),
+                    [](const QQuickItem* child) { return child->property("pressed").toBool(); }
+                );
+            if (!pressed) {
+                qWarning() << "Exposure pointer position" << rapid_pointer_start_ << "window"
+                           << rapid_pointer_window_->size();
+                fail(QStringLiteral("the exposure slider did not receive the pointer press"));
+                return;
+            }
+            qInfo() << "Rapid preview input: packaged exposure slider";
+        } else {
+            editor_.beginParameterEdit(QStringLiteral("exposure"));
+        }
         rapid_update_timer_.start();
+    }
+
+    void
+    sendRapidPointerEvent(QEvent::Type type, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        if (!rapid_pointer_window_)
+            return;
+        QMouseEvent event(
+            type,
+            rapid_pointer_position_,
+            rapid_pointer_window_->mapToGlobal(rapid_pointer_position_),
+            button,
+            buttons,
+            Qt::NoModifier
+        );
+        event.setTimestamp(static_cast<quint64>(rapid_gesture_clock_.elapsed()));
+        QCoreApplication::sendEvent(rapid_pointer_window_, &event);
     }
 
     void issueRapidParameterUpdate() {
         ++rapid_update_sample_;
         const double progress =
             static_cast<double>(rapid_update_sample_) / static_cast<double>(RAPID_UPDATE_SAMPLES);
-        editor_.setExposureStops(
-            rapid_initial_exposure_ + (rapid_target_exposure_ - rapid_initial_exposure_) * progress
-        );
+        if (rapid_pointer_window_) {
+            rapid_pointer_position_ =
+                rapid_pointer_start_ + (rapid_pointer_target_ - rapid_pointer_start_) * progress;
+            sendRapidPointerEvent(QEvent::MouseMove, Qt::NoButton, Qt::LeftButton);
+        } else {
+            editor_.setExposureStops(
+                rapid_initial_exposure_
+                + (rapid_target_exposure_ - rapid_initial_exposure_) * progress
+            );
+        }
         if (rapid_update_sample_ < RAPID_UPDATE_SAMPLES) {
             return;
         }
+        rapid_input_duration_ms_ = rapid_gesture_clock_.elapsed();
         rapid_update_timer_.stop();
         interactive_gesture_open_ = false;
-        editor_.endParameterEdit(QStringLiteral("exposure"));
+        if (rapid_pointer_window_) {
+            sendRapidPointerEvent(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton);
+        } else {
+            editor_.endParameterEdit(QStringLiteral("exposure"));
+        }
         evaluate();
     }
 
     void acceptSettledAfterRapidUpdatesIfReady() {
+        const QString source = editor_.previewSource();
         if (rapid_update_timer_.isActive()) {
+            if (!source.isEmpty() && source != last_rapid_source_
+                && qmlPreviewIsReady(engine_, source)) {
+                last_rapid_source_ = source;
+                rapid_visible_frames_.push_back(rapid_gesture_clock_.elapsed());
+            }
             return;
         }
-        const QString source = editor_.previewSource();
         if (source.isEmpty() || source == initial_settled_source_
             || !validEditHistogram(editor_.histogram(), source)
-            || !qmlPreviewIsReady(engine_, source)) {
+            || !qmlPreviewIsReady(engine_, source) || editor_.stateBusy()) {
             return;
         }
         if (std::abs(editor_.exposureStops() - rapid_target_exposure_) > 0.0001) {
             fail(QStringLiteral("the rapid gesture lost its final exposure value"));
             return;
         }
-        const QVariantList final_luma = editor_.histogram().value(QStringLiteral("luma")).toList();
-        if (initial_luma_histogram_.isEmpty() || final_luma == initial_luma_histogram_) {
+        if (rapid_pending_histogram_publications_ != 1) {
+            fail(QStringLiteral("the drag did not publish exactly one pending histogram state"));
+            return;
+        }
+        const auto settled_ms = rapid_gesture_clock_.elapsed();
+        rapid_final_preview_ = rapidPreviewSnapshot(source);
+        if (rapid_final_preview_.pixels.isNull()
+            || rapid_final_preview_.pixels == rapid_initial_preview_.pixels
+            || rapid_final_preview_.histogram == rapid_initial_preview_.histogram) {
             fail(QStringLiteral("the rapid gesture advanced generation without changing pixels"));
             return;
         }
+        if (rapid_visible_frames_.isEmpty()) {
+            fail(QStringLiteral("no preview became visible during the continuous drag"));
+            return;
+        }
+        qInfo() << "Rapid preview acceptance sample_times_ms" << rapid_visible_frames_
+                << "settled_ms" << settled_ms << "input_duration_ms" << rapid_input_duration_ms_;
         current_source_ = source;
-        continueAfterCurrentAccepted();
+        stage_ = Stage::AwaitRapidUndo;
+        editor_.undo();
+    }
+
+    [[nodiscard]] RapidPreviewSnapshot rapidPreviewSnapshot(const QString& source) const {
+        QImage pixels = edit_preview_provider_->requestImage(
+            imageProviderRequestId(source), nullptr, {}
+        );
+        QVariantMap histogram = editor_.histogram();
+        // Display scopes can arrive separately from the settled histogram.
+        for (auto it = histogram.begin(); it != histogram.end();) {
+            if (it.key().startsWith(QStringLiteral("display"))
+                || it.key() == QStringLiteral("generation")
+                || it.key() == QStringLiteral("targetGeneration")) {
+                it = histogram.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return {std::move(pixels), std::move(histogram)};
+    }
+
+    void acceptRapidHistoryIfReady() {
+        const QString source = editor_.previewSource();
+        if (source == current_source_ || editor_.stateBusy()
+            || !validEditHistogram(editor_.histogram(), source)
+            || !qmlPreviewIsReady(engine_, source)) {
+            return;
+        }
+        const bool undoing = stage_ == Stage::AwaitRapidUndo;
+        const auto& expected = undoing ? rapid_initial_preview_ : rapid_final_preview_;
+        const double expected_exposure = undoing ? rapid_initial_exposure_ : rapid_target_exposure_;
+        if (editor_.photoId() != opened_photo_id_
+            || editor_.selectedGradeNodeId() != rapid_grade_node_id_
+            || std::abs(editor_.exposureStops() - expected_exposure) > 0.0001
+            || rapidPreviewSnapshot(source) != expected) {
+            fail(QStringLiteral(
+                "exposure history did not restore the selected edit, pixels, and histogram"
+            ));
+            return;
+        }
+        current_source_ = source;
+        if (undoing) {
+            stage_ = Stage::AwaitRapidRedo;
+            editor_.redo();
+        } else {
+            qInfo()
+                << "Rapid exposure undo and redo preserved selection, pixels, and histogram";
+            continueAfterCurrentAccepted();
+        }
     }
 
     void acceptInteractivePreviewIfReady() {
@@ -1136,7 +1333,11 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
         stage_ = Stage::Failed;
         if (interactive_gesture_open_) {
             interactive_gesture_open_ = false;
-            editor_.endParameterEdit(QStringLiteral("exposure"));
+            if (rapid_pointer_window_) {
+                sendRapidPointerEvent(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton);
+            } else {
+                editor_.endParameterEdit(QStringLiteral("exposure"));
+            }
         }
         frame_poll_.stop();
         rapid_update_timer_.stop();
@@ -1177,6 +1378,10 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             return QStringLiteral("await-current-preview");
         case Stage::AwaitSettledAfterRapidUpdates:
             return QStringLiteral("await-settled-after-rapid-updates");
+        case Stage::AwaitRapidUndo:
+            return QStringLiteral("await-rapid-undo");
+        case Stage::AwaitRapidRedo:
+            return QStringLiteral("await-rapid-redo");
         case Stage::AwaitInteractivePreview:
             return QStringLiteral("await-interactive-preview");
         case Stage::AwaitSettledAfterInteractive:
@@ -1274,7 +1479,6 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
     QString next_source_;
     QElapsedTimer adjacent_switch_timing_;
     QString initial_settled_source_;
-    QVariantList initial_luma_histogram_;
     QString recreated_settled_source_;
     QString interactive_source_;
     QString before_source_;
@@ -1296,6 +1500,16 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
     std::optional<EditPreviewTextureTelemetrySnapshot> recreated_transport_evidence_;
     std::uint64_t first_transport_epoch_ = 0U;
     int rapid_update_sample_ = 0;
+    int rapid_pending_histogram_publications_ = 0;
+    qint64 rapid_input_duration_ms_ = -1;
+    QPointer<QQuickWindow> rapid_pointer_window_;
+    QPointF rapid_pointer_start_, rapid_pointer_target_, rapid_pointer_position_;
+    QElapsedTimer rapid_gesture_clock_;
+    QString last_rapid_source_;
+    QString rapid_grade_node_id_;
+    RapidPreviewSnapshot rapid_initial_preview_;
+    RapidPreviewSnapshot rapid_final_preview_;
+    QVector<qint64> rapid_visible_frames_;
     double rapid_initial_exposure_ = 0.0;
     double rapid_target_exposure_ = 0.0;
     bool interactive_gesture_open_ = false;

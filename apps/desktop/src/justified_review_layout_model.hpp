@@ -29,6 +29,9 @@ class JustifiedReviewLayoutModel final : public QAbstractListModel {
     Q_PROPERTY(int spacing READ spacing WRITE setSpacing NOTIFY layoutChanged)
     Q_PROPERTY(QVariantList sections READ sections WRITE setSections NOTIFY sectionsChanged)
     Q_PROPERTY(QVariantList sectionAnchors READ sectionAnchors NOTIFY sectionAnchorsChanged)
+    Q_PROPERTY(
+        bool streamingImport READ streamingImport WRITE setStreamingImport NOTIFY streamingImportChanged
+    )
 
   public:
     enum Role {
@@ -63,6 +66,9 @@ class JustifiedReviewLayoutModel final : public QAbstractListModel {
     [[nodiscard]] int spacing() const noexcept;
     void setSpacing(int spacing);
 
+    [[nodiscard]] bool streamingImport() const noexcept;
+    void setStreamingImport(bool streaming);
+
     /// Applies an ordered presentation-only partition to the already filtered
     /// source model. Each descriptor accepts `key`, `title`, `subtitle`,
     /// optional navigation labels, and exact `{photo, representation}`
@@ -87,11 +93,17 @@ class JustifiedReviewLayoutModel final : public QAbstractListModel {
         int vertical_delta
     ) const;
 
+    Q_INVOKABLE QVariantList browsingWindow(int visible_first, int visible_last, int nearby_rows,
+                                            bool forward) const;
+    Q_INVOKABLE QVariantList browsingNeighbors(const QString& photo_id,
+                                               const QString& representation_id) const;
+
   signals:
     void sourceModelChanged();
     void layoutChanged();
     void sectionsChanged();
     void sectionAnchorsChanged();
+    void streamingImportChanged();
 
   private:
     struct Row final {
@@ -177,4 +189,6 @@ class JustifiedReviewLayoutModel final : public QAbstractListModel {
     int projected_source_count_ = 0;
     bool full_rebuild_pending_ = false;
     bool append_pending_ = false;
+    bool streaming_import_ = false;
+    bool visual_reflow_deferred_ = false;
 };

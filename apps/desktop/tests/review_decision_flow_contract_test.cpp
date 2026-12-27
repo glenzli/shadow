@@ -22,6 +22,7 @@ class DecisionFixture final : public QObject {
     bool already_matches = false;
     QString photo = "a";
     QString representation = "a-raw";
+    QStringList sent_flags;
     QVariantMap next{{"photoId", "b"}, {"representationId", "b-raw"}};
     Q_INVOKABLE QVariantMap navigationTarget(const QString&, const QString&, int, int) {
         return next;
@@ -29,7 +30,8 @@ class DecisionFixture final : public QObject {
     Q_INVOKABLE void setPhotoRating(const QString& id, int) {
         start(id);
     }
-    Q_INVOKABLE void setPhotoFlag(const QString& id, const QString&) {
+    Q_INVOKABLE void setPhotoFlag(const QString& id, const QString& flag) {
+        sent_flags.append(id + QLatin1Char('/') + flag);
         start(id);
     }
     void start(const QString& id) {
@@ -133,6 +135,25 @@ int main(int argc, char** argv) {
     invoke(flow.get(), "setRating", 2);
     require(advances.size() == 2, "authoritative unchanged rating also advances");
     QCoreApplication::processEvents();
+    flow->setProperty("autoAdvance", false);
+    fixture.already_matches = false;
+    fixture.sent_flags.clear();
+    invoke(flow.get(), "submitKeyboardFlag", "picked");
+    fixture.photo = "b";
+    emit fixture.selectedPhotoIdChanged();
+    invoke(flow.get(), "submitKeyboardFlag", "rejected");
+    fixture.photo = "c";
+    emit fixture.selectedPhotoIdChanged();
+    invoke(flow.get(), "submitKeyboardFlag", "unflagged");
+    fixture.photo = "d";
+    emit fixture.selectedPhotoIdChanged();
+    require(fixture.sent_flags == QStringList{"a/picked"}, "busy decisions serialize keyboard requests");
+    fixture.finish(true);
+    require(fixture.sent_flags == QStringList{"a/picked", "b/rejected"}, "the second flag preserves its source photo");
+    fixture.finish(true);
+    require(fixture.sent_flags == QStringList{"a/picked", "b/rejected", "c/unflagged"}, "the third flag preserves its source photo");
+    fixture.finish(true);
+    require(advances.size() == 2, "queued marks do not redirect later navigation");
     std::cout << "Packaged Review decision flow boundaries passed\n";
     return EXIT_SUCCESS;
 }

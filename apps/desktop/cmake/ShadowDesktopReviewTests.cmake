@@ -1517,7 +1517,7 @@ qt_add_qml_module(shadow-review-filmstrip-selection-contract-test
         qml/ReviewSinglePreview.qml qml/ReviewPreviewViewport.qml
         qml/ReviewDecisionToolbar.qml qml/ReviewPhotoAffinity.qml
         qml/ReviewPhotoContextMenu.qml qml/ReviewSmartCategoryFeedbackPopup.qml
-        qml/ShadowCheckBox.qml
+        qml/ShadowCheckBox.qml qml/ShadowMenu.qml qml/ShadowMenuItem.qml
         qml/ShadowRoundedImage.qml qml/ShadowColorLabelButton.qml
         qml/ShadowIcon.qml qml/ShadowIconButton.qml qml/ShadowButton.qml
         qml/PrecisionViewportState.qml qml/PrecisionCanvasZoomInput.qml qml/Theme.qml)

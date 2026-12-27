@@ -31,6 +31,7 @@ class ReviewDiagnostics final {
 
     enum class Counter : std::uint8_t {
         ThumbnailCacheHit,
+        ThumbnailPrefetched,
         StalePage,
         Count,
     };
@@ -129,8 +130,9 @@ class ReviewDiagnostics final {
         "thumbnail_load",
         "thumbnail_decode",
     };
-    static constexpr std::array<const char*, 2> counter_names{
+    static constexpr std::array<const char*, 3> counter_names{
         "thumbnail_cache_hits",
+        "thumbnail_prefetched",
         "stale_pages",
     };
     static constexpr std::array<const char*, 4> failure_names{

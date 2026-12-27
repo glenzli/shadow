@@ -1,0 +1,438 @@
+#include "desktop_smoke/reference_delivery.hpp"
+
+#include "adjustment_transfer_controller.hpp"
+#include "edit_controller.hpp"
+#include "export_controller.hpp"
+#include "review_controller.hpp"
+
+#include <QAbstractItemModel>
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMouseEvent>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTimer>
+
+#include <algorithm>
+
+namespace DesktopSmoke {
+namespace {
+
+QQuickItem* visible_control(QQuickItem* item, const QString& name) {
+    if (!item || !item->isVisible())
+        return nullptr;
+    if (item->objectName() == name)
+        return item;
+    for (auto* child : item->childItems())
+        if (auto* control = visible_control(child, name))
+            return control;
+    return nullptr;
+}
+
+bool click(QQuickWindow& window, const QString& name) {
+    const auto* item = visible_control(window.contentItem(), name);
+    if (!item || !item->isEnabled())
+        return false;
+    const auto pos = item->mapToScene(item->boundingRect().center());
+    const auto global = window.mapToGlobal(pos);
+    QMouseEvent press(
+        QEvent::MouseButtonPress,
+        pos,
+        global,
+        Qt::LeftButton,
+        Qt::LeftButton,
+        Qt::NoModifier
+    );
+    QMouseEvent release(
+        QEvent::MouseButtonRelease,
+        pos,
+        global,
+        Qt::LeftButton,
+        Qt::NoButton,
+        Qt::NoModifier
+    );
+    QCoreApplication::sendEvent(&window, &press);
+    QCoreApplication::sendEvent(&window, &release);
+    return true;
+}
+
+class ReferenceDelivery final : public QObject {
+  public:
+    ReferenceDelivery(
+        QApplication& app,
+        QQuickWindow& window,
+        ReviewController& review,
+        EditController& editor,
+        QString output
+    ) :
+        QObject(&app), app_(app), window_(window), review_(review), editor_(editor),
+        output_(std::move(output)),
+        workspace_(window.findChild<QObject*>(QStringLiteral("reviewWorkspace"))),
+        transfer_(
+            qobject_cast<AdjustmentTransferController*>(
+                window.property("adjustmentTransferController").value<QObject*>()
+            )
+        ),
+        exporter_(
+            qobject_cast<ExportController*>(window.property("exportController").value<QObject*>())
+        ) {
+        if (!workspace_ || !transfer_ || !exporter_ || !QFileInfo(output_).isDir()) {
+            QTimer::singleShot(0, this, [this] { fail("window or destination unavailable"); });
+            return;
+        }
+        connect(exporter_, &ExportController::exportFinished, this, &ReferenceDelivery::delivered);
+        connect(&tick_, &QTimer::timeout, this, &ReferenceDelivery::step);
+        timer_.start();
+        tick_.start(30);
+    }
+
+  private:
+    enum class Stage {
+        Import,
+        Cull,
+        Decision,
+        OpenReference,
+        Develop,
+        Copy,
+        CopySettings,
+        Review,
+        Apply,
+        Match,
+        UndoLighting,
+        ExportPresets,
+        IncludeWeb,
+        IncludePng,
+        DropFullJpeg,
+        StartExport,
+        Delivery
+    };
+
+    void fail(const char* message) {
+        qCritical() << "Reference delivery stage" << static_cast<int>(stage_) << message
+                    << (transfer_ ? transfer_->statusText() : QString{}) << editor_.statusText();
+        tick_.stop();
+        app_.exit(EXIT_FAILURE);
+    }
+
+    QVariantMap row(int index) const;
+    bool select(const QVariantMap&, Qt::KeyboardModifier modifier = Qt::NoModifier);
+    bool decide();
+    bool decided() const;
+    void step();
+    void delivered(
+        int completed,
+        int failed,
+        bool cancelled,
+        const QStringList& paths,
+        const QStringList& errors
+    );
+
+    QApplication& app_;
+    QQuickWindow& window_;
+    ReviewController& review_;
+    EditController& editor_;
+    QString output_;
+    QObject* workspace_;
+    AdjustmentTransferController* transfer_;
+    ExportController* exporter_;
+    QTimer tick_;
+    QElapsedTimer timer_;
+    Stage stage_ = Stage::Import;
+    QVariantMap reference_, excluded_;
+    QVariantList picked_, match_rows_;
+    const bool lighting_only_ = qEnvironmentVariableIsSet("SHADOW_DESKTOP_REFERENCE_LIGHT_ONLY");
+    bool lighting_undone_ = false;
+    qsizetype decision_index_ = 0;
+    QString awaiting_, expected_;
+    qint64 import_ms_ = 0, cull_ms_ = 0, reference_preview_ms_ = 0;
+    qint64 last_tick_ = 0, longest_tick_gap_ = 0, phase_started_ = 0;
+    qint64 copy_ms_ = 0, match_ms_ = 0;
+};
+
+QVariantMap ReferenceDelivery::row(int index) const {
+    const auto* model = review_.model();
+    const auto rowIndex = model->index(index, 0);
+    const auto roles = model->roleNames();
+    QVariantMap values;
+    for (auto role = roles.cbegin(); role != roles.cend(); ++role)
+        values.insert(QString::fromLatin1(role.value()), model->data(rowIndex, role.key()));
+    return values;
+}
+
+bool ReferenceDelivery::select(const QVariantMap& photo, Qt::KeyboardModifier modifier) {
+    return QMetaObject::invokeMethod(
+        workspace_,
+        "selectPhoto",
+        Q_ARG(QVariant, photo),
+        Q_ARG(QVariant, int(modifier))
+    );
+}
+
+bool ReferenceDelivery::decide() {
+    const bool reject = decision_index_ == picked_.size();
+    const auto photo = reject ? excluded_ : picked_.at(decision_index_).toMap();
+    expected_ = reject ? QStringLiteral("rejected") : QStringLiteral("picked");
+    awaiting_ = photo.value("photoId").toString();
+    return select(photo)
+           && QMetaObject::invokeMethod(workspace_, "setSelectedFlag", Q_ARG(QVariant, expected_));
+}
+
+bool ReferenceDelivery::decided() const {
+    const auto* model = review_.model();
+    const auto roles = model->roleNames();
+    const int idRole = roles.key("photoId");
+    const int flagRole = roles.key("decisionFlag");
+    for (int i = 0; i < model->rowCount(); ++i) {
+        const auto index = model->index(i, 0);
+        if (model->data(index, idRole).toString() == awaiting_)
+            return model->data(index, flagRole).toString() == expected_;
+    }
+    return false;
+}
+
+void ReferenceDelivery::step() {
+    const auto now = timer_.elapsed();
+    if (now > 240'000)
+        return fail("timed out");
+    if (stage_ >= Stage::Copy && last_tick_)
+        longest_tick_gap_ = std::max(longest_tick_gap_, now - last_tick_);
+    last_tick_ = now;
+
+    switch (stage_) {
+    case Stage::Import:
+        if (review_.scanning() || review_.model()->rowCount() < 4)
+            return;
+        for (int i = 0; i < review_.model()->rowCount(); ++i) {
+            const auto photo = row(i);
+            const auto name = QFileInfo(photo.value("sourcePath").toString()).fileName();
+            if (name.startsWith(QStringLiteral("00-")))
+                reference_ = photo;
+            else if (name.startsWith(QStringLiteral("90-")))
+                excluded_ = photo;
+            else
+                picked_.push_back(photo);
+        }
+        if (reference_.isEmpty() || excluded_.isEmpty() || picked_.size() < 2)
+            return fail("fixture needs a 00- reference, a 90- rejection and two targets");
+        import_ms_ = now;
+        stage_ = Stage::Cull;
+        break;
+    case Stage::Cull:
+        if (!decide())
+            return fail("Review selection or flag unavailable");
+        stage_ = Stage::Decision;
+        break;
+    case Stage::Decision:
+        if (!decided())
+            return;
+        if (decision_index_++ < picked_.size()) {
+            stage_ = Stage::Cull;
+            return;
+        }
+        cull_ms_ = now - import_ms_;
+        if (!select(reference_) || !QMetaObject::invokeMethod(workspace_, "openSelectedPhoto"))
+            return fail("Precision entry unavailable");
+        stage_ = Stage::OpenReference;
+        break;
+    case Stage::OpenReference:
+        if (!editor_.active() || editor_.busy() || editor_.previewSource().isEmpty()
+            || editor_.photoId() != reference_.value("photoId").toString())
+            return;
+        reference_preview_ms_ = now - import_ms_ - cull_ms_;
+        if (lighting_only_) {
+            stage_ = Stage::Copy;
+            break;
+        }
+        editor_.setExposureStops(.25);
+        editor_.setSaturationFactor(1.12);
+        stage_ = Stage::Develop;
+        break;
+    case Stage::Develop:
+        if (editor_.autosaveFailed())
+            return fail("reference Recipe could not be saved");
+        if (!editor_.autosavePending() && !editor_.busy() && !editor_.editBaseCommitId().isEmpty())
+            stage_ = Stage::Copy;
+        break;
+    case Stage::Copy:
+        if (click(window_, "copyAdjustmentsButton"))
+            stage_ = Stage::CopySettings;
+        break;
+    case Stage::CopySettings: {
+        const auto* dialog = window_.findChild<QObject*>("adjustmentTransferDialog");
+        if (!dialog || !dialog->property("opened").toBool())
+            return;
+        if (!click(window_, "matchReferenceLightingOption")
+            || !click(window_, "confirmCopyAdjustmentsButton") || !transfer_->copying())
+            return fail("reference selection was not admitted from the dialog");
+        phase_started_ = now;
+        stage_ = Stage::Review;
+        break;
+    }
+    case Stage::Review:
+        if (transfer_->busy())
+            return;
+        if (!transfer_->matchesReference() || (transfer_->nodeCount() == 0) != lighting_only_
+            || !QMetaObject::invokeMethod(&window_, "showReview"))
+            return fail("reference or copied style missing");
+        copy_ms_ = now - phase_started_;
+        stage_ = Stage::Apply;
+        break;
+    case Stage::Apply:
+        if (window_.property("workspaceIndex") != window_.property("reviewWorkspacePage"))
+            return;
+        for (qsizetype i = 0; i < picked_.size(); ++i)
+            if (!select(picked_.at(i).toMap(), i ? Qt::ControlModifier : Qt::NoModifier))
+                return fail("could not select picked photos");
+        if (!click(window_, "applyAdjustmentsToSelectionButton") || !transfer_->busy())
+            return fail("could not apply copied reference to the selection");
+        phase_started_ = now;
+        stage_ = Stage::Match;
+        break;
+    case Stage::Match:
+        if (transfer_->busy())
+            return;
+        match_ms_ = now - phase_started_;
+        match_rows_ = transfer_->results();
+        if (transfer_->completed() != picked_.size() || transfer_->failed() != 0
+            || std::any_of(match_rows_.begin(), match_rows_.end(), [](const auto& value) {
+                   return value.toMap().value("lighting").toString().isEmpty();
+               })) {
+            qCritical() << match_rows_;
+            return fail("a selected photo did not receive a lighting receipt");
+        }
+        if (lighting_only_ && !lighting_undone_) {
+            if (!transfer_->canUndo())
+                return fail("the lighting-only batch must create an undo receipt");
+            transfer_->undoBatch();
+            stage_ = Stage::UndoLighting;
+            break;
+        }
+        if (!QMetaObject::invokeMethod(workspace_, "requestExport", Q_ARG(QVariant, picked_)))
+            return fail("Review export action unavailable");
+        stage_ = Stage::ExportPresets;
+        break;
+    case Stage::UndoLighting:
+        if (transfer_->busy())
+            return;
+        if (transfer_->failed() != 0 || transfer_->completed() < 1 || transfer_->canUndo())
+            return fail("lighting-only undo left a pending or failed correction");
+        lighting_undone_ = true;
+        stage_ = Stage::Apply;
+        break;
+    case Stage::ExportPresets:
+        if (click(window_, "exportMultiplePresets"))
+            stage_ = Stage::IncludeWeb;
+        break;
+    case Stage::IncludeWeb:
+        if (click(window_, "exportInclude-builtin-web-jpeg"))
+            stage_ = Stage::IncludePng;
+        break;
+    case Stage::IncludePng:
+        if (click(window_, "exportInclude-builtin-png"))
+            stage_ = Stage::DropFullJpeg;
+        break;
+    case Stage::DropFullJpeg:
+        if (click(window_, "exportInclude-builtin-full-jpeg"))
+            stage_ = Stage::StartExport;
+        break;
+    case Stage::StartExport: {
+        auto* dialog = window_.findChild<QObject*>("exportDialog");
+        if (!dialog
+            || !QMetaObject::invokeMethod(
+                dialog,
+                "startInFolder",
+                Q_ARG(QVariant, QUrl::fromLocalFile(output_))
+            )
+            || !exporter_->busy())
+            return fail("multi-preset export was not admitted from the dialog");
+        phase_started_ = now;
+        stage_ = Stage::Delivery;
+        break;
+    }
+    case Stage::Delivery:
+        break;
+    }
+}
+
+void ReferenceDelivery::delivered(
+    int completed,
+    int failed,
+    bool cancelled,
+    const QStringList& paths,
+    const QStringList& errors
+) {
+    if (stage_ != Stage::Delivery)
+        return;
+    if (cancelled || failed || completed != 2 * picked_.size() || paths.size() != completed
+        || exporter_->totalCount() != completed) {
+        qCritical() << completed << failed << cancelled << errors;
+        return fail("the queued file count or terminal results did not match the selection");
+    }
+    QVariantList outputs;
+    int jpegs = 0;
+    int pngs = 0;
+    for (const auto& path : paths) {
+        QImageReader file(path);
+        const auto format = file.format();
+        const auto dimensions = file.size();
+        if (!dimensions.isValid()
+            || (format == "jpeg" && std::max(dimensions.width(), dimensions.height()) > 2560)
+            || QFileInfo(path).path() != output_)
+            return fail("unexpected file path, format or dimensions");
+        jpegs += format == "jpeg";
+        pngs += format == "png";
+        outputs.push_back(
+            QVariantMap{
+                {"name", QFileInfo(path).fileName()},
+                {"format", format},
+                {"width", dimensions.width()},
+                {"height", dimensions.height()},
+                {"bytes", QFileInfo(path).size()}
+            }
+        );
+    }
+    if (jpegs != picked_.size() || pngs != picked_.size())
+        return fail("each picked photo must yield one JPEG and one PNG");
+    const auto metrics = QJsonObject::fromVariantMap(
+        {{"import_ms", import_ms_},
+         {"cull_ms", cull_ms_},
+         {"reference_preview_ms", reference_preview_ms_},
+         {"reference_copy_ms", copy_ms_},
+         {"match_ms", match_ms_},
+         {"export_ms", timer_.elapsed() - phase_started_},
+         {"max_event_loop_tick_gap_ms", longest_tick_gap_},
+         {"picked", picked_.size()},
+         {"lighting_only", lighting_only_},
+         {"lighting_undo_reapplied", lighting_undone_},
+         {"rejected", 1},
+         {"matches", match_rows_},
+         {"outputs", outputs}}
+    );
+    qInfo().noquote() << "SHADOW_REFERENCE_DELIVERY"
+                      << QJsonDocument(metrics).toJson(QJsonDocument::Compact);
+    tick_.stop();
+    app_.quit();
+}
+
+} // namespace
+
+void startReferenceDelivery(
+    QApplication& app,
+    QQmlApplicationEngine& engine,
+    ReviewController& review,
+    EditController& editor,
+    const QString& output
+) {
+    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+    if (window)
+        new ReferenceDelivery(app, *window, review, editor, output);
+    else
+        QTimer::singleShot(0, &app, [&app] { app.exit(EXIT_FAILURE); });
+}
+
+} // namespace DesktopSmoke

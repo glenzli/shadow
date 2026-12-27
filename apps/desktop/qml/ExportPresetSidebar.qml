@@ -12,17 +12,26 @@ Item {
 
     required property var exportController
     required property var optionProvider
+    property bool rasterOnly: false
+    readonly property var presets: {
+        const all = exportController.presets || []
+        return rasterOnly ? all.filter(preset => String(preset.format).toLowerCase() !== "dng") : all
+    }
     property string currentPresetId: ""
+    property bool multiple: false
+    property var includedIds: []
+    property var drafts: ({})
+    readonly property var includedPresets: presets.filter(preset =>
+        includedIds.includes(String(preset.id)))
+    readonly property int outputCount: multiple ? includedPresets.length : 1
 
     signal presetActivated(var preset)
 
     function presetAt(index) {
-        const presets = exportController.presets || []
         return index >= 0 && index < presets.length ? presets[index] : null
     }
 
     function selectedPreset() {
-        const presets = exportController.presets || []
         for (let index = 0; index < presets.length; ++index) {
             if (String(presets[index].id || "") === currentPresetId)
                 return presets[index]
@@ -35,8 +44,49 @@ Item {
         return preset !== null && !String(preset.id || "").startsWith("builtin-")
     }
 
+    function setMultiple(enabled) {
+        multiple = enabled
+        includedIds = enabled ? [currentPresetId] : []
+        drafts = ({})
+    }
+
+    function setIncluded(presetId, include) {
+        if (!multiple || exportController.busy || include === includedIds.includes(presetId))
+            return
+        if (include) {
+            includedIds = includedIds.concat([presetId])
+            return
+        }
+        if (includedIds.length < 2)
+            return
+        includedIds = includedIds.filter(id => id !== presetId)
+        if (currentPresetId === presetId)
+            selectPresetId(includedIds[0])
+    }
+
+    function optionsFor(preset) {
+        const id = String(preset.id)
+        if (id === currentPresetId)
+            return optionProvider()
+        return drafts[id] || preset
+    }
+
+    function selectedOptions() {
+        if (!multiple || outputCount === 1)
+            return optionProvider()
+        // Preset order (not click order) defines each photo's durable positions.
+        return { outputs: includedPresets.map(preset => Object.assign({}, optionsFor(preset), {
+            id: preset.id, name: preset.name
+        })) }
+    }
+
     function selectPresetId(presetId) {
-        const presets = exportController.presets || []
+        activatePreset(presetId, false)
+    }
+
+    function activatePreset(presetId, reload) {
+        if (exportController.busy)
+            return
         let selected = null
         for (let index = 0; index < presets.length; ++index) {
             if (String(presets[index].id || "") === String(presetId)) {
@@ -46,12 +96,25 @@ Item {
         }
         if (selected === null && presets.length > 0)
             selected = presets[0]
-        currentPresetId = selected ? String(selected.id || "") : ""
+        const nextId = selected ? String(selected.id || "") : ""
+        if (multiple) {
+            if (currentPresetId === nextId && !reload)
+                return
+            const updated = Object.assign({}, drafts)
+            if (currentPresetId && currentPresetId !== nextId)
+                updated[currentPresetId] = optionProvider()
+            if (reload)
+                delete updated[nextId]
+            drafts = updated
+            setIncluded(nextId, true)
+        }
+        currentPresetId = nextId
         if (selected)
-            presetActivated(selected)
+            presetActivated(drafts[nextId] || selected)
     }
 
     function resetSelection() {
+        setMultiple(false)
         selectPresetId("")
     }
 
@@ -76,6 +139,31 @@ Item {
                 font.letterSpacing: 0.7
             }
 
+            ShadowCheckBox {
+                objectName: "exportMultiplePresets"
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 8
+                text: qsTr("Multiple presets")
+                compact: true
+                checked: sidebar.multiple
+                enabled: !sidebar.exportController.busy && sidebar.presets.length > 1
+                onToggled: sidebar.setMultiple(checked)
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 10
+                visible: sidebar.multiple
+                text: qsTr("Select a row to edit its settings. Each checked preset creates a file.")
+                wrapMode: Text.WordWrap
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontCaption
+            }
+
             ListView {
                 id: presetList
                 Layout.fillWidth: true
@@ -84,11 +172,15 @@ Item {
                 Layout.rightMargin: 8
                 clip: true
                 spacing: 3
-                model: sidebar.exportController.presets
+                model: sidebar.presets
 
                 delegate: Rectangle {
                     id: presetDelegate
                     required property var modelData
+                    readonly property string presetId: String(modelData.id || "")
+                    readonly property var output: sidebar.multiple
+                        ? sidebar.optionsFor(modelData) : modelData
+                    objectName: "exportPreset-" + presetId
                     width: presetList.width
                     height: 54
                     radius: Theme.compactControlRadius
@@ -98,17 +190,33 @@ Item {
                     border.width: sidebar.currentPresetId === String(modelData.id || "") ? 1 : 0
                     border.color: Theme.accentBorder
 
+                    ShadowCheckBox {
+                        id: included
+                        objectName: "exportInclude-" + presetDelegate.presetId
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        visible: sidebar.multiple
+                        compact: true
+                        accessibleName: String(presetDelegate.modelData.name || "")
+                        checked: sidebar.includedIds.includes(presetDelegate.presetId)
+                        enabled: !sidebar.exportController.busy && (!checked || sidebar.outputCount > 1)
+                        onToggled: sidebar.setIncluded(presetDelegate.presetId, checked)
+                    }
+
                     Column {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 10
+                        anchors.leftMargin: sidebar.multiple ? 36 : 10
                         anchors.rightMargin: 8
                         spacing: 3
 
                         Label {
                             width: parent.width
                             text: String(presetDelegate.modelData.name || "")
+                            textFormat: Text.PlainText
                             color: Theme.textPrimary
                             font.pixelSize: Theme.fontSection
                             font.weight: Font.Medium
@@ -117,8 +225,8 @@ Item {
                         Label {
                             width: parent.width
                             text: {
-                                const format = String(presetDelegate.modelData.format || "jpeg").toUpperCase()
-                                const edge = Number(presetDelegate.modelData.maxEdge || 0)
+                                const format = String(presetDelegate.output.format || "jpeg").toUpperCase()
+                                const edge = Number(presetDelegate.output.maxEdge || 0)
                                 return edge > 0
                                     ? qsTr("%1 · %L2 px").arg(format).arg(edge)
                                     : qsTr("%1 · original size").arg(format)
@@ -132,6 +240,8 @@ Item {
                     MouseArea {
                         id: presetMouse
                         anchors.fill: parent
+                        anchors.leftMargin: sidebar.multiple ? 34 : 0
+                        enabled: !sidebar.exportController.busy
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: sidebar.selectPresetId(String(presetDelegate.modelData.id || ""))
@@ -183,7 +293,12 @@ Item {
     ExportPresetMenus {
         id: presetMenus
         exportController: sidebar.exportController
-        onPresetSaved: presetId => sidebar.selectPresetId(presetId)
-        onPresetRemoved: sidebar.resetSelection()
+        onPresetSaved: presetId => sidebar.activatePreset(presetId, true)
+        onPresetRemoved: {
+            if (sidebar.multiple && sidebar.includedPresets.length > 0)
+                sidebar.setIncluded(sidebar.currentPresetId, false)
+            else
+                sidebar.resetSelection()
+        }
     }
 }

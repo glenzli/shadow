@@ -303,8 +303,8 @@ pub enum TechnicalObservationError {
 
 /// Computes deterministic observations from a normalized display-luma plane.
 ///
-/// Exact percentiles use the nearest-rank rule and therefore require bounded
-/// scratch storage. Padding never contributes to validation, histograms, or
+/// Exact percentiles select the nearest ranks in bounded scratch storage.
+/// Padding never contributes to validation, histograms, or
 /// sharpness proxies.
 ///
 /// # Errors
@@ -315,17 +315,17 @@ pub fn observe_display_luma(
     plane: DisplayLumaPlane<'_>,
 ) -> Result<TechnicalQualityObservation, TechnicalObservationError> {
     let dimensions = validate_plane(&plane)?;
-    let aggregates = collect_luma(&plane, dimensions)?;
+    let mut aggregates = collect_luma(&plane, dimensions)?;
     let (laplacian_variance, edge_energy) = sharpness_proxies(&plane, dimensions)?;
-    let sample_count = u32::try_from(aggregates.sorted_luma.len())
+    let sample_count = u32::try_from(aggregates.luma.len())
         .map_err(|_| TechnicalObservationError::SizeOverflow)?;
     let denominator = f64::from(sample_count);
     let metrics = TechnicalQualityMetrics {
         histogram: LumaHistogram(aggregates.histogram),
         mean_luma: unit(aggregates.sum / denominator)?,
-        p01_luma: unit(nearest_rank(&aggregates.sorted_luma, 1, 100))?,
-        p50_luma: unit(nearest_rank(&aggregates.sorted_luma, 1, 2))?,
-        p99_luma: unit(nearest_rank(&aggregates.sorted_luma, 99, 100))?,
+        p01_luma: unit(nearest_rank(&mut aggregates.luma, 1, 100))?,
+        p50_luma: unit(nearest_rank(&mut aggregates.luma, 1, 2))?,
+        p99_luma: unit(nearest_rank(&mut aggregates.luma, 99, 100))?,
         near_black_fraction: unit(f64::from(aggregates.near_black) / denominator)?,
         near_white_fraction: unit(f64::from(aggregates.near_white) / denominator)?,
         laplacian_variance: NonNegativeFinite::new(laplacian_variance)?,
@@ -357,7 +357,7 @@ struct ValidDimensions {
 
 struct LumaAggregates {
     histogram: [u64; LUMA_HISTOGRAM_BIN_COUNT],
-    sorted_luma: Vec<f32>,
+    luma: Vec<f32>,
     sum: f64,
     near_black: u32,
     near_white: u32,
@@ -469,7 +469,7 @@ fn collect_luma(
     dimensions: ValidDimensions,
 ) -> Result<LumaAggregates, TechnicalObservationError> {
     let mut histogram = [0_u64; LUMA_HISTOGRAM_BIN_COUNT];
-    let mut sorted_luma = Vec::with_capacity(dimensions.width * dimensions.height);
+    let mut samples = Vec::with_capacity(dimensions.width * dimensions.height);
     let mut sum = 0.0;
     let mut near_black = 0;
     let mut near_white = 0;
@@ -481,13 +481,12 @@ fn collect_luma(
             sum += f64::from(luma);
             near_black += u32::from(luma <= NEAR_BLACK_LUMA_THRESHOLD);
             near_white += u32::from(luma >= NEAR_WHITE_LUMA_THRESHOLD);
-            sorted_luma.push(luma);
+            samples.push(luma);
         }
     }
-    sorted_luma.sort_unstable_by(f32::total_cmp);
     Ok(LumaAggregates {
         histogram,
-        sorted_luma,
+        luma: samples,
         sum,
         near_black,
         near_white,
@@ -513,9 +512,10 @@ fn histogram_bin(luma: f32) -> usize {
     scaled.min(LUMA_HISTOGRAM_BIN_COUNT - 1)
 }
 
-fn nearest_rank(sorted: &[f32], numerator: usize, denominator: usize) -> f64 {
-    let index = (numerator * sorted.len() - 1) / denominator;
-    f64::from(sorted[index])
+fn nearest_rank(samples: &mut [f32], numerator: usize, denominator: usize) -> f64 {
+    let index = (numerator * samples.len() - 1) / denominator;
+    let (_, sample, _) = samples.select_nth_unstable_by(index, f32::total_cmp);
+    f64::from(*sample)
 }
 
 fn sharpness_proxies(

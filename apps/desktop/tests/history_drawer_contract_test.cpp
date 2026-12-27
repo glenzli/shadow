@@ -3,11 +3,14 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QObject>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <QStandardItemModel>
 #include <QString>
 #include <QVariant>
@@ -76,6 +79,41 @@ bool require(const bool condition, const char* const message) {
         std::cerr << "History Drawer contract failed: " << message << '\n';
     }
     return condition;
+}
+
+QQuickItem* visualChild(QQuickItem* parent, const QString& name) {
+    for (auto* item : parent->childItems()) {
+        if (item->objectName() == name)
+            return item;
+        if (auto* found = visualChild(item, name))
+            return found;
+    }
+    return nullptr;
+}
+
+void clickItem(QQuickItem& item) {
+    const auto position = item.mapToScene(item.boundingRect().center());
+    QMouseEvent press(
+        QEvent::MouseButtonPress,
+        position,
+        position,
+        position,
+        Qt::LeftButton,
+        Qt::LeftButton,
+        Qt::NoModifier
+    );
+    QGuiApplication::sendEvent(item.window(), &press);
+    QMouseEvent release(
+        QEvent::MouseButtonRelease,
+        position,
+        position,
+        position,
+        Qt::LeftButton,
+        Qt::NoButton,
+        Qt::NoModifier
+    );
+    QGuiApplication::sendEvent(item.window(), &release);
+    drainBindings();
 }
 
 void configurePhotoModel(QStandardItemModel& model) {
@@ -240,6 +278,8 @@ class FakeHistoryEditor final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool active READ active CONSTANT)
     Q_PROPERTY(QString photoId READ photoId CONSTANT)
+    Q_PROPERTY(QString representationId READ representationId CONSTANT)
+    Q_PROPERTY(QString sourcePath READ sourcePath CONSTANT)
     Q_PROPERTY(QString title READ title CONSTANT)
     Q_PROPERTY(bool stateBusy READ stateBusy NOTIFY stateBusyChanged)
     Q_PROPERTY(bool versionDraft READ versionDraft NOTIFY versionDraftChanged)
@@ -251,6 +291,12 @@ class FakeHistoryEditor final : public QObject {
     }
     QString photoId() const {
         return QStringLiteral("photo-a");
+    }
+    QString representationId() const {
+        return QStringLiteral("source-a");
+    }
+    QString sourcePath() const {
+        return QStringLiteral("photo-a.nef");
     }
     QString title() const {
         return QStringLiteral("Photo A");
@@ -269,6 +315,10 @@ class FakeHistoryEditor final : public QObject {
         saved_name = name;
         ++save_count;
     }
+    Q_INVOKABLE void recordExport(const QVariantMap& target) {
+        exported = target;
+        ++export_count;
+    }
     Q_INVOKABLE void loadVersionDraft(const QString& commit_id) {
         loaded_commit_id = commit_id;
         ++load_count;
@@ -278,6 +328,8 @@ class FakeHistoryEditor final : public QObject {
 
     QString saved_name;
     QString loaded_commit_id;
+    QVariantMap exported;
+    int export_count = 0;
     int save_count = 0;
     int load_count = 0;
 
@@ -314,6 +366,7 @@ int main(int argc, char* argv[]) {
                     historyController: historyFixture
                     editor: editorFixture
                     hostWindow: host
+                    onExportVersionRequested: target => editorFixture.recordExport(target)
                 }
             }
         )QML",
@@ -362,6 +415,47 @@ int main(int argc, char* argv[]) {
         )) {
         return EXIT_FAILURE;
     }
+    auto* const list = qobject_cast<QQuickItem*>(photo_list);
+    if (!require(list != nullptr, "the history list is a visual item"))
+        return EXIT_FAILURE;
+    QQuickItem* export_button = nullptr;
+    waitUntil([&] {
+        export_button = visualChild(list, QStringLiteral("exportPhotoVersion-recipe-2"));
+        return export_button && export_button->isVisible() && export_button->width() > 0;
+    });
+    if (!require(export_button && export_button->isEnabled(), "named version offers export"))
+        return EXIT_FAILURE;
+    drawer->setProperty("exportBusy", true);
+    drainBindings();
+    clickItem(*export_button);
+    if (!require(
+            !export_button->isEnabled() && editor.export_count == 0 && editor.load_count == 0,
+            "a disabled export click cannot load the historical draft"
+        ))
+        return EXIT_FAILURE;
+    drawer->setProperty("exportBusy", false);
+    drainBindings();
+    clickItem(*export_button);
+    const QVariantMap requested{
+        {"photoId", "photo-a"},
+        {"representationId", "source-a"},
+        {"sourcePath", "photo-a.nef"},
+        {"title", "Photo A"},
+        {"recipeCommitId", "recipe-2"},
+        {"versionName", "Second look"}
+    };
+    if (!require(
+            editor.export_count == 1 && editor.load_count == 0 && editor.save_count == 0
+                && editor.exported == requested,
+            "real pointer input passes the version and source without loading or saving"
+        ))
+        return EXIT_FAILURE;
+    history.photoModel()->setData(history.photoModel()->index(0, 0), false, PhotoNamed);
+    drainBindings();
+    if (!require(!export_button->isVisible(), "an unnamed autosave has no version action"))
+        return EXIT_FAILURE;
+    history.photoModel()->setData(history.photoModel()->index(0, 0), true, PhotoNamed);
+    drainBindings();
     input->setProperty("text", QStringLiteral("Named checkpoint"));
     drainBindings();
     QMetaObject::invokeMethod(create, "clicked");

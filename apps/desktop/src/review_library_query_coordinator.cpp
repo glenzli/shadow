@@ -132,8 +132,14 @@ void ReviewLibraryQueryCoordinator::setDecisionBusy(const bool busy) {
         return;
     }
     decision_busy_ = busy;
-    if (!decision_busy_ && reset_pending_ && !page_running_ && !debounce_timer_.isActive()) {
+    if (decision_busy_ || page_running_)
+        return;
+    if (reset_pending_ && !debounce_timer_.isActive()) {
         beginReset();
+    } else if (!reset_pending_ && append_pending_) {
+        append_pending_ = false;
+        if (has_more_)
+            startPage(PageKind::Append);
     }
 }
 
@@ -143,6 +149,7 @@ void ReviewLibraryQueryCoordinator::clearForImportStart() {
     terminal_refresh_active_ = false;
     append_pending_ = false;
     retained_import_window_ = true;
+    initial_import_visual_pending_ = model_->rowCount() == 0;
     setHasMore(false);
     emit workStateChanged();
 }
@@ -492,9 +499,18 @@ void ReviewLibraryQueryCoordinator::finishPage() {
     QVector<BackendReviewDecisionState> decision_states;
     decision_states.reserve(result.page.items.size());
     try {
-        for (const auto& item : result.page.items) {
+        for (auto& item : result.page.items) {
             if (item.decision_rating > 5) {
                 throw std::invalid_argument("Review page contains an invalid decision rating");
+            }
+            // A page started before a flag or rating committed can still carry useful
+            // visual/metadata updates. Preserve the newer local ledger head in both
+            // the displayed row and the decision session's undo reconciliation.
+            const auto visible = model_->decisionFor(item.photo_id);
+            if (visible && visible->head_sequence > item.decision_head_sequence) {
+                item.decision_head_sequence = visible->head_sequence;
+                item.decision_flag = review_decision_flag_from_name(visible->flag).value();
+                item.decision_rating = static_cast<std::uint8_t>(visible->rating);
             }
             decision_states.push_back({
                 .photo_id = item.photo_id,
@@ -511,9 +527,21 @@ void ReviewLibraryQueryCoordinator::finishPage() {
                             ? model_->reconcilePrefixSnapshot(std::move(items), generation_)
                             : model_->reconcileSnapshot(std::move(items), generation_);
             break;
-        case PageKind::StreamingPrefix:
-            projected = model_->reconcilePrefixSnapshot(std::move(items), generation_);
+        case PageKind::StreamingPrefix: {
+            // Bring the first usable previews forward once. Subsequent batches fill
+            // the navigable window without moving its photos on every poll.
+            const auto has_visual = [](const ReviewItem& item) { return item.has_visual; };
+            if (initial_import_visual_pending_
+                && std::any_of(items.cbegin(), items.cend(), has_visual)) {
+                std::stable_partition(items.begin(), items.end(), has_visual);
+                projected = model_->reconcilePrefixSnapshot(std::move(items), generation_);
+                if (projected)
+                    initial_import_visual_pending_ = false;
+            } else {
+                projected = model_->appendSnapshot(std::move(items), generation_, true);
+            }
             break;
+        }
         case PageKind::Append:
             projected = model_->appendSnapshot(
                 std::move(items),
@@ -566,7 +594,7 @@ void ReviewLibraryQueryCoordinator::finishPage() {
     }
     requestReadyStatus();
     emit workStateChanged();
-    if (append_pending_) {
+    if (append_pending_ && !decision_busy_) {
         append_pending_ = false;
         if (has_more_) {
             startPage(PageKind::Append);

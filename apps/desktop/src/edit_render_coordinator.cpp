@@ -24,6 +24,7 @@ namespace {
 constexpr std::uint32_t EDIT_PREVIEW_EDGE = 1'536;
 constexpr std::uint8_t EDIT_PREVIEW_QUALITY = 90;
 constexpr std::uint8_t EDIT_INTERACTIVE_PREVIEW_QUALITY = 84;
+constexpr int INTERACTIVE_FRAME_HOLD_MS = 24;
 
 [[nodiscard]] bool raw_development_unavailable(const QString& error) noexcept {
     return error.startsWith(QStringLiteral("RAW development is unavailable:"));
@@ -145,7 +146,8 @@ void EditController::finishPreviewTask() {
     const bool presentable_current = active_ && can_present_edit_preview(
         result.generation,
         photo_generation_,
-        render_revision_
+        render_revision_,
+        currentPreviewGesture()
     );
 
     if (kind == EditPreviewKind::Current && presentable_current) {
@@ -176,10 +178,6 @@ void EditController::finishPreviewTask() {
         } else {
             const QByteArray scope_bytes = accepted && result.preview.analysis.available
                 ? result.preview.bytes : QByteArray{};
-            if (result.generation.policy == EditPreviewPolicy::Interactive
-                && !active_parameter_gestures_.isEmpty()) {
-                first_interactive_frame_presented_ = true;
-            }
             if (accepted
                 && (result.generation.policy == EditPreviewPolicy::Settled
                     || result.generation.policy == EditPreviewPolicy::PresentationCommit)
@@ -214,6 +212,14 @@ void EditController::finishPreviewTask() {
             }
             preview_source_ = QStringLiteral("image://shadow-edit/current?generation=%1")
                                   .arg(result.generation.current_revision);
+            if (result.generation.policy == EditPreviewPolicy::Interactive) {
+                // Let Qt consume this texture before a very fast producer can
+                // replace its URL. The next render still uses the latest draft.
+                last_published_preview_gesture_ = result.generation.parameter_gesture;
+                next_interactive_preview_.setRemainingTime(
+                    INTERACTIVE_FRAME_HOLD_MS, Qt::PreciseTimer
+                );
+            }
             emit previewSourceChanged();
             if (accepted) {
                 publishMaskCoverage(
@@ -355,10 +361,17 @@ void EditController::startPreviewRender() {
         preview_queued_ = true;
         return;
     }
+    const auto gesture = currentPreviewGesture();
+    const bool interactive = !presentation_commit_requested_ && gesture != 0;
+    if (interactive && gesture == last_published_preview_gesture_) {
+        const auto wait_ms = next_interactive_preview_.remainingTime();
+        if (wait_ms > 0) {
+            preview_debounce_.start(static_cast<int>(wait_ms));
+            return;
+        }
+    }
     setPreviewRunning(EditPreviewKind::Current, true);
     preview_queued_ = false;
-    const bool interactive = !presentation_commit_requested_
-                             && !active_parameter_gestures_.isEmpty();
     const EditPreviewPolicy policy = presentation_commit_requested_
         ? EditPreviewPolicy::PresentationCommit
         : (interactive ? EditPreviewPolicy::Interactive : EditPreviewPolicy::Settled);
@@ -381,6 +394,7 @@ void EditController::startPreviewRender() {
         interactive_preview_timing_token_ = 0;
     }
     in_flight_preview_policy_ = policy;
+    in_flight_preview_gesture_ = interactive ? gesture : 0;
     BackendGradeStack preview_stack = grade_stack_;
     if (auto_geometry_controller_) {
         (void)auto_geometry_controller_->applyPreviewOverride(preview_stack.geometry);
@@ -401,6 +415,7 @@ void EditController::startPreviewRender() {
         .presentation_binding = interactive && preview_presentation_context_
                                     ? preview_presentation_context_->snapshot()
                                     : EditPreviewPresentationBinding{},
+        .parameter_gesture = in_flight_preview_gesture_,
     };
     if (generation.mask_coverage_request.has_value()) {
         mask_coverage_refresh_pending_ = false;
@@ -512,17 +527,19 @@ void EditController::schedulePreview(const int delay_ms) {
     }
 }
 
+std::uint64_t EditController::currentPreviewGesture() const noexcept {
+    return active_parameter_gestures_.isEmpty() ? 0 : parameter_gesture_generation_;
+}
+
 void EditController::cancelActivePreview(const bool force) {
     if (preview_render_token_ == 0) {
         return;
     }
     if (!should_cancel_edit_preview(EditPreviewCancellationState{
             .force = force,
-            .current_rendering = current_rendering_,
             .in_flight_policy = in_flight_preview_policy_,
-            .gesture_active = !active_parameter_gestures_.isEmpty(),
-            .first_interactive_frame_presented =
-                first_interactive_frame_presented_,
+            .same_parameter_gesture = in_flight_preview_gesture_ != 0
+                                      && in_flight_preview_gesture_ == currentPreviewGesture(),
         })) {
         return;
     }

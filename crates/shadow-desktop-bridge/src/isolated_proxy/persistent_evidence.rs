@@ -192,20 +192,23 @@ pub(super) fn write_atomic_cache_record(path: &Path, bytes: &[u8]) -> Result<()>
     Ok(())
 }
 
+/// Returns the post-execution identity check used to admit the observation.
+/// A caller with another result from the same execution can share that fence.
 pub(super) fn record_safety_observation_if_source_is_current(
     runtime_cache_root: &Path,
     source_path: &Path,
     helper_path: &Path,
     before: &DecoderSafetyKey,
     observation: IsolatedDecodeObservation,
-) {
+) -> bool {
     if !before.is_current(source_path, helper_path) {
-        return;
+        return false;
     }
     // A cache-record failure must never hide the original decoder diagnosis.
     // The in-memory registry is updated before the best-effort disk publish,
     // so this process still avoids a repeat child crash.
     let _ = DecoderSafetyRegistry::shared().record(runtime_cache_root, before, observation);
+    true
 }
 
 #[cfg(test)]

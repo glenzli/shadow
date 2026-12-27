@@ -11,6 +11,8 @@ QtObject {
     required property var navigationModel
     property bool autoAdvance: false
     property var pending: null
+    property var keyboardFlags: []
+    readonly property bool canQueueKeyboardFlag: keyboardFlags.length < 64
     signal advanceRequested(var target)
 
     onAutoAdvanceChanged: cancel()
@@ -33,6 +35,33 @@ QtObject {
         prepare()
         controller.setPhotoFlag(selection.selectedPhotoId, flag)
         Qt.callLater(clearIfIdle)
+    }
+
+    function submitKeyboardFlag(flag) {
+        if (!canQueueKeyboardFlag || selection.selectedPhotoId.length === 0)
+            return
+        keyboardFlags = keyboardFlags.concat([{
+            photoId: selection.selectedPhotoId,
+            representationId: selection.selectedRepresentationId,
+            flag: flag
+        }])
+        drainKeyboardFlags()
+    }
+
+    function drainKeyboardFlags() {
+        if (controller.decisionBusy || controller.comparisonBusy || keyboardFlags.length === 0)
+            return
+        const intent = keyboardFlags[0]
+        keyboardFlags = keyboardFlags.slice(1)
+        if (intent.photoId === selection.selectedPhotoId
+                && intent.representationId === selection.selectedRepresentationId)
+            prepare()
+        else
+            cancel()
+        controller.setPhotoFlag(intent.photoId, intent.flag)
+        Qt.callLater(clearIfIdle)
+        if (!controller.decisionBusy)
+            Qt.callLater(drainKeyboardFlags)
     }
 
     function setRating(rating) {
@@ -58,8 +87,13 @@ QtObject {
 
     property Connections completion: Connections {
         target: flow.controller
+        ignoreUnknownSignals: true
         function onDecisionCommitted(photoId) { flow.committed(photoId) }
-        function onDecisionStateChanged() { Qt.callLater(flow.clearIfIdle) }
+        function onDecisionStateChanged() {
+            Qt.callLater(flow.clearIfIdle)
+            Qt.callLater(flow.drainKeyboardFlags)
+        }
+        function onComparisonStateChanged() { Qt.callLater(flow.drainKeyboardFlags) }
         function onFiltersChanged() { flow.cancel() }
         function onLibraryOrderChanged() { flow.cancel() }
         function onLibraryAlbumChanged() { flow.cancel() }

@@ -133,7 +133,8 @@ ReviewSinglePreview {
         property var copiedTarget: null
         function copyPhotoStyleRequested(target) { copiedTarget = target }
         function batchSelectionTargets() {
-            return [{photoId: selectedPhotoId, sourcePath: "/isolated/test.dng", title: "Target"}]
+            return [{photoId: selectedPhotoId, sourcePath: "/isolated/test.dng", title: "Target",
+                representationId: selectedRepresentationId, visualHandle: "exact-review-visual"}]
         }
         function selectionContainsRemote() { return false }
         function snapshotForCard(card) {
@@ -168,7 +169,10 @@ ReviewSinglePreview {
         property var comparison: ({compareMode: false})
         property var culling: ({arenaActive: false, containsCandidate: function() { return false }})
         property int opened: 0
-        function selectedVisualSnapshot() { return ({}) }
+        function selectedVisualSnapshot() {
+            return {photoId: selectedPhotoId, representationId: selectedRepresentationId,
+                visualSource: selectedVisualSource, sourceAvailable: selectedSourceAvailable}
+        }
         function focusGallery() { previewRoot.forceGalleryFocus() }
         function setSelectedRating(value) { selectedDecisionRating = value }
         function setSelectedFlag(value) { selectedDecisionFlag = value }
@@ -180,6 +184,7 @@ ReviewSinglePreview {
             selectedPhotoId = photo.photoId
             selectedRepresentationId = photo.representationId
         }
+        function selectAdjacentPhoto(photo) { selectPhoto(photo, Qt.NoModifier) }
         function openSelectedPhoto() { ++opened }
     }
 }
@@ -301,7 +306,7 @@ ReviewSinglePreview {
     };
     auto* viewport = root->findChild<QQuickItem*>(QStringLiteral("reviewPreviewViewport"));
     check(
-        QTest::qWaitFor([&] { return viewport->property("imageReady").toBool(); }),
+        viewport && QTest::qWaitFor([&] { return viewport->property("imageReady").toBool(); }),
         "main preview did not load"
     );
     const auto after_preview = next_photo();
@@ -439,7 +444,8 @@ ReviewSinglePreview {
             check(
                 targets.size() == 1
                     && targets.first().toMap().value("photoId")
-                           == review->property("selectedPhotoId"),
+                           == review->property("selectedPhotoId")
+                    && targets.first().toMap().value("visualHandle") == "exact-review-visual",
                 "filmstrip paste did not target the captured selection"
             );
         } else {
@@ -447,6 +453,22 @@ ReviewSinglePreview {
         }
         if (menu)
             QMetaObject::invokeMethod(menu, "close");
+    }
+    auto* hero = viewport;
+    check(hero != nullptr, "main photo viewport is available for context actions");
+    if (hero) {
+        QTest::mouseClick(&window, Qt::RightButton, Qt::NoModifier,
+                         hero->mapToScene(hero->boundingRect().center()).toPoint());
+        auto* menu = root->findChild<QObject*>(QStringLiteral("filmstripPhotoContextMenu"));
+        check(menu && QTest::qWaitFor([&] { return menu->property("opened").toBool(); }),
+              "right click on the main photo opens the same menu as the filmstrip");
+        if (menu) {
+            check(menu->property("photoId") == review->property("selectedPhotoId"),
+                  "the main photo menu uses the current photo identity");
+            QTest::keyClick(&window, Qt::Key_Escape);
+            check(QTest::qWaitFor([&] { return !menu->property("opened").toBool(); }),
+                  "the photo menu dismisses through standard keyboard navigation");
+        }
     }
     auto* content = strip->property("contentItem").value<QQuickItem*>();
     check(
@@ -456,14 +478,20 @@ ReviewSinglePreview {
     auto* controller = review->property("controller").value<QObject*>();
     check(controller != nullptr, "filmstrip paging controller is unavailable");
     if (controller) {
-        QMetaObject::invokeMethod(root.get(), "publishVisibleRefinements");
-        const auto priority_ids =
-            controller->property("priorityIds").value<QJSValue>().toVariant().toList();
+        QVariant browsing_window;
         check(
-            controller->property("prioritySelected").toString()
-                    == review->property("selectedRepresentationId").toString()
-                && !priority_ids.isEmpty() && priority_ids.size() < 30,
-            "filmstrip priority must include the active photo and only the visible strip"
+            QMetaObject::invokeMethod(root.get(), "browsingEntries", Q_RETURN_ARG(QVariant, browsing_window)),
+            "the production filmstrip exposes its warmup window"
+        );
+        const QVariantList entries = browsing_window.metaType() == QMetaType::fromType<QJSValue>()
+            ? browsing_window.value<QJSValue>().toVariant().toList() : browsing_window.toList();
+        const QString selected = review->property("selectedPhotoId").toString();
+        bool contains_selected = false;
+        for (const auto& entry : entries)
+            contains_selected |= entry.toMap().value(QStringLiteral("photoId")).toString() == selected;
+        check(
+            contains_selected && entries.size() < 96,
+            "filmstrip warmup must include the active photo and a bounded neighborhood"
         );
         QVector<ReviewItem> page;
         for (int index = 0; index < 2; ++index) {

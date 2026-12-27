@@ -14,6 +14,8 @@ ShadowDialog {
     property var editor: null
     property bool copyMode: true
     property bool allowSpatialMasks: false
+    property bool adaptExposure: false
+    property bool matchReference: false
     readonly property bool available: transferController !== null
     readonly property bool admissionEnabled: available
         && transferController.admissionEnabled !== false
@@ -27,7 +29,8 @@ ShadowDialog {
         for (let index = 0; index < copyNodes.length; ++index) {
             const node = copyNodes[index]
             const keys = Object.keys(chosenKeys[String(node.nodeId)] || {})
-                .filter(key => chosenKeys[String(node.nodeId)][key])
+                .filter(key => chosenKeys[String(node.nodeId)][key]
+                    && (!matchReference || !isLightingSetting(key)))
             if (keys.length > 0)
                 values.push({"nodeId": String(node.nodeId), "keys": keys})
         }
@@ -39,7 +42,25 @@ ShadowDialog {
         if (stamp === optionsStamp)
             return
         optionsStamp = stamp
-        chooseAll(true)
+        chooseStyle()
+    }
+
+    function isLightingSetting(key) {
+        return ["exposure", "temperature", "tint"].includes(String(key))
+    }
+
+    function chooseStyle() {
+        const next = ({})
+        for (const node of copyNodes) {
+            const keys = node.items.map(item => String(item.key))
+            const chosen = ({})
+            if (!keys.includes("mask")) {
+                for (const key of keys)
+                    chosen[key] = !isLightingSetting(key)
+            }
+            next[String(node.nodeId)] = chosen
+        }
+        chosenKeys = next
     }
 
     function chooseAll(enabled) {
@@ -76,7 +97,12 @@ ShadowDialog {
 
     function selectedItemCount(nodeId) {
         const keys = chosenKeys[nodeId] || {}
-        return Object.keys(keys).filter(key => keys[key]).length
+        return Object.keys(keys).filter(key => keys[key]
+            && (!matchReference || !isLightingSetting(key))).length
+    }
+
+    function selectableItemCount(node) {
+        return node.items.filter(item => !matchReference || !isLightingSetting(item.key)).length
     }
 
     parent: Overlay.overlay
@@ -89,16 +115,20 @@ ShadowDialog {
     palette.mid: Theme.borderStrong
     palette.highlight: Theme.accent
     palette.text: Theme.accent
-    title: copyMode ? qsTr("Copy style") : qsTr("Adjustment transfer results")
+    title: copyMode ? qsTr("Copy style or reference") : qsTr("Adjustment transfer results")
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     function presentCopy(target) {
         if (!admissionEnabled || busy)
             return
         copyMode = true
+        adaptExposure = false
+        matchReference = false
         optionsStamp = ""
-        if (transferController.prepareCopy(target || {}))
+        if (transferController.prepareCopy(target || {})) {
+            chooseStyle()
             open()
+        }
     }
 
     function presentResults() {
@@ -125,6 +155,7 @@ ShadowDialog {
         spacing: 12
 
         ScrollView {
+            id: copyScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: dialog.copyMode
@@ -132,12 +163,14 @@ ShadowDialog {
             contentWidth: availableWidth
 
             ColumnLayout {
-                width: parent.width
+                width: copyScroll.availableWidth
                 spacing: 10
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("Copied nodes are appended to each destination photo. Existing edits are preserved.")
+                    text: dialog.matchReference
+                        ? qsTr("Each photo gets its own RAW white balance and an editable exposure layer when needed.")
+                        : qsTr("Copied nodes are appended to each destination photo. Existing edits are preserved.")
                     color: Theme.textPrimary
                     wrapMode: Text.WordWrap
                 }
@@ -152,13 +185,15 @@ ShadowDialog {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Label {
-                        Layout.fillWidth: true
-                        text: qsTr("Only modified settings are shown")
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontMeta
+                    ShadowButton {
+                        objectName: "copyStyleOnlyButton"
+                        compact: true
+                        variant: ShadowButton.Ghost
+                        text: qsTr("Style only")
+                        onClicked: dialog.chooseStyle()
                     }
                     ShadowButton {
+                        objectName: "copyAllAdjustmentsButton"
                         compact: true
                         variant: ShadowButton.Ghost
                         text: qsTr("Select all")
@@ -170,6 +205,7 @@ ShadowDialog {
                         text: qsTr("Select none")
                         onClicked: dialog.chooseAll(false)
                     }
+                    Item { Layout.fillWidth: true }
                 }
 
                 BusyIndicator {
@@ -203,15 +239,16 @@ ShadowDialog {
                                     objectName: "copyNode_" + nodeChoice.nodeId
                                     Layout.fillWidth: true
                                     text: String(nodeChoice.modelData.label)
+                                    enabled: dialog.selectableItemCount(nodeChoice.modelData) > 0
                                     tristate: true
                                     checkState: dialog.selectedItemCount(nodeChoice.nodeId) === 0
                                         ? Qt.Unchecked
                                         : dialog.selectedItemCount(nodeChoice.nodeId)
-                                            === nodeChoice.modelData.items.length
+                                            === dialog.selectableItemCount(nodeChoice.modelData)
                                             ? Qt.Checked : Qt.PartiallyChecked
                                     onClicked: dialog.chooseNode(nodeChoice.nodeId,
                                         dialog.selectedItemCount(nodeChoice.nodeId)
-                                            !== nodeChoice.modelData.items.length)
+                                            !== dialog.selectableItemCount(nodeChoice.modelData))
                                 }
                                 ShadowIconButton {
                                     objectName: "expandCopyNode_" + nodeChoice.nodeId
@@ -223,7 +260,7 @@ ShadowDialog {
                                 }
                                 Label {
                                     text: dialog.selectedItemCount(nodeChoice.nodeId)
-                                        + " / " + nodeChoice.modelData.items.length
+                                        + " / " + dialog.selectableItemCount(nodeChoice.modelData)
                                     color: Theme.textMuted
                                     font.pixelSize: Theme.fontMeta
                                 }
@@ -240,7 +277,10 @@ ShadowDialog {
                                         Layout.fillWidth: true
                                         compact: true
                                         text: String(modelData.label)
-                                        checked: Boolean((dialog.chosenKeys[nodeChoice.nodeId] || {})[String(modelData.key)])
+                                        enabled: !dialog.matchReference
+                                            || !dialog.isLightingSetting(modelData.key)
+                                        checked: enabled && Boolean(
+                                            (dialog.chosenKeys[nodeChoice.nodeId] || {})[String(modelData.key)])
                                         onClicked: dialog.chooseItem(nodeChoice.nodeId,
                                             String(modelData.key), checked)
                                     }
@@ -263,7 +303,7 @@ ShadowDialog {
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("RAW development, crop, repair, and other structural edits are not copied.")
+                    text: qsTr("Each photo keeps its own crop, repairs and other structural edits.")
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontMeta
                     wrapMode: Text.WordWrap
@@ -392,6 +432,15 @@ ShadowDialog {
                         wrapMode: Text.WordWrap
                     }
 
+                    Label {
+                        Layout.fillWidth: true
+                        text: String(resultRow.modelData.lighting || "")
+                        visible: text.length > 0
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.fontMeta
+                        wrapMode: Text.WordWrap
+                    }
+
                     ShadowButton {
                         objectName: "adjustmentTransferDetailButton"
                         visible: resultRow.detailText.length > 0
@@ -418,6 +467,29 @@ ShadowDialog {
                 text: qsTr("No transfer results yet")
                 color: Theme.textMuted
             }
+        }
+
+        ShadowCheckBox {
+            objectName: "matchReferenceLightingOption"
+            visible: dialog.copyMode
+            Layout.fillWidth: true
+            text: qsTr("Match exposure and white balance to this photo")
+            checked: dialog.matchReference
+            onClicked: dialog.matchReference = checked
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Measures each photo separately. Works best for related scenes, and protects highlights and photos without a reliable neutral sample.")
+        }
+
+        ShadowCheckBox {
+            objectName: "adaptExposureOption"
+            visible: dialog.copyMode
+            Layout.fillWidth: true
+            text: qsTr("Adjust exposure for each destination photo")
+            enabled: !dialog.matchReference
+            checked: enabled && dialog.adaptExposure
+            onClicked: dialog.adaptExposure = checked
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Adds a small exposure correction based on the destination preview, before applying the style.")
         }
 
         RowLayout {
@@ -451,13 +523,16 @@ ShadowDialog {
             ShadowButton {
                 objectName: "confirmCopyAdjustmentsButton"
                 visible: dialog.copyMode
-                text: qsTr("Copy")
+                text: dialog.matchReference && dialog.choices.length === 0
+                    ? qsTr("Copy reference") : qsTr("Copy")
                 variant: ShadowButton.Primary
                 enabled: dialog.admissionEnabled && !dialog.busy
-                    && dialog.choices.length > 0
+                    && dialog.transferController.copySourceReady
+                    && (dialog.choices.length > 0 || dialog.matchReference)
                 onClicked: {
                     dialog.transferController.copyChosenAdjustments(
-                        dialog.choices, dialog.allowSpatialMasks)
+                        dialog.choices, dialog.allowSpatialMasks, dialog.adaptExposure,
+                        dialog.matchReference)
                     dialog.close()
                 }
             }

@@ -10,6 +10,8 @@
 namespace {
 
 constexpr int SCAN_PROGRESS_POLL_MS = 150;
+constexpr int FIRST_PREVIEW_POLL_MS = 45;
+constexpr qint64 FIRST_PREVIEW_POLL_WINDOW_MS = 2'000;
 constexpr quint64 STREAM_REFRESH_STRIDE = 16;
 constexpr qint64 STREAM_REFRESH_MIN_INTERVAL_MS = 400;
 constexpr qint64 STREAM_VISUAL_REFRESH_MIN_INTERVAL_MS = 150;
@@ -250,6 +252,7 @@ bool ReviewImportCoordinator::start(const QUrl& folder_url, const bool admitted)
     terminal_cancelled_ = false;
     running_ = true;
     clock_.restart();
+    progress_timer_.setInterval(FIRST_PREVIEW_POLL_MS);
     progress_timer_.start();
     updateActiveStatus();
     emit folderPathChanged();
@@ -293,6 +296,7 @@ bool ReviewImportCoordinator::takeStreamRefreshRequest(
     const qint64 elapsed = clock_.isValid() ? clock_.elapsed() : 0;
     const bool first_visible_page =
         visible_items == 0 && catalogued > 0 && last_stream_refresh_ms_ < 0;
+    const bool first_visual = preview_artifacts_ready_ > 0 && last_stream_visual_refresh_at_ == 0;
     const bool paced_refresh =
         catalogued >= next_stream_refresh_at_
         && (last_stream_refresh_ms_ < 0
@@ -303,7 +307,7 @@ bool ReviewImportCoordinator::takeStreamRefreshRequest(
                                            STREAM_VISUAL_REFRESH_MIN_INTERVAL_MS,
                                            std::min<qint64>(2'000, (visible_items / 96) * 50)
                                        ));
-    if (!first_visible_page && !paced_refresh && !visual_refresh) {
+    if (!first_visible_page && !first_visual && !paced_refresh && !visual_refresh) {
         return false;
     }
     last_stream_refresh_ms_ = elapsed;
@@ -340,6 +344,10 @@ quint64 ReviewImportCoordinator::cataloguedFiles() const noexcept {
 void ReviewImportCoordinator::pollProgress() {
     if (generation_ == 0) {
         return;
+    }
+    if (progress_timer_.isActive() && progress_timer_.interval() != SCAN_PROGRESS_POLL_MS
+        && (preview_artifacts_ready_ > 0 || clock_.elapsed() >= FIRST_PREVIEW_POLL_WINDOW_MS)) {
+        progress_timer_.setInterval(SCAN_PROGRESS_POLL_MS);
     }
     BackendScanProgress progress;
     try {

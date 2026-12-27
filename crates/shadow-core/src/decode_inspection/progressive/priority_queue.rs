@@ -1,7 +1,7 @@
-//! Bounded pending refinement, latest visible identities, and background fairness.
+//! Bounded pending import work, latest visible identities, and background fairness.
 //! Only scheduling changes: every accepted job keeps its original completion and source guard.
 
-use super::RefinementJob;
+use super::InspectionMessage;
 use shadow_domain::RepresentationId;
 use std::{
     collections::{HashSet, VecDeque},
@@ -9,7 +9,6 @@ use std::{
     time::Duration,
 };
 
-const QUEUE_CAPACITY: usize = 16_384;
 pub const MAX_VISIBLE_REFINEMENTS: usize = 512;
 const PRIORITY_BURST: usize = 8;
 
@@ -38,52 +37,65 @@ impl RefinementPriority {
     }
 }
 
-#[derive(Default)]
-struct QueueState {
-    jobs: VecDeque<RefinementJob>,
+#[derive(Debug)]
+struct QueueState<Job> {
+    jobs: VecDeque<Job>,
     closed: bool,
     priority_streak: usize,
 }
 
-pub(super) struct RefinementQueue {
-    state: Mutex<QueueState>,
+#[derive(Debug)]
+pub(in crate::decode_inspection) struct PriorityQueue<Job> {
+    state: Mutex<QueueState<Job>>,
     changed: Condvar,
     priority: RefinementPriority,
+    capacity: usize,
+    inspection: fn(&Job) -> &InspectionMessage,
 }
 
-impl RefinementQueue {
-    pub(super) fn new(priority: RefinementPriority) -> Self {
+impl<Job> PriorityQueue<Job> {
+    pub(super) fn new(
+        priority: RefinementPriority,
+        capacity: usize,
+        inspection: fn(&Job) -> &InspectionMessage,
+    ) -> Self {
         Self {
-            state: Mutex::default(),
+            state: Mutex::new(QueueState {
+                jobs: VecDeque::new(),
+                closed: false,
+                priority_streak: 0,
+            }),
             changed: Condvar::new(),
             priority,
+            capacity,
+            inspection,
         }
     }
 
-    pub(super) fn push(&self, job: RefinementJob) -> Result<(), Box<RefinementJob>> {
+    pub(in crate::decode_inspection) fn push(&self, job: Job) -> Result<u64, Box<Job>> {
+        let cancellation = &(self.inspection)(&job).cancellation;
+        let mut full_events = 0_u64;
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while state.jobs.len() >= QUEUE_CAPACITY
-            && !state.closed
-            && !job.inspection.cancellation.is_cancelled()
-        {
+        while state.jobs.len() >= self.capacity && !state.closed && !cancellation.is_cancelled() {
+            full_events = full_events.saturating_add(1);
             state = self
                 .changed
                 .wait_timeout(state, Duration::from_millis(10))
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
-        if state.closed || job.inspection.cancellation.is_cancelled() {
+        if state.closed || cancellation.is_cancelled() {
             return Err(Box::new(job));
         }
         state.jobs.push_back(job);
         self.changed.notify_one();
-        Ok(())
+        Ok(full_events)
     }
 
-    pub(super) fn pop(&self) -> Option<RefinementJob> {
+    pub(super) fn pop(&self) -> Option<Job> {
         let mut state = self
             .state
             .lock()
@@ -102,13 +114,13 @@ impl RefinementQueue {
                         state
                             .jobs
                             .iter()
-                            .position(|job| job.inspection.request.representation_id == id)
+                            .position(|job| (self.inspection)(job).request.representation_id == id)
                     });
                     selected.or_else(|| {
                         state.jobs.iter().position(|job| {
                             visible
                                 .representations
-                                .contains(&job.inspection.request.representation_id)
+                                .contains(&(self.inspection)(job).request.representation_id)
                         })
                     })
                 } else {

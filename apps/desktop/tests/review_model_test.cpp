@@ -15,6 +15,7 @@ void local_source_availability_is_exact_and_remote_rows_are_excluded();
 void snapshot_reconciliation_moves_rows_without_losing_persistent_identity();
 void snapshot_reconciliation_inserts_and_removes_keyed_rows();
 void prefix_reconciliation_updates_the_front_without_dropping_loaded_tail();
+void large_reorder_publishes_one_layout_and_preserves_photo_identity();
 void prefix_and_append_reject_duplicates_without_mutating_the_model();
 void snapshot_reconciliation_rejects_wrong_generation_without_mutation();
 void identical_snapshot_reconciliation_is_a_signal_free_no_op();
@@ -39,6 +40,7 @@ int main() {
     snapshot_reconciliation_moves_rows_without_losing_persistent_identity();
     snapshot_reconciliation_inserts_and_removes_keyed_rows();
     prefix_reconciliation_updates_the_front_without_dropping_loaded_tail();
+    large_reorder_publishes_one_layout_and_preserves_photo_identity();
     prefix_and_append_reject_duplicates_without_mutating_the_model();
     snapshot_reconciliation_rejects_wrong_generation_without_mutation();
     identical_snapshot_reconciliation_is_a_signal_free_no_op();

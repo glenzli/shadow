@@ -141,6 +141,45 @@ void keyboard_navigation_follows_rows_and_nearest_columns() {
     );
 }
 
+void warmup_visits_both_sides_using_only_browsing_roles() {
+    QVector<ReviewItem> items;
+    for (int i = 0; i < 420; ++i) {
+        auto item = photo(qPrintable(QString::number(i)), 1200, 800);
+        item.visual_handle = QStringLiteral("ticket-") + item.photo_id;
+        items.append(std::move(item));
+    }
+    ReviewModel photos;
+    photos.replace(std::move(items), 1);
+    CountedProjection projection;
+    projection.setSourceModel(&photos);
+    JustifiedReviewLayoutModel layout;
+    layout.setSourceModel(&projection);
+    layout.setAvailableWidth(900);
+    layout.setTargetRowHeight(150);
+    const int middle = layout.rowCount() / 2;
+    const auto visible = layout.browsingWindow(middle, middle, 0, true);
+    const auto before = layout.browsingWindow(middle - 1, middle - 1, 0, true);
+    const auto after = layout.browsingWindow(middle + 1, middle + 1, 0, true);
+    require(!visible.isEmpty() && !before.isEmpty() && !after.isEmpty(), "fixture has three valid bands");
+    projection.reads = 0;
+    projection.title_reads = 0;
+    const auto ahead_first = layout.browsingWindow(middle, middle, 30, true);
+    const auto behind_first = layout.browsingWindow(middle, middle, 30, false);
+    require(ahead_first.size() <= 96 && behind_first.size() <= 96, "warmup uses an exact bound");
+    require(ahead_first.first() == visible.first(), "onscreen rows win before lookahead");
+    require(ahead_first.at(visible.size()) == after.first(), "forward travel favors the next row");
+    require(behind_first.at(visible.size()) == before.first(), "reversal favors the preceding row");
+    require(projection.title_reads == 0 && projection.reads < 1200,
+            "warmup does not materialize cards or walk the full catalog");
+    const auto target = visible.first().toMap();
+    const auto neighbors = layout.browsingNeighbors(
+        target.value(QStringLiteral("photoId")).toString(),
+        target.value(QStringLiteral("representationId")).toString());
+    require(!neighbors.isEmpty() && neighbors.first() == target, "filmstrip includes its selected row");
+    require(layout.browsingNeighbors(QStringLiteral("absent"), QStringLiteral("old")).isEmpty(),
+            "an old selection does not warm a different photo");
+}
+
 void preserves_missing_source_roles_through_the_gallery_projection() {
     ReviewItem missing = photo("missing", 6000, 4000);
     missing.location_id = QStringLiteral("missing-location");
@@ -822,6 +861,47 @@ void require_fresh_projection(JustifiedReviewLayoutModel& layout, ReviewModel& p
     }
 }
 
+void streaming_previews_fill_existing_rows_then_rejustify_at_completion() {
+    QVector<ReviewItem> items{
+        photo("a", 0, 0), photo("b", 0, 0), photo("c", 0, 0),
+        photo("d", 0, 0), photo("e", 0, 0), photo("f", 0, 0),
+    };
+    ReviewModel photos;
+    photos.replace(items, 1);
+    JustifiedReviewLayoutModel layout;
+    layout.setSourceModel(&photos);
+    layout.setAvailableWidth(600);
+    layout.setStreamingImport(true);
+    int resets = 0;
+    QObject::connect(&layout, &QAbstractItemModel::modelReset, [&]() { ++resets; });
+    const auto initial = layout.navigationTarget("a", "representation-a", 0, 0);
+
+    items[0].visual_width = 800;
+    items[0].visual_height = 1600;
+    require(photos.reconcileSnapshot(items, 1), "new portrait visual reconciles during import");
+    require(photos.updateDecision("a", 1, "picked", 3), "in-flight card still accepts ratings");
+    QCoreApplication::processEvents();
+    const auto ready = layout.navigationTarget("a", "representation-a", 0, 0);
+    require(ready.value("visualWidth").toInt() == 800, "the visual uses current source dimensions");
+    require(ready.value("visualHeight").toInt() == 1600, "the true portrait height is available");
+    require(ready.value("decisionRating").toInt() == 3, "the decision updates before reflow");
+    require(ready.value("layoutWidth") == initial.value("layoutWidth"), "the active row stays put");
+    require(resets == 0, "arriving visuals do not reset the active grid");
+
+    require(photos.appendSnapshot({photo("g", 1500, 1000)}, 1), "new photos still append");
+    QCoreApplication::processEvents();
+    require(layout.navigationTarget("g", "representation-g", 0, 0).value("photoId") == "g",
+            "the new photo is navigable before import ends");
+    require(resets == 0, "streaming keeps the existing rows during append");
+
+    layout.setStreamingImport(false);
+    QCoreApplication::processEvents();
+    require_fresh_projection(layout, photos);
+    require(layout.navigationTarget("a", "representation-a", 0, 0).value("layoutWidth")
+                != initial.value("layoutWidth"),
+            "the completed grid uses the real portrait geometry");
+}
+
 void snapshot_metadata_coalesces_once_per_affected_row() {
     ReviewModel photos;
     QVector<ReviewItem> items;
@@ -933,6 +1013,7 @@ int main(int argc, char* argv[]) {
     preserves_aspect_ratio_and_never_crops();
     density_changes_the_target_thumbnail_scale();
     keyboard_navigation_follows_rows_and_nearest_columns();
+    warmup_visits_both_sides_using_only_browsing_roles();
     preserves_missing_source_roles_through_the_gallery_projection();
     coalesces_tail_insertions_without_resetting_visible_rows();
     appending_after_an_unfinished_row_reflows_only_the_tail();
@@ -944,6 +1025,7 @@ int main(int argc, char* argv[]) {
     grouped_page_append_updates_section_tails_without_reset();
     decisions_update_one_row_without_relayout_or_catalog_scan();
     preview_upgrades_retain_rows_and_match_fresh_geometry();
+    streaming_previews_fill_existing_rows_then_rejustify_at_completion();
     snapshot_metadata_coalesces_once_per_affected_row();
     metadata_queue_survives_append_and_dimension_rebuild();
     source_replacement_discards_queued_metadata();

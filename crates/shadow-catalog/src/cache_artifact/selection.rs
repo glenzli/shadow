@@ -373,6 +373,12 @@ fn preferred_artifact_ordering(
 ) -> Ordering {
     artifact_role_rank(left.artifact.role)
         .cmp(&artifact_role_rank(right.artifact.role))
+        .then_with(|| {
+            right
+                .artifact
+                .is_culling_camera_preview()
+                .cmp(&left.artifact.is_culling_camera_preview())
+        })
         .then_with(|| artifact_area(right).cmp(&artifact_area(left)))
         .then_with(|| {
             right

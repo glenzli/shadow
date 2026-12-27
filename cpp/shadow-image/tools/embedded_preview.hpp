@@ -7,10 +7,13 @@ namespace shadow::image {
 class DecodeSession;
 }
 
+enum class EmbeddedPreviewPurpose { LargestAvailable, Library };
+
 int write_embedded_preview(
     shadow::image::DecodeSession& session,
     const std::filesystem::path& output,
-    std::string_view nonce
+    std::string_view nonce,
+    EmbeddedPreviewPurpose purpose = EmbeddedPreviewPurpose::LargestAvailable
 );
 
 // Camera JPEG bytes are copied in the isolated helper; this operation never develops RAW.

@@ -1,0 +1,52 @@
+#pragma once
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QSet>
+#include <QString>
+
+class QQuickItem;
+class QQuickWindow;
+
+namespace DesktopSmoke {
+
+class CullingBurst final {
+  public:
+    [[nodiscard]] bool active() const noexcept;
+    [[nodiscard]] bool passed() const noexcept;
+    [[nodiscard]] bool scrolledDuringImport() const noexcept;
+    [[nodiscard]] QJsonObject metrics() const;
+
+    void observe(QQuickWindow& window, QQuickItem* grid, int rows, bool scanning, qint64 now);
+    void decisionCommitted(const QString& photo);
+
+  private:
+    enum class Stage { FirstViewport, Wheel, ViewportSteps, OpeningPhoto, Keys, Settled, Done, Failed };
+
+    Stage stage_ = Stage::FirstViewport;
+    qint64 first_viewport_ms_ = -1;
+    qint64 due_ms_ = 0;
+    qint64 last_input_ms_ = 0;
+    qint64 last_key_ready_ms_ = -1;
+    qreal first_y_ = 0;
+    qreal last_y_ = 0;
+    int wheel_step_ = 0;
+    int viewport_step_ = 0;
+    int arrow_step_ = 0;
+    int arrows_advanced_ = 0;
+    int arrows_during_import_ = 0;
+    int keyboard_marks_ = 0;
+    bool scrolled_during_import_ = false;
+    QString last_selection_;
+    QSet<QString> requested_marks_;
+    QSet<QString> committed_marks_;
+    QJsonArray wheel_samples_;
+    QJsonArray viewport_samples_;
+    QJsonArray handlers_ms_;
+    QJsonArray arrow_gaps_ms_;
+    QJsonArray projections_ms_;
+    QJsonArray selections_ms_;
+    QJsonArray visible_ms_;
+};
+
+} // namespace DesktopSmoke

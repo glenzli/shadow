@@ -396,8 +396,14 @@ qt_add_executable(
     src/desktop_smoke/library_lifecycle.hpp
     src/desktop_smoke/bulk_import.cpp
     src/desktop_smoke/bulk_import.hpp
+    src/desktop_smoke/culling_navigation.cpp
+    src/desktop_smoke/culling_navigation.hpp
+    src/desktop_smoke/culling_burst.cpp
+    src/desktop_smoke/culling_burst.hpp
     src/desktop_smoke/review_mutations.cpp
     src/desktop_smoke/review_mutations.hpp
+    src/desktop_smoke/reference_delivery.cpp
+    src/desktop_smoke/reference_delivery.hpp
     src/desktop_smoke/scenario_setup.cpp
     src/desktop_smoke/scenario_setup.hpp
     src/desktop_smoke/visual_capture.cpp
@@ -419,6 +425,8 @@ qt_add_executable(
     src/adjustment_transfer_controller.hpp
     src/adjustment_transfer_operations.cpp
     src/adjustment_transfer_operations.hpp
+    src/adjustment_reference_light.cpp
+    src/adjustment_reference_light.hpp
     src/edit_adjustment_transfer.cpp
     src/shared_grade_link_controller.cpp
     src/shared_grade_link_controller.hpp

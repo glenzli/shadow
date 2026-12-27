@@ -64,8 +64,7 @@ Item {
     }
     readonly property bool canUndoDecision: controller.canUndoDecision
         && !locationCompletionActive && !comparison.compareMode && !culling.arenaActive
-        && !controller.scanning && !controller.refreshing && !controller.busy
-        && !controller.loadingMore && !controller.comparisonBusy && !controller.decisionBusy
+        && !controller.comparisonBusy && !controller.decisionBusy
 
     readonly property alias comparison: comparisonState
     property var similarReviewAnchor: null
@@ -209,14 +208,15 @@ Item {
     property bool locationCompletionActive: false
     property string precisionOpenStatus: ""
 
-    readonly property bool canMutateDecision: selectedPhotoId.length > 0
+    readonly property bool admitsDecision: selectedPhotoId.length > 0
         && selectedPhotoCount === 1
         && !locationCompletionActive
         && !comparison.compareMode
         && !culling.arenaActive
-        && !controller.scanning && !controller.refreshing
-        && !controller.busy && !controller.loadingMore
-        && !controller.comparisonBusy && !controller.decisionBusy
+        && !controller.comparisonBusy
+    readonly property bool canMutateDecision: admitsDecision && !controller.decisionBusy
+    readonly property bool canQueueKeyboardFlag: admitsDecision
+        && !textInputActive && decisionFlow.canQueueKeyboardFlag
     // Editing consumes the immutable source identity, not the Library query or
     // generated thumbnail. A row already published by an in-flight import is
     // therefore admissible; EditController owns any later open serialization.
@@ -425,6 +425,14 @@ Item {
 
     function selectedVisualSnapshot() {
         return selectionState.selectedSnapshot()
+    }
+
+    function refreshSelectedVisualDuringImport() {
+        if (!visible || !controller.scanning || selectedPhotoId.length === 0)
+            return
+        // Import can update a selected placeholder before the query is settled.
+        selectionState.refreshPrimaryVisual(justifiedReviewLayout.navigationTarget(
+            selectedPhotoId, selectedRepresentationId, 0, 0))
     }
 
     function compareSelectedPhotos() {
@@ -658,6 +666,10 @@ Item {
 
     function selectPhoto(card, modifiers) {
         selectionState.selectPhoto(card, modifiers)
+    }
+
+    function selectAdjacentPhoto(card) {
+        selectionState.selectAdjacentPhoto(card)
     }
 
     function focusGallery() {
@@ -899,6 +911,14 @@ Item {
     }
 
     Connections {
+        target: review.justifiedReviewLayout
+        enabled: review.visible && review.controller.scanning && review.selectedPhotoId.length > 0
+        function onDataChanged() { Qt.callLater(review.refreshSelectedVisualDuringImport) }
+        function onModelReset() { Qt.callLater(review.refreshSelectedVisualDuringImport) }
+        function onRowsInserted() { Qt.callLater(review.refreshSelectedVisualDuringImport) }
+    }
+
+    Connections {
         target: review.controller
         function onFiltersChanged() {
             Qt.callLater(selectionState.reconcileSelection)
@@ -969,27 +989,27 @@ Item {
 
     Shortcut {
         sequence: "C"
-        enabled: review.visible && !review.textInputActive && review.selectedPhotoCount === 1
+        enabled: review.visible && !review.textInputActive && review.selectedPhotoCount === 2
             && !review.comparison.compareMode && !review.culling.arenaActive
-        onActivated: review.toggleSelectedCandidate()
+        onActivated: review.compareSelectedPhotos()
     }
 
     Shortcut {
         sequence: "P"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedFlag("picked")
+        enabled: review.visible && review.canQueueKeyboardFlag
+        onActivated: decisionFlow.submitKeyboardFlag("picked")
     }
 
     Shortcut {
         sequence: "U"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedFlag("unflagged")
+        enabled: review.visible && review.canQueueKeyboardFlag
+        onActivated: decisionFlow.submitKeyboardFlag("unflagged")
     }
 
     Shortcut {
         sequence: "X"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedFlag("rejected")
+        enabled: review.visible && review.canQueueKeyboardFlag
+        onActivated: decisionFlow.submitKeyboardFlag("rejected")
     }
 
     Shortcut {

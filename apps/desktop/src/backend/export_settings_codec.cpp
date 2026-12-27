@@ -1,5 +1,6 @@
 #include "backend/export_settings_codec.hpp"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
@@ -7,11 +8,15 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 
 constexpr auto output_recipe_schema = "shadow-output-recipe-20260830.1";
 constexpr auto previous_output_recipe_schema = "shadow-output-recipe-20260809.1";
+constexpr auto output_set_schema = "shadow-output-set-20261227.1";
+
+[[nodiscard]] QJsonObject output_recipe(const BackendExportOptions& options);
 
 } // namespace
 
@@ -90,6 +95,45 @@ BackendExportOptions ExportSettingsCodec::fromVariantMap(const QVariantMap& valu
     return options;
 }
 
+QVector<BackendExportOptions> ExportSettingsCodec::selectedOutputs(const QVariantMap& values) {
+    if (!values.contains(QStringLiteral("outputs")))
+        return {fromVariantMap(values)};
+    const auto selected = values.value(QStringLiteral("outputs")).toList();
+    if (selected.isEmpty())
+        throw std::invalid_argument("an export needs at least one output");
+    QVector<BackendExportOptions> outputs;
+    outputs.reserve(selected.size());
+    for (const auto& entry : selected) {
+        const auto fields = entry.toMap();
+        if (!fields.contains(QStringLiteral("format"))
+            || fields.contains(QStringLiteral("outputs")))
+            throw std::invalid_argument("an output must be one preset with a format");
+        auto options = fromVariantMap(fields);
+        // Keep an explicit user suffix. Otherwise distinguish same-format
+        // outputs by the visible preset name without changing the preset.
+        const auto name = fields.value(QStringLiteral("name")).toString().trimmed();
+        if (selected.size() > 1 && options.filename_suffix.isEmpty() && !name.isEmpty())
+            options.filename_suffix = QStringLiteral("-") + name;
+        outputs.push_back(std::move(options));
+    }
+    return outputs;
+}
+
+QString ExportSettingsCodec::toJobJson(const QVector<BackendExportOptions>& outputs) {
+    if (outputs.isEmpty())
+        throw std::invalid_argument("an export needs at least one output");
+    if (outputs.size() == 1)
+        return toDurableJson(outputs.first());
+    QJsonArray recipes;
+    for (const auto& output : outputs)
+        recipes.append(output_recipe(output));
+    const QJsonObject set{
+        {QStringLiteral("schema"), QString::fromLatin1(output_set_schema)},
+        {QStringLiteral("outputs"), recipes},
+    };
+    return QString::fromUtf8(QJsonDocument(set).toJson(QJsonDocument::Compact));
+}
+
 BackendExportOptions ExportSettingsCodec::fromDurableJson(const QString& settings_json) {
     QJsonParseError parse_error;
     const QJsonDocument document = QJsonDocument::fromJson(settings_json.toUtf8(), &parse_error);
@@ -113,8 +157,13 @@ BackendExportOptions ExportSettingsCodec::fromDurableJson(const QString& setting
 }
 
 QString ExportSettingsCodec::toDurableJson(const BackendExportOptions& options) {
-    validate(options);
-    const QVariantMap values{
+    return QString::fromUtf8(QJsonDocument(output_recipe(options)).toJson(QJsonDocument::Compact));
+}
+
+namespace {
+QJsonObject output_recipe(const BackendExportOptions& options) {
+    ExportSettingsCodec::validate(options);
+    return {
         {QStringLiteral("schema"), QString::fromLatin1(output_recipe_schema)},
         {QStringLiteral("format"), options.format},
         {QStringLiteral("maxEdge"), static_cast<int>(options.max_edge)},
@@ -131,8 +180,8 @@ QString ExportSettingsCodec::toDurableJson(const BackendExportOptions& options) 
         {QStringLiteral("watermarkInset"), options.watermark_inset},
         {QStringLiteral("watermarkAnchor"), options.watermark_anchor},
     };
-    return QString::fromUtf8(QJsonDocument::fromVariant(values).toJson(QJsonDocument::Compact));
 }
+} // namespace
 
 QVariantMap ExportSettingsCodec::normalizedPreset(
     const QString& id,

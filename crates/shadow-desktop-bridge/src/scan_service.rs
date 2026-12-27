@@ -234,13 +234,23 @@ impl ScanService {
         let cancellation = self.start_cancellation(scan_id)?;
         let mut catalog = self.catalog.clone();
         let worker_count = recommended_decode_inspection_worker_count();
+        let quick_worker_count = (worker_count + 1).min(4);
         let embedded_preview_sink: Arc<dyn EmbeddedPreviewSink> = self.session_previews.clone();
         let priority = self.refinement_priority(scan_id)?;
+        // Capture the helper graph once for the scan. Each worker owns its own
+        // pending preview, and each helper operation still checks its inputs.
+        let inspector_template = match PhotoInspector::new_with_isolated_proxy_cache(Some(self.cache_root.clone())) {
+            Ok(inspector) => inspector,
+            Err(error) => {
+                self.finish_failed(scan_id)?;
+                return Err(error);
+            }
+        };
         let inspector = match shadow_core::ProgressiveInspectionPool::spawn_with_priority(
             catalog.clone(),
-            2,
+            quick_worker_count,
             worker_count,
-            |_| PhotoInspector::new_with_isolated_proxy_cache(Some(self.cache_root.clone())),
+            |_| Ok::<_, std::convert::Infallible>(inspector_template.clone()),
             &self.cache_root,
             embedded_preview_sink,
             priority,

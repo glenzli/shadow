@@ -207,6 +207,12 @@ constexpr qsizetype EDIT_HDR_HEADROOM_BIN_COUNT = 16;
 void EditController::markHistogramUpdating(const EditPreviewKind kind) {
     QVariantMap& target = kind == EditPreviewKind::Current
         ? histogram_ : before_histogram_;
+    // Publish the transition once. Another pending sample changes the render
+    // revision, but would resend all the unchanged scope bins through QML.
+    if (target.value(QStringLiteral("updating")).toBool()
+        && !target.value(QStringLiteral("stale")).toBool()) {
+        return;
+    }
     target.insert(QStringLiteral("updating"), true);
     target.insert(QStringLiteral("stale"), false);
     target.insert(

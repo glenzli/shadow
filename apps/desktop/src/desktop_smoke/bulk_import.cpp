@@ -1,6 +1,8 @@
 #include "bulk_import.hpp"
 
 #include "../review_controller.hpp"
+#include "culling_burst.hpp"
+#include "culling_navigation.hpp"
 
 #include <QApplication>
 #include <QDebug>
@@ -22,12 +24,14 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <optional>
 
 namespace DesktopSmoke {
 namespace {
 
 struct ImportObservation {
     bool fixed_workload = qEnvironmentVariableIsSet("SHADOW_DESKTOP_BULK_FIXED_WORKLOAD");
+    bool culling_workload = qEnvironmentVariableIsSet("SHADOW_DESKTOP_BULK_CULLING_WORKLOAD");
     bool fixed_window = false;
     int pages_requested = 0;
     int step = 0;
@@ -44,6 +48,10 @@ struct ImportObservation {
     qint64 first_thumbnail_ms = -1;
     qint64 first_embedded_ms = -1;
     qint64 first_generated_ms = -1;
+    qint64 first_pick_requested_ms = -1;
+    qint64 first_pick_committed_ms = -1;
+    QString first_pick_photo;
+    bool picked_during_import = false;
     qint64 last_wheel_ms = -1;
     qint64 pending_wheel_ms = -1;
     qint64 maximum_scroll_response_ms = 0;
@@ -196,7 +204,30 @@ qint64 p95_gap(const ImportObservation& state) {
     return 0;
 }
 
-void observe_thumbnails(QQuickItem* root, ImportObservation& state, const qint64 elapsed) {
+void try_pick_thumbnail(
+    QQuickItem& grid, QQuickItem& card, ImportObservation& state,
+    const qint64 elapsed
+) {
+    auto* const window = grid.window();
+    auto* const workspace = window ? window->findChild<QObject*>(QStringLiteral("reviewWorkspace"))
+                                   : nullptr;
+    const QString photo = card.property("photoId").toString();
+    if (!workspace || photo.isEmpty())
+        return;
+    state.first_pick_requested_ms = elapsed;
+    state.first_pick_photo = photo;
+    QMetaObject::invokeMethod(workspace, "selectPhoto",
+                             Q_ARG(QVariant, QVariant::fromValue(&card)),
+                             Q_ARG(QVariant, QVariant(0)));
+    if (workspace->property("selectedPhotoId").toString() == photo) {
+        QMetaObject::invokeMethod(workspace, "setSelectedFlag",
+                                 Q_ARG(QVariant, QVariant(QStringLiteral("picked"))));
+    }
+}
+
+void observe_thumbnails(
+    QQuickItem* root, ImportObservation& state, const qint64 elapsed, const bool scanning
+) {
     if (root == nullptr || (state.first_embedded_ms >= 0 && state.first_generated_ms >= 0)) {
         return;
     }
@@ -218,6 +249,9 @@ void observe_thumbnails(QQuickItem* root, ImportObservation& state, const qint64
             card = card->parentItem();
         }
         const auto role = card != nullptr ? card->property("visualRole").toString() : QString{};
+        if (card && state.culling_workload && scanning && state.first_pick_requested_ms < 0) {
+            try_pick_thumbnail(*root, *card, state, elapsed);
+        }
         if (role == QStringLiteral("embedded") && state.first_embedded_ms < 0) {
             state.first_embedded_ms = elapsed;
             qInfo() << "Bulk import first embedded preview ready ms" << elapsed;
@@ -237,6 +271,13 @@ void startBulkImportLifecycle(
     ReviewController& controller
 ) {
     auto state = std::make_shared<ImportObservation>();
+    auto navigation = std::make_shared<std::optional<CullingNavigation>>();
+    auto burst = std::make_shared<std::optional<CullingBurst>>();
+    if (state->culling_workload && qEnvironmentVariableIsSet("SHADOW_DESKTOP_CULLING_BURST_SMOKE")) {
+        burst->emplace();
+    } else if (state->culling_workload && qEnvironmentVariableIsSet("SHADOW_DESKTOP_CULLING_NAVIGATION_SMOKE")) {
+        navigation->emplace();
+    }
     state->clock.start();
     if (state->fixed_workload) {
         for (auto* root : engine.rootObjects()) {
@@ -264,11 +305,24 @@ void startBulkImportLifecycle(
             }
         }
     );
+    QObject::connect(&controller, &ReviewController::decisionCommitted, timer,
+                     [state, navigation, burst, &controller](const QString& photo) {
+        if (*navigation) {
+            (*navigation)->decisionCommitted(photo);
+        }
+        if (*burst) {
+            (*burst)->decisionCommitted(photo);
+        }
+        if (photo == state->first_pick_photo && state->first_pick_committed_ms < 0) {
+            state->first_pick_committed_ms = state->clock.elapsed();
+            state->picked_during_import = controller.scanning();
+        }
+    });
     QObject::connect(
         timer,
         &QTimer::timeout,
         timer,
-        [state, timer, &application, &engine, &controller]() {
+        [state, navigation, burst, timer, &application, &engine, &controller]() {
             if (engine.rootObjects().isEmpty()) {
                 return;
             }
@@ -305,16 +359,27 @@ void startBulkImportLifecycle(
                     std::max(state->maximum_rows_during_import, rows);
             }
             observe_thumbnails(
-                state->fixed_workload ? grid
+                state->fixed_workload || state->culling_workload ? grid
                 : window != nullptr   ? window->contentItem()
                                       : nullptr,
                 *state,
-                elapsed
+                elapsed,
+                controller.scanning()
             );
             if (grid != nullptr && state->fixed_workload) {
                 advance_fixed_workload(controller, grid, *state, elapsed);
             }
-            if (grid != nullptr && !state->fixed_workload) {
+            if (*navigation && window != nullptr) {
+                (*navigation)->observe(*window, grid, rows, controller.scanning(), elapsed);
+                state->scrolled_during_import |= (*navigation)->scrolledDuringImport();
+            }
+            if (*burst && window != nullptr) {
+                (*burst)->observe(*window, grid, rows, controller.scanning(), elapsed);
+                state->scrolled_during_import |= (*burst)->scrolledDuringImport();
+            }
+            if (grid != nullptr && !state->fixed_workload
+                && (!*navigation || !(*navigation)->active())
+                && (!*burst || !(*burst)->active())) {
                 const auto y = grid->property("contentY").toReal();
                 if (controller.scanning() && rows > 16) {
                     state->maximum_scroll_y = std::max(state->maximum_scroll_y, y);
@@ -338,6 +403,7 @@ void startBulkImportLifecycle(
                     state->pending_wheel_ms = -1;
                 }
                 if (window != nullptr && controller.scanning() && rows > 16
+                    && (!state->culling_workload || state->first_pick_requested_ms >= 0)
                     && state->pending_wheel_ms < 0 && elapsed - state->last_wheel_ms > 300) {
                     const auto position =
                         grid->mapToScene(QPointF(grid->width() / 2, grid->height() / 2));
@@ -363,21 +429,28 @@ void startBulkImportLifecycle(
                 qEnvironmentVariableIntValue("SHADOW_DESKTOP_BULK_EXPECTED_PHOTOS");
             if (controller.scanning() || controller.refreshing() || controller.loadingMore()
                 || controller.itemCount() < std::max(1, expected)
-                || (state->fixed_workload && state->step < 4)) {
+                || (state->fixed_workload && state->step < 4)
+                || (*navigation && (*navigation)->active())
+                || (*burst && (*burst)->active())) {
                 return;
             }
             const auto progress = controller.scanProgress();
             const bool success =
                 progress.value(QStringLiteral("phase")).toString() == QStringLiteral("completed")
-                && (state->fixed_workload || state->first_embedded_ms >= 0)
-                && state->first_generated_ms >= 0 && state->paged_during_import
-                && state->scrolled_during_import && state->maximum_rows_during_import > 96
+                && (state->culling_workload
+                        ? state->first_thumbnail_ms >= 0 && state->picked_during_import
+                        : (state->fixed_workload || state->first_embedded_ms >= 0)
+                              && state->first_generated_ms >= 0 && state->paged_during_import
+                              && state->scrolled_during_import && state->maximum_rows_during_import > 96)
                 && progress.value(QStringLiteral("decodeHardFailures")).toULongLong() == 0
-                && progress.value(QStringLiteral("previewFailures")).toULongLong() == 0;
-            const QJsonObject report{
+                && progress.value(QStringLiteral("previewFailures")).toULongLong() == 0
+                && (!*navigation || (*navigation)->passed())
+                && (!*burst || (*burst)->passed());
+            QJsonObject report{
                 {QStringLiteral("workload"),
-                 state->fixed_workload ? QStringLiteral("four-pages-four-targets-v1")
-                                       : QStringLiteral("continuous-wheel-v1")},
+                 state->culling_workload ? QStringLiteral("pick-during-import-v1")
+                 : state->fixed_workload ? QStringLiteral("four-pages-four-targets-v1")
+                                         : QStringLiteral("continuous-wheel-v1")},
                 {QStringLiteral("pages_requested"), state->pages_requested},
                 {QStringLiteral("loaded_rows"), rows},
                 {QStringLiteral("steps"), state->steps},
@@ -389,17 +462,27 @@ void startBulkImportLifecycle(
                 {QStringLiteral("first_thumbnail_ready_ms"), state->first_thumbnail_ms},
                 {QStringLiteral("first_embedded_ready_ms"), state->first_embedded_ms},
                 {QStringLiteral("first_generated_ready_ms"), state->first_generated_ms},
+                {QStringLiteral("first_pick_requested_ms"), state->first_pick_requested_ms},
+                {QStringLiteral("first_pick_committed_ms"), state->first_pick_committed_ms},
+                {QStringLiteral("picked_during_import"), state->picked_during_import},
                 {QStringLiteral("paged_during_import"), state->paged_during_import},
                 {QStringLiteral("scrolled_during_import"), state->scrolled_during_import},
                 {QStringLiteral("maximum_rows_during_import"), state->maximum_rows_during_import},
                 {QStringLiteral("maximum_scroll_y"), state->maximum_scroll_y},
                 {QStringLiteral("minimum_remaining_scroll"), state->minimum_remaining_scroll},
                 {QStringLiteral("event_loop_gap_p95_upper_ms"), p95_gap(*state)},
+                {QStringLiteral("maximum_event_loop_gap_ms"), state->maximum_gap_ms},
                 {QStringLiteral("maximum_observed_scroll_response_ms"),
                  state->maximum_scroll_response_ms},
                 {QStringLiteral("complete_ms"), elapsed},
                 {QStringLiteral("total_photos"), controller.itemCount()},
             };
+            if (*navigation) {
+                report.insert(QStringLiteral("navigation"), (*navigation)->metrics());
+            }
+            if (*burst) {
+                report.insert(QStringLiteral("burst"), (*burst)->metrics());
+            }
             qInfo().noquote() << "Bulk import acceptance"
                               << QJsonDocument(report).toJson(QJsonDocument::Compact);
             timer->stop();

@@ -34,8 +34,6 @@ AdjustmentTransferSource EditController::captureAdjustmentTransfer(bool selected
             throw std::runtime_error(tr("Select an adjustment node to copy.").toStdString());
         stack.grade_nodes = {*selected};
     }
-    if (stack.grade_nodes.isEmpty())
-        throw std::runtime_error(tr("This photo has no adjustment nodes to copy.").toStdString());
     return {photo_id_, source_path_, base_commit_id_, title_, std::move(stack), false};
 }
 

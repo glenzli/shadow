@@ -263,6 +263,10 @@ int main(int argc, char** argv) {
     require(calls == 2, "controller must continue the durable generation across batches");
     require(controller.progressPercent() == 100, "progress uses persisted cumulative counts");
     require(controller.hasPublishedResults(), "complete generation is published");
+    controller.notifyLibraryChanged();
+    QCoreApplication::processEvents();
+    require(calls == 2 && controller.needsUpdate() && controller.hasPublishedResults(),
+            "import marks the index for manual update and retains the published assignment");
     controller.selectCategory(QStringLiteral("portrait"));
     require(
         controller.selectedRepresentationKeys().size() == 2,

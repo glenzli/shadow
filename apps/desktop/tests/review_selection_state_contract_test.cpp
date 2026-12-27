@@ -1,10 +1,12 @@
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QString>
+#include <QTimer>
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
@@ -39,6 +41,7 @@ class FakeInspectionController final : public QObject {
     requestPhotoInspection(const QString& photo_id, const QString& representation_id) {
         requested_photo_id_ = photo_id;
         requested_representation_id_ = representation_id;
+        inspection_requests_.append(photo_id);
     }
 
     Q_INVOKABLE void clearPhotoInspection() {
@@ -84,6 +87,7 @@ class FakeInspectionController final : public QObject {
 
     QString requested_photo_id_;
     QString requested_representation_id_;
+    QStringList inspection_requests_;
     int clear_count_ = 0;
     int retry_count_ = 0;
     QString focus_photo_id_;
@@ -331,6 +335,10 @@ int main(int argc, char* argv[]) {
     FakeReviewCard second;
     second.photo_id = QStringLiteral("photo-b");
     second.representation_id = QStringLiteral("representation-b");
+    second.visual_source.clear();
+    second.visual_handle.clear();
+    second.decision_head_sequence = 7;
+    second.decision_flag = QStringLiteral("picked");
     const auto select = [&selection](QObject* target, int modifiers) {
         return QMetaObject::invokeMethod(
             selection.get(),
@@ -354,6 +362,55 @@ int main(int argc, char* argv[]) {
     if (!require(select(&second, Qt::ControlModifier), "second photo can be reselected")) {
         return EXIT_FAILURE;
     }
+
+    controller.scanning_ = true;
+    QMetaObject::invokeMethod(selection.get(), "reconcileSelection");
+    const auto refresh_visual = [&selection](const QVariantMap& visual) {
+        return QMetaObject::invokeMethod(
+            selection.get(), "refreshPrimaryVisual", Q_ARG(QVariant, visual)
+        );
+    };
+    QVariantMap arriving_visual{
+        {QStringLiteral("photoId"), second.photo_id},
+        {QStringLiteral("representationId"), first.representation_id},
+        {QStringLiteral("visualSource"), QStringLiteral("image://shadow/arriving")},
+        {QStringLiteral("visualHandle"), QStringLiteral("arriving")},
+        {QStringLiteral("visualRole"), QStringLiteral("embedded_preview")},
+        {QStringLiteral("visualWidth"), 1024},
+        {QStringLiteral("visualHeight"), 768},
+        {QStringLiteral("visualAutoTransform"), true},
+        {QStringLiteral("decisionHeadSequence"), 0},
+        {QStringLiteral("decisionFlag"), QStringLiteral("unflagged")},
+    };
+    if (!require(
+            refresh_visual(arriving_visual)
+                && selection->property("selectedVisualSource").toString().isEmpty(),
+            "an arriving visual for another representation does not replace the placeholder"
+        )) {
+        return EXIT_FAILURE;
+    }
+    arriving_visual.insert(QStringLiteral("representationId"), second.representation_id);
+    if (!require(
+            refresh_visual(arriving_visual)
+                && selection->property("selectedVisualSource").toString()
+                       == QStringLiteral("image://shadow/arriving")
+                && selection->property("selectedVisualHandle").toString() == QStringLiteral("arriving")
+                && selection->property("selectedRole").toString() == QStringLiteral("embedded_preview")
+                && selection->property("selectedVisualAutoTransform").toBool()
+                && selection->property("selectedWidth").toInt() == 1024
+                && selection->property("selectedHeight").toInt() == 768,
+            "the exact selected placeholder gains its preview during import"
+        )
+        || !require(
+            selection->property("selectedDecisionHeadSequence").toULongLong() == 7
+                && selection->property("selectedDecisionFlag").toString() == QStringLiteral("picked")
+                && selection->property("selectedPhotoCount").toInt() == 2
+                && controller.last_selection_query_.isEmpty(),
+            "preview arrival preserves the decision and existing selection"
+        )) {
+        return EXIT_FAILURE;
+    }
+    controller.scanning_ = false;
     controller.refreshing_ = true;
     QMetaObject::invokeMethod(selection.get(), "reconcileSelection");
     if (!require(
@@ -395,6 +452,26 @@ int main(int argc, char* argv[]) {
                 && selection->property("selectedPhotoId").toString().isEmpty()
                 && selection->property("selectionAnchorPhotoId").toString().isEmpty(),
             "removing the selected source clears inspector, batch targets and range anchor"
+        )) {
+        return EXIT_FAILURE;
+    }
+    controller.inspection_requests_.clear();
+    if (!require(
+            invoke(selection.get(), "selectAdjacentPhoto", &first)
+                && invoke(selection.get(), "selectAdjacentPhoto", &second)
+                && selection->property("selectedPhotoId").toString() == second.photo_id
+                && controller.inspection_requests_.isEmpty(),
+            "arrow selection takes effect immediately while inspection waits for navigation to settle"
+        )) {
+        return EXIT_FAILURE;
+    }
+    QEventLoop settled;
+    QTimer::singleShot(245, &settled, &QEventLoop::quit);
+    settled.exec();
+    if (!require(
+            controller.inspection_requests_ == QStringList{second.photo_id}
+                && controller.requested_representation_id_ == second.representation_id,
+            "rapid navigation inspects only the latest exact selection"
         )) {
         return EXIT_FAILURE;
     }

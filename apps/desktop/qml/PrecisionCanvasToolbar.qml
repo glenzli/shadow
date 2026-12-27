@@ -17,6 +17,8 @@ Rectangle {
 
     required property var editor
     required property bool zebraEnabled
+    property bool repairActive: false
+    property bool dustViewEnabled: false
     required property bool comparisonActive
     required property int comparisonMode
     required property int comparisonWhole
@@ -31,6 +33,7 @@ Rectangle {
     required property bool detailLoupeAvailable
 
     signal zebraToggleRequested()
+    signal dustViewToggleRequested()
     signal comparisonDisableRequested()
     signal comparisonModeRequested(int mode)
     signal zoomRequested(real value)
@@ -116,7 +119,7 @@ Rectangle {
                     "Toggle clipping warning · RAW uses sensor limits")
                 accessibleName: toolTipText
                 Accessible.checked: selected
-                enabled: toolbar.editor.active
+                enabled: toolbar.editor.active && !toolbar.dustViewEnabled
                 onClicked: toolbar.zebraToggleRequested()
             }
 
@@ -208,9 +211,23 @@ Rectangle {
             }
         }
 
+        ShadowButton {
+            objectName: "detailDustViewButton"
+            visible: toolbar.repairActive
+            compact: true
+            selected: toolbar.dustViewEnabled
+            text: qsTr("Dust view")
+            toolTipText: qsTr("Inspect spots at 100% or higher. Use Heal or Clone to repair them.")
+            Accessible.checked: selected
+            enabled: toolbar.editor.active && !toolbar.comparisonActive
+                && (selected || !toolbar.editor.stateBusy)
+            onClicked: toolbar.dustViewToggleRequested()
+        }
+
         ShadowIconButton {
             id: detailLoupeButton
             objectName: "detailLoupeToolbarButton"
+            visible: !toolbar.repairActive
             source: "qrc:/icons/detail-loupe.svg"
             variant: ShadowIconButton.Ghost
             selected: toolbar.detailLoupeVisible

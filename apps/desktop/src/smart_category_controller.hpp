@@ -109,6 +109,7 @@ class SmartCategoryController final : public QObject {
     [[nodiscard]] QString reviewTaxonomyRevision() const;
 
     Q_INVOKABLE void ensureCurrent();
+    void notifyLibraryChanged();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void resume();
     Q_INVOKABLE void pause();
@@ -206,5 +207,6 @@ class SmartCategoryController final : public QObject {
     bool clear_embeddings_ = false;
     bool refresh_queued_ = false;
     bool adaptation_pending_ = false;
+    bool library_changed_during_run_ = false;
     int uncertainty_revision_ = 0;
 };

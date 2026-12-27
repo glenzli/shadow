@@ -7,7 +7,9 @@
 //! and source calibration, so Rust stages, encodes, and publishes it without
 //! crossing CXX or entering the Recipe/preview pipeline.
 
-use std::collections::BTreeSet;
+mod output_set;
+
+use self::output_set::OutputSet;
 
 use anyhow::{Context, Result as AnyResult, anyhow, bail};
 use shadow_bridge::{RawDevelopmentPlan, raw_development_plan_identity};
@@ -55,20 +57,23 @@ impl ExportQueueService {
         targets: Vec<ffi::FfiDurableExportTarget>,
         settings_json: &str,
     ) -> AnyResult<ffi::FfiDurableExportJob> {
-        let settings_json = normalized_settings_json(settings_json)?;
+        let outputs = OutputSet::parse(settings_json)?;
         if targets.is_empty() {
             bail!("select at least one photo to export");
         }
-        let item_count = u32::try_from(targets.len()).unwrap_or(u32::MAX);
+        let item_count = u32::try_from(targets.len()).context("too many export targets")?;
+        let destinations = outputs.destinations(&targets)?;
         let now_ms = current_time_ms()?;
-        let mut outputs = BTreeSet::new();
         let mut items = Vec::with_capacity(targets.len());
 
-        for target in targets {
-            let output = validate_export_target(&target)?;
-            if !outputs.insert((output.platform.as_str(), output.native_path.clone())) {
-                bail!("one export job cannot publish two items to the same destination");
-            }
+        // Only this loop resolves mutable photo state. Every sibling item is
+        // created from the same immutable Recipe and source, even if editing
+        // continues while the next photo in the selection is being frozen.
+        for (target, group) in targets
+            .iter()
+            .step_by(outputs.width())
+            .zip(destinations.chunks(outputs.width()))
+        {
             let (photo_id, source) =
                 session.validated_photo_source(&target.photo_id, &target.source_path)?;
             let recipe_commit_id: RecipeCommitId = if !target.recipe_commit_id.is_empty()
@@ -117,20 +122,20 @@ impl ExportQueueService {
                 })?;
             let source_identity_json = source_identity_json(&source)?;
             let render_plan_json = render_plan_json(&recipe)?;
-            items.push(NewExportItem {
+            items.extend(group.iter().map(|output| NewExportItem {
                 photo_id,
                 representation_id: source.representation_id,
                 recipe_commit_id,
                 recipe_snapshot_digest: recipe.snapshot_digest,
                 edit_commit_id: None,
-                source_identity_json,
-                render_plan_json,
-                output,
-            });
+                source_identity_json: source_identity_json.clone(),
+                render_plan_json: render_plan_json.clone(),
+                output: output.clone(),
+            }));
         }
 
         let job = self.catalog.enqueue_export_job(&EnqueueExportJob {
-            settings: ExportSettingsSource::InlineJson(settings_json),
+            settings: ExportSettingsSource::InlineJson(outputs.snapshot()),
             items,
             now_ms,
         })?;
@@ -178,10 +183,16 @@ impl ExportQueueService {
                 )?;
                 continue;
             };
-            let job = self
-                .catalog
-                .export_job(item.job_id)?
-                .ok_or_else(|| anyhow!("durable export job {} is absent", item.job_id))?;
+            if source_identity_json(&source)? != item.source_identity_json {
+                self.fail(
+                    item.id,
+                    ExportItemState::Preparing,
+                    "export_source_changed",
+                    SOURCE_CHANGED,
+                    false,
+                )?;
+                continue;
+            }
             if native_path_from_location(&item.output).is_err() {
                 self.fail(
                     item.id,
@@ -192,6 +203,19 @@ impl ExportQueueService {
                 )?;
                 continue;
             }
+            let settings_json = match self.settings_for(&item) {
+                Ok(settings) => settings,
+                Err(error) => {
+                    self.fail(
+                        item.id,
+                        ExportItemState::Preparing,
+                        "export_settings_invalid",
+                        &error.to_string(),
+                        false,
+                    )?;
+                    continue;
+                }
+            };
             return Ok(Some(ffi::FfiDurableExportItem {
                 has_item: true,
                 item_id: item.id.to_string(),
@@ -199,7 +223,7 @@ impl ExportQueueService {
                 photo_id: item.photo_id.to_string(),
                 source_path: source.location.display_path,
                 output_path: crate::native_path_ffi::location_to_ffi(&item.output)?,
-                settings_json: job.settings_json,
+                settings_json,
                 recipe_commit_id: item.recipe_commit_id.to_string(),
                 representation_id: item.representation_id.to_string(),
                 recipe_snapshot_digest: encode_hex(&item.recipe_snapshot_digest),
@@ -248,7 +272,14 @@ impl ExportQueueService {
         item: &ffi::FfiDurableExportItem,
         bit_depth: u8,
     ) -> AnyResult<ffi::FfiEditedExportRaster> {
-        let item = self.persisted_item(item)?;
+        let (persisted, source) = self.persisted_item(item)?;
+        let recipe: serde_json::Value = serde_json::from_str(&item.settings_json)?;
+        if recipe["format"] == "dng"
+            || recipe["bitDepth"].as_u64().unwrap_or(8) != u64::from(bit_depth)
+        {
+            bail!("raster request disagrees with the frozen output recipe");
+        }
+        let item = persisted;
         if item.state != ExportItemState::Rendering {
             bail!(
                 "durable export item {} is {}, not rendering",
@@ -256,11 +287,6 @@ impl ExportQueueService {
                 item.state.as_str()
             );
         }
-        let source = self
-            .catalog
-            .photo_source(item.photo_id)?
-            .filter(|source| source.representation_id == item.representation_id)
-            .ok_or_else(|| anyhow!("durable export source is no longer available"))?;
         let recipe = self
             .catalog
             .recipe_commit(item.photo_id, item.recipe_commit_id)?
@@ -300,7 +326,7 @@ impl ExportQueueService {
         session: &DesktopSession,
         item: &ffi::FfiDurableExportItem,
     ) -> AnyResult<ffi::FfiRawDngExportReceipt> {
-        let persisted = self.persisted_item(item)?;
+        let (persisted, source) = self.persisted_item(item)?;
         if persisted.state != ExportItemState::Preparing {
             bail!(
                 "durable RAW DNG item {} is {}, not preparing",
@@ -310,16 +336,7 @@ impl ExportQueueService {
         }
         let mut stage = ExportItemState::Preparing;
         let result = (|| -> AnyResult<ffi::FfiRawDngExportReceipt> {
-            let job = self
-                .catalog
-                .export_job(persisted.job_id)?
-                .ok_or_else(|| anyhow!("durable RAW DNG job {} is absent", persisted.job_id))?;
-            ensure_raw_dng_settings(&job.settings_json)?;
-            let source = self
-                .catalog
-                .photo_source(persisted.photo_id)?
-                .filter(|source| source.representation_id == persisted.representation_id)
-                .ok_or_else(|| anyhow!("durable RAW DNG source is no longer available"))?;
+            ensure_raw_dng_settings(&item.settings_json)?;
             let source_path = native_path_from_location(&source.location)?;
             if fingerprint_source(&source_path).context("read RAW DNG source metadata")?
                 != source.source
@@ -534,7 +551,18 @@ impl ExportQueueService {
         Ok(())
     }
 
-    fn persisted_item(&self, item: &ffi::FfiDurableExportItem) -> AnyResult<ExportItemRecord> {
+    fn settings_for(&self, item: &ExportItemRecord) -> AnyResult<String> {
+        let job = self
+            .catalog
+            .export_job(item.job_id)?
+            .ok_or_else(|| anyhow!("durable export job {} is absent", item.job_id))?;
+        OutputSet::parse(&job.settings_json)?.at(item.position, &item.output)
+    }
+
+    fn persisted_item(
+        &self,
+        item: &ffi::FfiDurableExportItem,
+    ) -> AnyResult<(ExportItemRecord, ReviewItemRecord)> {
         let item_id = parse_item_id(&item.item_id)?;
         let job_id = parse_job_id(&item.job_id)?;
         let persisted = self.item_by_id_for_job(job_id, item_id)?;
@@ -544,10 +572,23 @@ impl ExportQueueService {
             || persisted.recipe_commit_id.to_string() != item.recipe_commit_id
             || persisted.representation_id.to_string() != item.representation_id
             || encode_hex(&persisted.recipe_snapshot_digest) != item.recipe_snapshot_digest
+            || self.settings_for(&persisted)? != item.settings_json
         {
             bail!("durable export item identity changed after it was claimed");
         }
-        Ok(persisted)
+        // Resolve the online location again at execution, but never accept
+        // a different source fingerprint between claim and render.
+        let source = self
+            .catalog
+            .photo_source(persisted.photo_id)?
+            .filter(|source| source.representation_id == persisted.representation_id)
+            .ok_or_else(|| anyhow!("durable export source is no longer available"))?;
+        if item.source_path != source.location.display_path
+            || source_identity_json(&source)? != persisted.source_identity_json
+        {
+            bail!(SOURCE_CHANGED);
+        }
+        Ok((persisted, source))
     }
 
     fn item_by_id_for_job(
@@ -586,15 +627,6 @@ fn validate_export_target(target: &ffi::FfiDurableExportTarget) -> AnyResult<Ass
         bail!("durable export output paths must be absolute");
     }
     Ok(output)
-}
-
-fn normalized_settings_json(settings_json: &str) -> AnyResult<String> {
-    let value: serde_json::Value =
-        serde_json::from_str(settings_json).context("parse durable export settings JSON")?;
-    if !value.is_object() {
-        bail!("durable export settings must be one JSON object");
-    }
-    serde_json::to_string(&value).context("serialize durable export settings JSON")
 }
 
 fn ensure_raw_dng_settings(settings_json: &str) -> AnyResult<()> {

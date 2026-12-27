@@ -1,6 +1,6 @@
 #pragma once
 
-#include "backend/edit_types.hpp"
+#include "adjustment_reference_light.hpp"
 
 #include <atomic>
 #include <functional>
@@ -8,6 +8,7 @@
 #include <mutex>
 
 class DesktopBackend;
+class AdjustmentTransferCancellation;
 
 enum class AdjustmentTransferIssue {
     None,
@@ -29,6 +30,9 @@ struct AdjustmentTransferSource final {
     QString photo_id, source_path, base_commit_id, name;
     BackendGradeStack stack;
     bool allow_spatial_masks = false;
+    bool adapt_exposure = false;
+    std::optional<BackendGradeStack> reference_stack;
+    std::shared_ptr<AdjustmentTransferCancellation> cancellation;
 };
 
 struct AdjustmentTransferClipboard final {
@@ -37,6 +41,8 @@ struct AdjustmentTransferClipboard final {
     int node_count = 0;
     bool allow_spatial_masks = false;
     bool requires_inference = false;
+    bool adapt_exposure = false;
+    std::optional<AdjustmentReferenceLight::Reference> reference;
 };
 
 // Cancellation owns the active inference handle, not a second image pipeline.
@@ -58,12 +64,14 @@ class AdjustmentTransferCancellation final {
 struct AdjustmentTransferPrepared final {
     BackendPhotoEditState before;
     BackendGradeStack after;
+    BackendGradeStack plan_base;
     QString content_anchor;
     std::uint64_t plan_token = 0;
     // Keeps destination raster definitions in Rust until its atomic append
     // commit. The Qt mask marker alone cannot carry a new raster identity.
     std::shared_ptr<void> retained_plan;
     AdjustmentTransferFailure failure;
+    QString lighting_detail;
 };
 
 // Every operation runs on a worker. The controller reserves the editor only

@@ -72,8 +72,8 @@ pub(crate) fn extract_isolated_embedded_preview(
         }
         Err(error) => (Err(error), IsolatedDecodeObservation::LaunchFailed),
     };
-    // Camera bytes remain session-local. Success, absence, invalid output, timeout and source
-    // replacement all remove the private transfer file before returning.
+    // Success, absence, invalid output, timeout and source replacement all remove the private
+    // transfer file. The import cache owns any admitted browsing copy.
     let _ = fs::remove_file(&output_path);
     record_safety_observation_if_source_is_current(cache_root, source, helper, &key, observation);
     if result.is_ok() && !key.is_current(source, helper) {

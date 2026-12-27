@@ -109,8 +109,9 @@ pub(crate) fn inspect_isolated_photo_quick(
         Err(error) => (Err(error), IsolatedDecodeObservation::LaunchFailed),
     };
     let _ = fs::remove_file(&path);
-    record_safety_observation_if_source_is_current(cache_root, source, helper, &key, observation);
-    if result.is_ok() && !key.is_current(source, helper) {
+    let current =
+        record_safety_observation_if_source_is_current(cache_root, source, helper, &key, observation);
+    if result.is_ok() && !current {
         bail!("source or helper changed during quick inspection");
     }
     if let Ok(inspection) = &result {

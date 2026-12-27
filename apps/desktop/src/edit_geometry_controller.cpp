@@ -208,7 +208,6 @@ void EditController::setCropToolActive(const bool active) {
     finishActiveGesture();
     crop_tool_active_ = active;
     resetDetailState();
-    first_interactive_frame_presented_ = false;
     cancelActivePreview(true);
     emit cropToolActiveChanged();
     if (active_) {

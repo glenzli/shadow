@@ -173,27 +173,29 @@ Rectangle {
             spacing: 6
             Label {
                 Layout.fillWidth: true
-                text: qsTr("NODES")
+                text: qsTr("ADJUSTMENT LAYERS")
                 color: pane.textSecondary
                 font.pixelSize: Theme.fontSection
                 font.weight: Font.DemiBold
                 font.letterSpacing: 0.35
-            }
-            Label {
-                text: qsTr("GRADES %L1 / %L2")
-                    .arg(pane.editor.gradeNodes.length).arg(16)
-                color: pane.textMuted
-                font.pixelSize: Theme.fontMeta
             }
             ShadowIconButton {
                 id: addGradeNodeButton
                 source: "qrc:/icons/grade-node-add.svg"
                 variant: ShadowIconButton.Secondary
                 foregroundColor: pane.accent
+                enabled: pane.editor.active && pane.editor.canAddGradeNode && !pane.editor.stateBusy
+                toolTipText: qsTr("Add adjustment layer")
+                accessibleName: toolTipText
+                onClicked: pane.editor.addGradeNode()
+            }
+            ShadowIconButton {
+                id: layerToolsButton
+                source: "qrc:/icons/more-horizontal.svg"
                 enabled: pane.editor.active && !pane.editor.stateBusy
-                toolTipText: qsTr("Add an adjustment or open a structural tool")
-                accessibleName: qsTr("Add node")
-                onClicked: gradeNodeMenus.openAdd(addGradeNodeButton)
+                toolTipText: qsTr("Photo tools and shared layers")
+                accessibleName: toolTipText
+                onClicked: gradeNodeMenus.openAdd(layerToolsButton)
             }
         }
 
@@ -300,6 +302,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: pane.editor.gradeNodes
+            verticalLayoutDirection: ListView.BottomToTop
+            currentIndex: pane.editor.selectedGradeNodeIndex
             spacing: 6
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -362,8 +366,8 @@ Rectangle {
                         Label {
                             Layout.fillWidth: true
                             objectName: "sharedGradeNodeStatus"
-                            text: gradeNodeRow.linkStatus
-                                + (gradeNodeRow.modelData.enabled ? qsTr(" · ENABLED") : qsTr(" · BYPASSED"))
+                            text: qsTr("%L1% strength").arg(gradeNodeRow.modelData.strengthPercent ?? 100)
+                                + (gradeNodeRow.modelData.shared ? " · " + gradeNodeRow.linkStatus : "")
                                 + (gradeNodeRow.modelData.hasLocalMask ? qsTr(" · %L1 MASK PART(S)").arg(gradeNodeRow.modelData.localMaskComponentCount) : "")
                             color: gradeNodeRow.modelData.enabled ? (gradeNodeRow.selected ? Theme.accentTextMuted : pane.textMuted) : Theme.textMuted
                             font.pixelSize: Theme.fontCaption
@@ -688,7 +692,7 @@ Rectangle {
             ShadowIconButton {
                 id: copyGradeNodeButton
                 source: "qrc:/icons/duplicate.svg"
-                toolTipText: qsTr("Duplicate selected Grade Node")
+                toolTipText: qsTr("Duplicate adjustment layer")
                 accessibleName: toolTipText
                 enabled: pane.editor.hasSelectedGradeNode && pane.editor.canAddGradeNode
                 onClicked: pane.editor.duplicateSelectedGradeNode()
@@ -696,7 +700,7 @@ Rectangle {
             ShadowIconButton {
                 id: deleteGradeNodeButton
                 source: "qrc:/icons/trash.svg"
-                toolTipText: qsTr("Delete selected Grade Node")
+                toolTipText: qsTr("Delete adjustment layer")
                 accessibleName: toolTipText
                 enabled: pane.editor.canDeleteGradeNode
                 onClicked: pane.editor.deleteSelectedGradeNode()
@@ -704,18 +708,18 @@ Rectangle {
             ShadowIconButton {
                 id: moveGradeNodeUpButton
                 source: "qrc:/icons/move-up.svg"
-                enabled: pane.editor.canMoveGradeNodeUp
-                toolTipText: qsTr("Move selected Grade Node up")
+                enabled: pane.editor.canMoveGradeNodeDown
+                toolTipText: qsTr("Move adjustment layer up")
                 accessibleName: toolTipText
-                onClicked: pane.editor.moveSelectedGradeNode(pane.editor.selectedGradeNodeIndex - 1)
+                onClicked: pane.editor.moveSelectedGradeNode(pane.editor.selectedGradeNodeIndex + 1)
             }
             ShadowIconButton {
                 id: moveGradeNodeDownButton
                 source: "qrc:/icons/move-down.svg"
-                enabled: pane.editor.canMoveGradeNodeDown
-                toolTipText: qsTr("Move selected Grade Node down")
+                enabled: pane.editor.canMoveGradeNodeUp
+                toolTipText: qsTr("Move adjustment layer down")
                 accessibleName: toolTipText
-                onClicked: pane.editor.moveSelectedGradeNode(pane.editor.selectedGradeNodeIndex + 1)
+                onClicked: pane.editor.moveSelectedGradeNode(pane.editor.selectedGradeNodeIndex - 1)
             }
 
             Item {
@@ -759,7 +763,7 @@ Rectangle {
 
         Label {
             Layout.fillWidth: true
-            text: qsTr("Read from bottom source to top output. Fixed-order photo nodes appear only after you add them.")
+            text: qsTr("Adjustments apply from bottom to top.")
             color: Theme.textSubtle
             wrapMode: Text.WordWrap
             font.pixelSize: Theme.fontMeta

@@ -6,6 +6,7 @@
 #include "desktop_smoke/edit_preview_session.hpp"
 #include "desktop_smoke/grade_stack_persistence.hpp"
 #include "desktop_smoke/library_lifecycle.hpp"
+#include "desktop_smoke/reference_delivery.hpp"
 #include "desktop_smoke/review_mutations.hpp"
 #include "desktop_smoke/scenario_setup.hpp"
 #include "desktop_smoke/visual_capture.hpp"
@@ -99,7 +100,12 @@ void installDesktopSmokeHarness(
         return;
     }
 
-    if (qEnvironmentVariableIsSet("SHADOW_DESKTOP_REMOTE_LIBRARY_SMOKE")) {
+    const auto reference_delivery = qEnvironmentVariable("SHADOW_DESKTOP_REFERENCE_DELIVERY_DIR");
+    if (!reference_delivery.isEmpty()) {
+        DesktopSmoke::startReferenceDelivery(
+            application, engine, controller, editor, reference_delivery
+        );
+    } else if (qEnvironmentVariableIsSet("SHADOW_DESKTOP_REMOTE_LIBRARY_SMOKE")) {
         DesktopSmoke::startRemoteLibraryLifecycle(application, engine, controller);
     } else if (map_workspace_smoke) {
         QObject* const root = engine.rootObjects().front();
