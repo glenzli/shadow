@@ -135,7 +135,8 @@ fn mixed_job_recovers_the_same_output_and_rejects_mutated_claims() {
     let jpeg: serde_json::Value = serde_json::from_str(&first.settings_json).unwrap();
     assert_eq!(jpeg["quality"], 76);
     session.begin_durable_export_render(&first.item_id).unwrap();
-    assert!(session.render_durable_export_item(&first, 16).is_err());
+    let mut raster_run = new_durable_export_raster_run();
+    assert!(raster_run.prepare(&session, &first, 16).is_err());
     session
         .export_queue
         .fail(
@@ -178,6 +179,89 @@ fn mixed_job_recovers_the_same_output_and_rejects_mutated_claims() {
     resumed.output_path = interrupted.output_path;
     resumed.recipe_commit_id.clear();
     assert!(session.export_queue.persisted_item(&resumed).is_err());
+}
+
+#[test]
+fn raster_run_shares_compatible_outputs_and_checks_the_source_on_reuse() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path();
+    let source = root.join("source.png");
+    image::RgbImage::from_pixel(8, 6, image::Rgb([31, 115, 207]))
+        .save(&source)
+        .unwrap();
+    let session =
+        crate::open_desktop_session_at(&root.join("catalog.sqlite"), &root.join("cache")).unwrap();
+    let fingerprint = fingerprint_source(&source).unwrap();
+    let registered = session
+        .catalog
+        .register_asset(&shadow_catalog::RegisterAsset {
+            kind: shadow_domain::RepresentationKind::OriginalRaster,
+            location: shadow_native_path::native_location(&source),
+            byte_len: fingerprint.byte_len,
+            modified_at_ms: fingerprint.modified_at_ms,
+            now_ms: 1,
+        })
+        .unwrap();
+    let photo = registered.photo_id.to_string();
+    let targets = ["master.tiff", "proof.jpg", "full.png", "other.png"]
+        .into_iter()
+        .map(|filename| {
+            let mut target = target(root, &photo, filename);
+            target.source_path = source.display().to_string();
+            target
+        })
+        .collect();
+    let settings = r#"{
+        "schema":"shadow-output-set-20261227.1",
+        "outputs":[{"schema":"shadow-output-recipe-20260830.1","format":"tiff","bitDepth":16},
+                   {"schema":"shadow-output-recipe-20260830.1","format":"jpeg"},
+                   {"schema":"shadow-output-recipe-20260830.1","format":"png"},
+                   {"schema":"shadow-output-recipe-20260830.1","format":"png"}]
+    }"#;
+    session
+        .enqueue_durable_export_job(targets, settings)
+        .unwrap();
+    let claim = || {
+        let item = session.claim_next_durable_export_item().unwrap();
+        session.begin_durable_export_render(&item.item_id).unwrap();
+        item
+    };
+    let complete = |item: &ffi::FfiDurableExportItem, format| {
+        session
+            .begin_durable_export_encoding(&item.item_id)
+            .unwrap();
+        session.begin_durable_export_write(&item.item_id).unwrap();
+        session
+            .complete_durable_export_item(&item.item_id, &item.job_id, format, 1, "{}")
+            .unwrap();
+    };
+
+    let mut run = new_durable_export_raster_run();
+    let tiff = claim();
+    let rgb16 = run.prepare(&session, &tiff, 16).unwrap();
+    assert_eq!(rgb16.pixels().samples16.len(), 8 * 6 * 3);
+    assert!(rgb16.pixels().bytes.is_empty());
+    drop(rgb16);
+    complete(&tiff, "tiff");
+
+    let jpeg = claim();
+    let rgb8 = run.prepare(&session, &jpeg, 8).unwrap();
+    assert_eq!(rgb8.pixels().bytes.len(), 8 * 6 * 3);
+    assert!(rgb8.pixels().samples16.is_empty());
+    complete(&jpeg, "jpeg");
+
+    let png = claim();
+    let png_pixels = run.prepare(&session, &png, 8).unwrap();
+    // Holding both objects rules out allocator address reuse after a second render.
+    assert!(std::ptr::eq(rgb8.pixels(), png_pixels.pixels()));
+    complete(&png, "png");
+
+    let stale = claim();
+    std::fs::write(&source, b"changed source").unwrap();
+    assert_eq!(
+        run.prepare(&session, &stale, 8).unwrap_err().to_string(),
+        SOURCE_CHANGED
+    );
 }
 
 #[test]

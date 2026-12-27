@@ -83,6 +83,7 @@ ExportTaskResult ExportTaskRunner::runDurableExport(
             result.requested = checked_export_count(job.item_count);
         }
 
+        const auto raster_run = backend->beginRasterRun();
         for (;;) {
             if (cancellation_token->load(std::memory_order_relaxed)) {
                 if (!selected_job_id.isEmpty()) {
@@ -141,7 +142,7 @@ ExportTaskResult ExportTaskRunner::runDurableExport(
 
             bool item_succeeded = false;
             try {
-                const auto receipt = backend->executeDurableExportItem(*item);
+                const auto receipt = backend->executeDurableExportItem(*item, *raster_run);
                 item_succeeded = true;
                 if (selected_job_id.isEmpty() || item->job_id == selected_job_id) {
                     result.receipts.push_back(receipt);

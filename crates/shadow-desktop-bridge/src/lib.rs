@@ -119,6 +119,9 @@ use crate::session_preview_store::SessionPreviewStore;
 use crate::{cache_maintenance_service::CacheMaintenanceService, library_service::LibraryService};
 use detail_tile_cache::EditDetailSessionCache;
 use edit_preview::{OwnedEditedPreview, WarmEditPreviewSessionCache};
+use export_queue_service::{
+    DurableExportRasterRun, OwnedDurableExportRaster, new_durable_export_raster_run,
+};
 use history_service::HistoryService;
 use library_server_host::{LibraryServerHost, open_library_server_host_ffi};
 use location_reference_service::LocationReferenceService;
@@ -2588,6 +2591,8 @@ mod ffi {
             contexts: &Vec<String>,
         ) -> Vec<u8>;
         type DesktopSession;
+        type DurableExportRasterRun;
+        type OwnedDurableExportRaster;
         type LibraryServerHost;
         type OwnedEditedPreview;
         type LutExportPlan;
@@ -3537,11 +3542,15 @@ mod ffi {
         fn recover_durable_export_queue(self: &DesktopSession) -> Result<FfiDurableExportRecovery>;
         fn claim_next_durable_export_item(self: &DesktopSession) -> Result<FfiDurableExportItem>;
         fn begin_durable_export_render(self: &DesktopSession, item_id: &str) -> Result<()>;
-        fn render_durable_export_item(
-            self: &DesktopSession,
+        fn new_durable_export_raster_run() -> Box<DurableExportRasterRun>;
+        fn prepare(
+            self: &mut DurableExportRasterRun,
+            session: &DesktopSession,
             item: &FfiDurableExportItem,
             bit_depth: u8,
-        ) -> Result<FfiEditedExportRaster>;
+        ) -> Result<Box<OwnedDurableExportRaster>>;
+        fn pixels(self: &OwnedDurableExportRaster) -> &FfiEditedExportRaster;
+        fn clear(self: &mut DurableExportRasterRun);
         fn execute_durable_raw_dng_item(
             self: &DesktopSession,
             item: &FfiDurableExportItem,

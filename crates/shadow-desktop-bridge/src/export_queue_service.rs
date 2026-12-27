@@ -8,8 +8,12 @@
 //! crossing CXX or entering the Recipe/preview pipeline.
 
 mod output_set;
+mod raster_run;
 
 use self::output_set::OutputSet;
+pub(crate) use self::raster_run::{
+    DurableExportRasterRun, OwnedDurableExportRaster, new_durable_export_raster_run,
+};
 
 use anyhow::{Context, Result as AnyResult, anyhow, bail};
 use shadow_bridge::{RawDevelopmentPlan, raw_development_plan_identity};
@@ -29,9 +33,6 @@ use crate::{
     DesktopSession, ffi,
     isolated_proxy::{configured_helper_path, stage_isolated_raw_frame},
     raw_dng_export::{RawDngPublishOutcome, encode_to_temporary},
-    recipe_v1::{
-        decode_grade_stack_draft_from_recipe_v1_snapshot, encode_grade_stack_draft_recipe_v1,
-    },
 };
 
 const SOURCE_CHANGED: &str = "export source changed since Catalog registration";
@@ -260,60 +261,6 @@ impl ExportQueueService {
             item_id,
             ExportItemState::WritingTemp,
             ExportItemState::PausedConflict,
-        )
-    }
-
-    /// Uses the immutable Recipe commit recorded in the queue item. It never
-    /// asks for the photo's current working ref, even when edits changed after
-    /// the job was queued.
-    pub(crate) fn render(
-        &self,
-        session: &DesktopSession,
-        item: &ffi::FfiDurableExportItem,
-        bit_depth: u8,
-    ) -> AnyResult<ffi::FfiEditedExportRaster> {
-        let (persisted, source) = self.persisted_item(item)?;
-        let recipe: serde_json::Value = serde_json::from_str(&item.settings_json)?;
-        if recipe["format"] == "dng"
-            || recipe["bitDepth"].as_u64().unwrap_or(8) != u64::from(bit_depth)
-        {
-            bail!("raster request disagrees with the frozen output recipe");
-        }
-        let item = persisted;
-        if item.state != ExportItemState::Rendering {
-            bail!(
-                "durable export item {} is {}, not rendering",
-                item.id,
-                item.state.as_str()
-            );
-        }
-        let recipe = self
-            .catalog
-            .recipe_commit(item.photo_id, item.recipe_commit_id)?
-            .ok_or_else(|| {
-                anyhow!(
-                    "frozen export Recipe commit {} is absent",
-                    item.recipe_commit_id
-                )
-            })?;
-        if recipe.snapshot_digest != item.recipe_snapshot_digest {
-            bail!("frozen export Recipe digest no longer matches its immutable commit");
-        }
-        let grade_stack =
-            decode_grade_stack_draft_from_recipe_v1_snapshot(recipe.commit.snapshot())
-                .context("decode frozen export Recipe graph")?;
-        session.render_basic_edit_export(
-            &item.photo_id.to_string(),
-            &source.location.display_path,
-            &ffi::FfiEditExportRequest {
-                base_commit_id: item.recipe_commit_id.to_string(),
-                settings: encode_grade_stack_draft_recipe_v1(grade_stack)
-                    .context("project frozen export Recipe into the desktop render request")?,
-                // The renderer treats the explicit commit id as immutable;
-                // this flag retains its Recipe template/provenance handling.
-                use_working_recipe: true,
-                bit_depth,
-            },
         )
     }
 

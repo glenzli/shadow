@@ -292,8 +292,20 @@ std::optional<BackendDurableExportItem> ExportBackend::claimNextDurableExportIte
     };
 }
 
-BackendExportReceipt
-ExportBackend::executeDurableExportItem(const BackendDurableExportItem& item) const {
+class ExportBackend::RasterRun final {
+  public:
+    rust::Box<shadow::desktop::DurableExportRasterRun> bridge =
+        shadow::desktop::new_durable_export_raster_run();
+};
+
+std::shared_ptr<ExportBackend::RasterRun> ExportBackend::beginRasterRun() const {
+    return std::make_shared<RasterRun>();
+}
+
+BackendExportReceipt ExportBackend::executeDurableExportItem(
+    const BackendDurableExportItem& item, RasterRun& raster_run
+) const {
+    auto& bridge = *raster_run.bridge;
     std::uint8_t stage = 0;
     try {
         // Decode the persisted settings before spending time on RAW render.
@@ -313,6 +325,7 @@ ExportBackend::executeDurableExportItem(const BackendDurableExportItem& item) co
         ffi_item.representation_id = item.representation_id.toStdString();
         ffi_item.recipe_snapshot_digest = item.recipe_snapshot_digest.toStdString();
         if (options.format == QStringLiteral("dng")) {
+            bridge.clear();
             const auto receipt = session_->execute_durable_raw_dng_item(ffi_item);
             if (receipt.status == shadow::desktop::FfiRawDngExportStatus::OutputConflict) {
                 throw ExportOutputConflict(item.output_path);
@@ -329,14 +342,14 @@ ExportBackend::executeDurableExportItem(const BackendDurableExportItem& item) co
 
         session_->begin_durable_export_render(item.item_id.toStdString());
         stage = 1;
-        const auto raster = session_->render_durable_export_item(ffi_item, options.tiff_bit_depth);
+        const auto raster = bridge.prepare(*session_, ffi_item, options.tiff_bit_depth);
 
         session_->begin_durable_export_encoding(item.item_id.toStdString());
         stage = 2;
 
         session_->begin_durable_export_write(item.item_id.toStdString());
         stage = 3;
-        BackendExportReceipt receipt = encode_export_raster(raster, item.output_path, options);
+        auto receipt = encode_export_raster(raster->pixels(), item.output_path, options);
         auto frozen = QJsonDocument::fromJson(receipt.receipt_json.toUtf8()).object();
         frozen.insert("photoId", item.photo_id);
         frozen.insert("representationId", item.representation_id);
@@ -353,6 +366,7 @@ ExportBackend::executeDurableExportItem(const BackendDurableExportItem& item) co
         );
         return receipt;
     } catch (const ExportOutputConflict&) {
+        bridge.clear();
         // We do not overwrite a path that appeared after the immutable job
         // was created. Preserve the queue item so a future conflict UI can
         // offer rename, replace, or skip without rerendering by accident.
@@ -365,6 +379,7 @@ ExportBackend::executeDurableExportItem(const BackendDurableExportItem& item) co
         }
         throw;
     } catch (const std::exception& error) {
+        bridge.clear();
         try {
             session_->fail_durable_export_item(
                 item.item_id.toStdString(),

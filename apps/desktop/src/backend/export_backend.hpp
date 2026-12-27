@@ -6,6 +6,7 @@
 #include <QVector>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace shadow::desktop {
@@ -72,6 +73,8 @@ struct BackendDurableExportProgress final {
 /// Rust owns RAW DNG staging/encoding/publication so CFA bytes never cross CXX.
 class ExportBackend final {
   public:
+    class RasterRun;
+
     explicit ExportBackend(shadow::desktop::DesktopSession& session) noexcept;
 
     ExportBackend(const ExportBackend&) = delete;
@@ -83,8 +86,10 @@ class ExportBackend final {
     ) const;
     [[nodiscard]] BackendDurableExportRecovery recoverDurableExportQueue() const;
     [[nodiscard]] std::optional<BackendDurableExportItem> claimNextDurableExportItem() const;
-    [[nodiscard]] BackendExportReceipt
-    executeDurableExportItem(const BackendDurableExportItem& item) const;
+    [[nodiscard]] std::shared_ptr<RasterRun> beginRasterRun() const;
+    [[nodiscard]] BackendExportReceipt executeDurableExportItem(
+        const BackendDurableExportItem& item, RasterRun& raster_run
+    ) const;
     void cancelDurableExportJob(const QString& job_id) const;
     [[nodiscard]] BackendDurableExportProgress durableExportProgress(const QString& job_id) const;
 
