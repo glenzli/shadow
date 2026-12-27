@@ -927,7 +927,9 @@ Its implementation follows the same navigation:
   warmup until pending scope work finishes. The controller retains generation and cancellation
   authority.
 - [`src/edit_neighbor_preheater.*`](src/edit_neighbor_preheater.hpp) reads the adjacent identities
-  from the filtered Review layout while Precision is open. At the loaded-page boundary it requests
+  from the filtered Review layout while Precision is open. Further navigation follows the
+  pending photo identity owned by edit persistence while a switch is in progress.
+  At the loaded-page boundary it requests
   the next filtered Catalog page. Its pending target defers the current photo's idle full-detail
   warmup; explicit zoom/detail work remains foreground. After the current preview and save
   work settle, one low-priority worker loads the next local photo's edit state and runs an
@@ -1208,7 +1210,8 @@ admission, background execution, preset persistence, and backend publication:
   JSON shared by the controller and executor. It reads legacy numeric schema 1 queue items, rejects
   unknown dated schemas, and never advertises a bit depth that the renderer did not produce.
 - [`src/backend/export_backend.cpp`](src/backend/export_backend.cpp) owns queue recovery and claims,
-  dispatch between source-stage RAW DNG publication and exact Recipe raster rendering, color
+  destination-folder admission, dispatch between source-stage RAW DNG publication and exact Recipe
+  raster rendering, color
   conversion, resolution/copyright tagging, watermarking, write-conflict handling, atomic
   publication, terminal completion, cancellation, and progress on the application's single Rust
   session. The Rust bridge stages the original CFA through the packaged isolated helper, verifies

@@ -35,6 +35,16 @@ bool EditController::openPhoto(
     const QString& title,
     const QString& provisional_preview_source
 ) {
+    if (active_ && photo_id == photo_id_ && representation_id == representation_id_
+        && source_path == source_path_) {
+        cancelPendingPhotoOpen();
+        if (!busy()) {
+            setStatusMessage(edit_message(
+                QT_TRANSLATE_NOOP("EditController", "This photo is already open in Precision")
+            ));
+        }
+        return true;
+    }
     if (tool_commit_reserved_)
         return false;
     if (photo_id.isEmpty() || representation_id.isEmpty() || source_path.isEmpty()) {
@@ -45,7 +55,7 @@ bool EditController::openPhoto(
         return false;
     }
     if (adjustment_transfer_reserved_) {
-        persistence_state_.queuePhotoOpen(
+        queuePhotoOpen(
             {photo_id, representation_id, source_path, title, provisional_preview_source}
         );
         return true;
@@ -57,9 +67,7 @@ bool EditController::openPhoto(
         )));
         return false;
     }
-    if (active_
-        && (photo_id != photo_id_ || representation_id != representation_id_
-            || source_path != source_path_)) {
+    if (active_) {
         cancelActivePreview(true);
     }
     if (stateTaskRunning()) {
@@ -69,7 +77,7 @@ bool EditController::openPhoto(
             // current operation reaches a safe controller boundary. Autosave
             // may need to chain once more if the user changed controls while
             // its snapshot was in flight.
-            persistence_state_.queuePhotoOpen(
+            queuePhotoOpen(
                 PendingPhotoOpen{
                     .photo_id = photo_id,
                     .representation_id = representation_id,
@@ -88,18 +96,11 @@ bool EditController::openPhoto(
         ));
         return false;
     }
-    if (active_ && photo_id == photo_id_ && representation_id == representation_id_
-        && source_path == source_path_) {
-        setStatusMessage(edit_message(
-            QT_TRANSLATE_NOOP("EditController", "This photo is already open in Precision")
-        ));
-        return true;
-    }
     if (dirty_ && active_) {
         // Shadow's working ref is an autosave, not a manually committed version. Queue the
         // selected photo, force the pending working snapshot now, and resume this exact open
         // request once persistence succeeds. This is intentionally non-blocking for browsing.
-        persistence_state_.queuePhotoOpen(
+        queuePhotoOpen(
             PendingPhotoOpen{
                 .photo_id = photo_id,
                 .representation_id = representation_id,
@@ -217,7 +218,7 @@ bool EditController::openPhoto(
 
 void EditController::closePhoto() {
     if (adjustment_transfer_reserved_) {
-        persistence_state_.clearPendingPhotoOpen();
+        cancelPendingPhotoOpen();
         persistence_state_.requestPhotoClose();
         return;
     }
@@ -233,7 +234,7 @@ void EditController::closePhoto() {
         // A return to Library is allowed while an initial open or an autosave
         // is in flight. A later photo selection can install a fresh pending
         // target; otherwise the completed task will close this session.
-        persistence_state_.clearPendingPhotoOpen();
+        cancelPendingPhotoOpen();
         if (persistence_state_.clearPendingVersionLoad()) {
             emit stateBusyChanged();
         }
@@ -300,7 +301,7 @@ void EditController::requestPresentationCommit() {
 void EditController::finalizePhotoClose() {
     presentation_commit_requested_ = false;
     persistence_state_.clearPhotoClose();
-    persistence_state_.clearPendingPhotoOpen();
+    cancelPendingPhotoOpen();
     setPointColorPickerActive(false);
     setRetouchPickerActive(false);
     setWhiteBalancePickerActive(false);
@@ -484,8 +485,20 @@ void EditController::retryAutosave() {
     startAutosave();
 }
 
+const PendingPhotoOpen* EditController::pendingPhotoOpen() const noexcept {
+    return persistence_state_.pendingPhotoOpen();
+}
+
+void EditController::queuePhotoOpen(PendingPhotoOpen pending) {
+    persistence_state_.queuePhotoOpen(std::move(pending));
+    emit pendingPhotoOpenChanged();
+}
+
 void EditController::cancelPendingPhotoOpen() {
+    if (!persistence_state_.hasPendingPhotoOpen())
+        return;
     persistence_state_.clearPendingPhotoOpen();
+    emit pendingPhotoOpenChanged();
 }
 
 bool EditController::discardFailedAutosaveAndOpenPendingPhoto() {
@@ -506,7 +519,7 @@ bool EditController::discardFailedAutosaveAndOpenPendingPhoto() {
 
 bool EditController::prepareToClose() {
     if (adjustment_transfer_reserved_) {
-        persistence_state_.clearPendingPhotoOpen();
+        cancelPendingPhotoOpen();
         persistence_state_.requestApplicationClose();
         return false;
     }
@@ -522,7 +535,7 @@ bool EditController::prepareToClose() {
     // A close must not race a queued photo selection. The existing session
     // still gets its durable working snapshot, but no new Precision session is
     // started on the way out.
-    persistence_state_.clearPendingPhotoOpen();
+    cancelPendingPhotoOpen();
     if (persistence_state_.clearPendingVersionLoad()) {
         emit stateBusyChanged();
     }
@@ -781,13 +794,15 @@ bool EditController::openPendingPhoto() {
     }
     std::optional<PendingPhotoOpen> pending = persistence_state_.takePendingPhotoOpen();
     persistence_state_.clearPhotoClose();
-    return openPhoto(
+    const bool opened = openPhoto(
         pending->photo_id,
         pending->representation_id,
         pending->source_path,
         pending->title,
         pending->provisional_preview_source
     );
+    emit pendingPhotoOpenChanged();
+    return opened;
 }
 
 void EditController::maybeFinishDeferredApplicationClose() {

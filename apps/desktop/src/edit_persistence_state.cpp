@@ -93,6 +93,10 @@ bool EditPersistenceState::hasPendingPhotoOpen() const noexcept {
     return pending_photo_open_.has_value();
 }
 
+const PendingPhotoOpen* EditPersistenceState::pendingPhotoOpen() const noexcept {
+    return pending_photo_open_ ? &*pending_photo_open_ : nullptr;
+}
+
 std::optional<PendingPhotoOpen> EditPersistenceState::takePendingPhotoOpen() {
     std::optional<PendingPhotoOpen> pending = std::move(pending_photo_open_);
     pending_photo_open_.reset();

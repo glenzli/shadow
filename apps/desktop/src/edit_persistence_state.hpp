@@ -51,6 +51,7 @@ class EditPersistenceState final {
 
     void queuePhotoOpen(PendingPhotoOpen pending);
     [[nodiscard]] bool hasPendingPhotoOpen() const noexcept;
+    [[nodiscard]] const PendingPhotoOpen* pendingPhotoOpen() const noexcept;
     [[nodiscard]] std::optional<PendingPhotoOpen> takePendingPhotoOpen();
     void clearPendingPhotoOpen() noexcept;
 

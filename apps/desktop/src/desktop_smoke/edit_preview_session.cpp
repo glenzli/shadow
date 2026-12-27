@@ -3,6 +3,7 @@
 #include "edit_controller.hpp"
 #include "edit_neighbor_preheater.hpp"
 #include "edit_preview_provider.hpp"
+#include "justified_review_layout_model.hpp"
 #include "platform/edit_preview_texture_factory.hpp"
 #include "review_controller.hpp"
 
@@ -427,6 +428,8 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             || (options_.verify_adjacent_edit && model->rowCount() < 2)) {
             return;
         }
+        if (adjacent_burst_ && (model->rowCount() < 4 || review_.scanning() || review_.refreshing()))
+            return;
         QModelIndex first = model->index(0, 0);
         const QString requested_source =
             qEnvironmentVariable("SHADOW_DESKTOP_EDIT_SOURCE_PATH").trimmed();
@@ -912,23 +915,57 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
         }
         if (!preheater->prepared())
             return;
-        const QVariantMap next = preheater->nextTarget();
+        QVariantMap next = preheater->nextTarget();
         next_photo_id_ = next.value(QStringLiteral("photoId")).toString();
         if (next_photo_id_.isEmpty() || next_photo_id_ == editor_.photoId()) {
             fail(QStringLiteral("the prepared target is not the next Review photo"));
             return;
         }
-        QObject* const button = engine_.rootObjects().front()->findChild<QObject*>(
-            QStringLiteral("nextEditPhoto"));
+        if (adjacent_burst_) {
+            const auto* layout = qobject_cast<const JustifiedReviewLayoutModel*>(
+                engine_.rootObjects().front()->property("justifiedReviewLayout").value<QObject*>()
+            );
+            if (!layout) {
+                fail(QStringLiteral("the Precision burst needs the packaged navigation layout"));
+                return;
+            }
+            for (int step = 0; step < 2; ++step) {
+                next = layout->navigationTarget(
+                    next.value(QStringLiteral("photoId")).toString(),
+                    next.value(QStringLiteral("representationId")).toString(), 1, 0
+                );
+                if (next.value(QStringLiteral("photoId")).toString().isEmpty()) {
+                    fail(QStringLiteral("the adjacent burst needs three photos after the initial photo"));
+                    return;
+                }
+            }
+            next_photo_id_ = next.value(QStringLiteral("photoId")).toString();
+        }
         stage_ = Stage::AwaitNextPreview;
         adjacent_switch_timing_.start();
-        if (button == nullptr || !button->property("visible").toBool()
-            || !button->property("enabled").toBool()
-            || !QMetaObject::invokeMethod(button, "clicked", Qt::DirectConnection)) {
-            fail(QStringLiteral("the next-photo control did not accept the prepared target"));
-            return;
+        for (int click = 0; click < (adjacent_burst_ ? 3 : 1); ++click) {
+            if (!clickNavigationButton(QStringLiteral("nextEditPhoto"))) {
+                fail(QStringLiteral("the next-photo control did not accept navigation"));
+                return;
+            }
+        }
+        if (adjacent_burst_) {
+            QTimer::singleShot(5'000, &application_, [self = shared_from_this()] {
+                if (self->stage_ == Stage::AwaitNextPreview) {
+                    qCritical() << "Adjacent edit burst stopped at"
+                                << self->editor_.title() << self->editor_.photoId();
+                    self->fail(QStringLiteral("three consecutive clicks did not advance three photos"));
+                }
+            });
         }
         evaluate();
+    }
+
+    bool clickNavigationButton(const QString& name) {
+        auto* const button = engine_.rootObjects().front()->findChild<QObject*>(name);
+        return button && button->property("visible").toBool()
+            && button->property("enabled").toBool()
+            && QMetaObject::invokeMethod(button, "clicked", Qt::DirectConnection);
     }
 
     void acceptNextPreviewIfReady() {
@@ -938,16 +975,28 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             || !qmlPreviewIsReady(engine_, source))
             return;
         next_source_ = source;
-        qInfo().noquote() << "Adjacent edit smoke: prepared next source opened in"
-                          << adjacent_switch_timing_.elapsed() << "ms";
-        QObject* const button = engine_.rootObjects().front()->findChild<QObject*>(
-            QStringLiteral("previousEditPhoto"));
+        if (adjacent_burst_) {
+            qInfo().noquote() << "Adjacent edit burst passed: three steps in"
+                              << adjacent_switch_timing_.elapsed() << "ms";
+            return_photo_id_ = options_.edit_neighbor_preheater->previousTarget()
+                                   .value(QStringLiteral("photoId")).toString();
+        } else {
+            qInfo().noquote() << "Adjacent edit smoke: prepared next source opened in"
+                              << adjacent_switch_timing_.elapsed() << "ms";
+            return_photo_id_ = opened_photo_id_;
+        }
         stage_ = Stage::AwaitPreviousPreview;
         adjacent_switch_timing_.start();
-        if (button == nullptr || !button->property("visible").toBool()
-            || !button->property("enabled").toBool()
-            || !QMetaObject::invokeMethod(button, "clicked", Qt::DirectConnection)) {
+        if (return_photo_id_.isEmpty() || !clickNavigationButton(QStringLiteral("previousEditPhoto"))) {
             fail(QStringLiteral("the previous-photo control did not accept the retained target"));
+            return;
+        }
+        // From the last photo, open its predecessor, queue another step back,
+        // then reverse to the already-opening photo before state loading returns.
+        if (adjacent_burst_
+            && (!clickNavigationButton(QStringLiteral("previousEditPhoto"))
+                || !clickNavigationButton(QStringLiteral("nextEditPhoto")))) {
+            fail(QStringLiteral("the adjacent navigation could not reverse a pending step"));
             return;
         }
         evaluate();
@@ -955,13 +1004,18 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
 
     void acceptPreviousPreviewIfReady() {
         const QString source = editor_.previewSource();
-        if (editor_.photoId() != opened_photo_id_ || source.isEmpty()
+        if (editor_.photoId() != return_photo_id_ || source.isEmpty()
             || source == next_source_ || !validEditHistogram(editor_.histogram(), source)
             || !qmlPreviewIsReady(engine_, source))
             return;
-        qInfo().noquote() << "Adjacent edit smoke passed: packaged forward and back controls,"
-                          << "previous photo reopened in" << adjacent_switch_timing_.elapsed()
-                          << "ms";
+        if (adjacent_burst_) {
+            qInfo().noquote() << "Adjacent edit burst reversal settled in"
+                              << adjacent_switch_timing_.elapsed() << "ms";
+        } else {
+            qInfo().noquote() << "Adjacent edit smoke passed: packaged forward and back controls,"
+                              << "previous photo reopened in" << adjacent_switch_timing_.elapsed()
+                              << "ms";
+        }
         succeed();
     }
 
@@ -1476,6 +1530,9 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
     QString opened_source_path_;
     QString current_source_;
     QString next_photo_id_;
+    QString return_photo_id_;
+    const bool adjacent_burst_ =
+        qEnvironmentVariableIsSet("SHADOW_DESKTOP_EDIT_NEIGHBOR_BURST_SMOKE");
     QString next_source_;
     QElapsedTimer adjacent_switch_timing_;
     QString initial_settled_source_;

@@ -3894,6 +3894,13 @@ R %2 · G %3 · B %4</translation>
     </message>
 </context>
 <context>
+    <name>ExportBackend</name>
+    <message>
+        <source>The export folder is unavailable.</source>
+        <translation>导出文件夹当前不可用。</translation>
+    </message>
+</context>
+<context>
     <name>ExportController</name>
     <message>
         <location filename="../src/export_controller.cpp" line="192"/>

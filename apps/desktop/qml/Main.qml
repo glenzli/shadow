@@ -331,6 +331,7 @@ ApplicationWindow {
         if (editor.active && editor.photoId === photoId
                 && editor.representationId === representationId
                 && editor.sourcePath === sourcePath) {
+            editor.cancelPendingPhotoOpen()
             precisionCaptureMetadata = captureMetadata || ({})
             reviewWorkspace.precisionOpenStatus = ""
             workspaceIndex = precisionWorkspacePage

@@ -6,7 +6,9 @@
 #include "shadow-desktop-bridge/src/lib.rs.h"
 
 #include <QColorSpace>
+#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
 #include <QJsonDocument>
@@ -355,6 +357,15 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
         // repeatedly render an image on every retry.
         const BackendExportOptions options =
             ExportSettingsCodec::fromDurableJson(item.settings_json);
+        // A disconnected destination is retryable without spending a RAW render.
+        // The actual staging and exclusive publication also check the live path.
+        const QFileInfo output(item.output_path);
+        if (!QFileInfo(output.absolutePath()).isDir()) {
+            throw std::runtime_error(QCoreApplication::translate(
+                "ExportBackend",
+                "The export folder is unavailable."
+            ).toStdString());
+        }
         shadow::desktop::FfiDurableExportItem ffi_item;
         ffi_item.has_item = true;
         ffi_item.item_id = item.item_id.toStdString();

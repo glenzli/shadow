@@ -66,6 +66,12 @@ EditNeighborPreheater::EditNeighborPreheater(
     );
     connect(&editor_, &EditController::activeChanged, this, &EditNeighborPreheater::refreshTargets);
     connect(
+        &editor_,
+        &EditController::pendingPhotoOpenChanged,
+        this,
+        &EditNeighborPreheater::refreshTargets
+    );
+    connect(
         &navigation_,
         &JustifiedReviewLayoutModel::layoutChanged,
         this,
@@ -141,8 +147,9 @@ void EditNeighborPreheater::refreshTargets() {
     QString origin_representation;
     bool current_present = false;
     if (enabled_ && editor_.active()) {
-        origin_photo = editor_.photoId();
-        origin_representation = editor_.representationId();
+        const auto* pending = editor_.pendingPhotoOpen();
+        origin_photo = pending ? pending->photo_id : editor_.photoId();
+        origin_representation = pending ? pending->representation_id : editor_.representationId();
         const QVariantMap current =
             navigation_.navigationTarget(origin_photo, origin_representation, 0, 0);
         // navigationTarget falls back to the first row for an unknown origin.
@@ -179,6 +186,7 @@ void EditNeighborPreheater::refreshTargets() {
 
 bool EditNeighborPreheater::canPrepare() const {
     return enabled_ && editor_.active() && localEditable(next_target_)
+           && editor_.pendingPhotoOpen() == nullptr
            && !editor_.previewSource().isEmpty() && !editor_.busy() && !editor_.autosavePending()
            && !editor_.autosaveFailed() && !editor_.fullResolutionPreparing();
 }

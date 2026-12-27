@@ -579,6 +579,7 @@ class EditController final : public QObject {
     );
     [[nodiscard]] QString photoId() const;
     [[nodiscard]] QString representationId() const;
+    [[nodiscard]] const PendingPhotoOpen* pendingPhotoOpen() const noexcept;
     [[nodiscard]] QString title() const;
     [[nodiscard]] QString sourcePath() const;
     /// Read-only interchange projection. Format controllers may serialize the
@@ -1092,6 +1093,7 @@ class EditController final : public QObject {
     void closeSaveFailed();
     void photoSwitchSaveFailed();
     void sourceIdentityChanged();
+    void pendingPhotoOpenChanged();
     void titleChanged();
     void sourcePathChanged();
     void previewSourceChanged();
@@ -1218,6 +1220,7 @@ class EditController final : public QObject {
     [[nodiscard]] bool stateTaskFutureRunning() const noexcept;
     [[nodiscard]] EditStateTaskKind stateTaskKind() const noexcept;
     [[nodiscard]] bool interactionLocked() const noexcept;
+    void queuePhotoOpen(PendingPhotoOpen pending);
     [[nodiscard]] bool openPendingPhoto();
     void maybeFinishDeferredApplicationClose();
     void setPreviewRunning(EditPreviewKind kind, bool running);
