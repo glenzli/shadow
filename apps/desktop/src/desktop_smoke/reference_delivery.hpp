@@ -15,4 +15,5 @@ void startReferenceDelivery(
     EditController&,
     const QString& folder
 );
+void startFailedExportRetry(QApplication&, QQmlApplicationEngine&, const QString& ready_file);
 } // namespace DesktopSmoke

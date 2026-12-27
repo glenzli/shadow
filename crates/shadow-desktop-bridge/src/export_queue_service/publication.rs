@@ -83,40 +83,49 @@ impl ExportQueueService {
         Ok((published, conflicts))
     }
 
-    pub(crate) fn paused_outputs(&self) -> Result<Vec<ffi::FfiPausedExportOutput>> {
+    pub(crate) fn retryable_outputs(&self) -> Result<Vec<ffi::FfiRetryableExportOutput>> {
         self.catalog
-            .paused_export_outputs()?
+            .retryable_export_outputs()?
             .into_iter()
             .map(|item| {
-                Ok(ffi::FfiPausedExportOutput {
+                Ok(ffi::FfiRetryableExportOutput {
                     item_id: item.item_id.to_string(),
                     output_path: location_to_ffi(&item.output)?,
+                    destination_conflict: item.destination_conflict,
                 })
             })
             .collect()
     }
 
-    pub(crate) fn retry_paused_output(
+    pub(crate) fn retry_output(
         &self,
         item_id: &str,
+        destination_conflict: bool,
     ) -> Result<Option<ffi::FfiDurableExportItem>> {
         let item_id = parse_item_id(item_id)?;
         let item = self
             .catalog
             .export_item(item_id)?
             .context("export item is absent")?;
-        if item.state != ExportItemState::PausedConflict {
-            bail!("export item is no longer paused for a destination conflict");
+        let expected_state = if destination_conflict {
+            ExportItemState::PausedConflict
+        } else {
+            ExportItemState::Failed
+        };
+        if item.state != expected_state || !item.can_retry_output() {
+            bail!("export item is no longer eligible for retry");
         }
         let destination = native_path_from_location(&item.output)?;
         match fs::symlink_metadata(&destination) {
             Ok(_) => return Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error).context("check paused export destination"),
+            Err(error) => return Err(error).context("check the frozen export destination"),
         }
-        let claimed = self
-            .catalog
-            .claim_conflicted_export_item(item_id, current_time_ms()?)?;
+        let claimed = self.catalog.claim_retryable_export_item(
+            item_id,
+            expected_state,
+            current_time_ms()?,
+        )?;
         let item = self
             .claimed_item(claimed)?
             .context("the frozen export source or settings are unavailable")?;

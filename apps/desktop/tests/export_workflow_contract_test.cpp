@@ -72,8 +72,9 @@ int main(int argc, char* argv[]) {
                 property int currentCount: 0
                 property string statusText: "Ready"
                 property var errors: []
-                property var pausedOutputs: []
+                property var retryableOutputs: []
                 property string retryItem: ""
+                property int retryFailedCalls: 0
                 property var presets: [
                     {"id": "camera", "name": "Camera", "format": "dng"},
                     {"id": "proof", "name": "Proof", "format": "png"},
@@ -86,7 +87,8 @@ int main(int argc, char* argv[]) {
                     submitted = JSON.stringify(options)
                 }
                 function cancelExport() { ++cancelCalls; cancellationRequested = true }
-                function retryPausedOutput(itemId) { retryItem = itemId }
+                function retryOutput(itemId) { retryItem = itemId }
+                function retryFailedOutputs() { ++retryFailedCalls }
                 signal exportFinished(int completed, int failed, bool cancelled, var paths, var errors)
             }
             ExportDialog {
@@ -263,8 +265,10 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     QTest::keyClick(window, Qt::Key_Escape);
     exporter->setProperty("totalCount", 0);
-    exporter->setProperty("pausedOutputs", QVariantList{QVariantMap{
-        {"itemId", "older-frozen-item"}, {"path", "/exports/previous.jpg"}
+    exporter->setProperty("retryableOutputs", QVariantList{QVariantMap{
+        {"itemId", "older-frozen-item"}, {"path", "/exports/previous.jpg"}, {"destinationConflict", true}
+    }, QVariantMap{
+        {"itemId", "failed-frozen-item"}, {"path", "/exports/another.png"}, {"destinationConflict", false}
     }});
     QTest::qWait(90);
     if (!require(
@@ -274,9 +278,15 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     QTest::qWait(120);
     if (!require(
-            click(window, "retryPausedExportButton")
+            click(window, "retryExportOutputButton")
                 && exporter->property("retryItem") == QStringLiteral("older-frozen-item"),
             "the actual Retry button dispatches the selected frozen item"
+        ))
+        return EXIT_FAILURE;
+    if (!require(
+            click(window, "retryFailedExportsButton")
+                && exporter->property("retryFailedCalls").toInt() == 1,
+            "failed outputs can be retried together from the export activity dialog"
         ))
         return EXIT_FAILURE;
     return EXIT_SUCCESS;

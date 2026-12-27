@@ -26,7 +26,7 @@ pub use model::{
     ExportOutputReceiptId, ExportOutputReceiptRecord, ExportPresetId, ExportPresetRecord,
     ExportPresetRevisionId, ExportPresetRevisionRecord, ExportPublication,
     ExportPublicationOutcome, ExportQueueRecovery, ExportSettingsSource, MAX_EXPORT_JOB_PAGE_SIZE,
-    NewExportItem, NewExportOutputReceipt, PausedExportOutput,
+    NewExportItem, NewExportOutputReceipt, RetryableExportOutput,
 };
 pub(crate) use schema::{SCHEMA_EXPORT_PUBLICATIONS, SCHEMA_EXPORT_QUEUE};
 

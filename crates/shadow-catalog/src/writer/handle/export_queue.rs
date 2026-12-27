@@ -1,9 +1,9 @@
 //! Client adapters for durable export jobs, worker transitions, and recovery.
 
 use crate::{
-    AdvanceExportItem, CatalogError, EnqueueExportJob, ExportItemId, ExportItemRecord, ExportJobId,
-    ExportJobProgress, ExportJobRecord, ExportOutputReceiptRecord, ExportPublication,
-    ExportPublicationOutcome, ExportQueueRecovery, PausedExportOutput,
+    AdvanceExportItem, CatalogError, EnqueueExportJob, ExportItemId, ExportItemRecord,
+    ExportItemState, ExportJobId, ExportJobProgress, ExportJobRecord, ExportOutputReceiptRecord,
+    ExportPublication, ExportPublicationOutcome, ExportQueueRecovery, RetryableExportOutput,
 };
 
 use super::super::{
@@ -44,17 +44,25 @@ impl CatalogHandle {
         })
     }
 
-    pub fn paused_export_outputs(&self) -> Result<Vec<PausedExportOutput>, CatalogError> {
-        self.request(|response| Message::ExportQueue(ExportQueueMessage::PausedOutputs(response)))
+    pub fn retryable_export_outputs(&self) -> Result<Vec<RetryableExportOutput>, CatalogError> {
+        self.request(|response| {
+            Message::ExportQueue(ExportQueueMessage::RetryableOutputs(response))
+        })
     }
 
-    pub fn claim_conflicted_export_item(
+    pub fn claim_retryable_export_item(
         &self,
         item_id: ExportItemId,
+        expected_state: ExportItemState,
         now_ms: i64,
     ) -> Result<ExportItemRecord, CatalogError> {
         self.request(|response| {
-            Message::ExportQueue(ExportQueueMessage::ClaimConflict(item_id, now_ms, response))
+            Message::ExportQueue(ExportQueueMessage::ClaimRetryable(
+                item_id,
+                expected_state,
+                now_ms,
+                response,
+            ))
         })
     }
 

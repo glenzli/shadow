@@ -216,9 +216,10 @@ pub enum ExportPublicationOutcome {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub struct PausedExportOutput {
+pub struct RetryableExportOutput {
     pub item_id: ExportItemId,
     pub output: AssetLocation,
+    pub destination_conflict: bool,
 }
 
 /// One frozen source/edit/output plan that will become a durable job item.
@@ -293,6 +294,16 @@ pub struct ExportItemRecord {
     pub started_at_ms: Option<i64>,
     pub finished_at_ms: Option<i64>,
     pub error: Option<ExportFailure>,
+}
+
+impl ExportItemRecord {
+    /// A user may retry a resolved conflict or a failure marked as recoverable.
+    #[must_use]
+    pub fn can_retry_output(&self) -> bool {
+        self.state == ExportItemState::PausedConflict
+            || (self.state == ExportItemState::Failed
+                && self.error.as_ref().is_some_and(|failure| failure.retryable))
+    }
 }
 
 /// Aggregate worker state for one durable export job.

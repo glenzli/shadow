@@ -25,7 +25,7 @@ struct ExportTaskResult final {
     QStringList destination_paths;
     QVector<BackendExportReceipt> receipts;
     QStringList errors;
-    std::optional<QVariantList> paused_outputs;
+    std::optional<QVariantList> retryable_outputs;
 };
 
 using ExportProgressReporter = std::function<
@@ -43,9 +43,10 @@ namespace ExportTaskRunner {
     const std::shared_ptr<std::atomic_bool>& pause_token = {}
 );
 
-[[nodiscard]] ExportTaskResult retryPausedExport(
+[[nodiscard]] ExportTaskResult retryExports(
     const std::shared_ptr<ExportBackend>& backend,
-    const QString& item_id,
+    const QStringList& item_ids,
+    bool destination_conflict,
     const std::shared_ptr<std::atomic_bool>& cancellation_token,
     const ExportProgressReporter& report_progress,
     const std::shared_ptr<std::atomic_bool>& pause_token

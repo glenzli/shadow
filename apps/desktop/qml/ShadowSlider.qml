@@ -13,6 +13,7 @@ Item {
     property alias from: slider.from
     property alias to: slider.to
     property alias stepSize: slider.stepSize
+    property alias startDragOnHorizontalEdit: slider.startDragOnHorizontalEdit
     property real neutralValue: from
     // Positive amount controls commonly reset at their maximum (opacity,
     // strength, quality). Their progress must still run minimum -> current;

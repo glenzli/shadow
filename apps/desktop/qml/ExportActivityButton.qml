@@ -11,7 +11,7 @@ ShadowButton {
 
     objectName: "exportActivityButton"
     visible: exportController.busy || exportController.totalCount > 0
-        || exportController.pausedOutputs.length > 0
+        || exportController.retryableOutputs.length > 0
     compact: true
     implicitWidth: Math.min(180, Math.max(68, contentItem.implicitWidth + 24))
     variant: ShadowButton.Secondary

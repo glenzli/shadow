@@ -19,6 +19,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <memory>
 
 namespace DesktopSmoke {
 namespace {
@@ -433,6 +434,71 @@ void startReferenceDelivery(
         new ReferenceDelivery(app, *window, review, editor, output);
     else
         QTimer::singleShot(0, &app, [&app] { app.exit(EXIT_FAILURE); });
+}
+
+void startFailedExportRetry(
+    QApplication& app, QQmlApplicationEngine& engine, const QString& ready_file
+) {
+    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+    auto* exporter = window ? qobject_cast<ExportController*>(
+        window->property("exportController").value<QObject*>()
+    ) : nullptr;
+    auto* dialog = window ? window->findChild<QObject*>("exportDialog") : nullptr;
+    if (!exporter || !dialog) {
+        QTimer::singleShot(0, &app, [&app] { app.exit(EXIT_FAILURE); });
+        return;
+    }
+
+    struct State {
+        QElapsedTimer clock;
+        int requested = 0;
+        bool opening_dialog = false;
+    };
+    auto state = std::make_shared<State>();
+    state->clock.start();
+    auto* tick = new QTimer(&app);
+    QObject::connect(tick, &QTimer::timeout, &app, [&, state, window, exporter, dialog, ready_file] {
+        if (state->clock.elapsed() > 180'000) {
+            qCritical() << "Export retry acceptance timed out" << state->requested
+                        << "opening" << state->opening_dialog << "opened"
+                        << dialog->property("opened").toBool() << "busy" << exporter->busy()
+                        << "pending" << exporter->retryableOutputs().size();
+            app.exit(EXIT_FAILURE);
+            return;
+        }
+        // The fixture observes the failed attempt before restoring the destination.
+        if (state->requested != 0 || exporter->busy() || !QFileInfo::exists(ready_file))
+            return;
+        if (!dialog->property("opened").toBool()) {
+            if (!state->opening_dialog) {
+                auto* activity = visible_control(window->contentItem(), "exportActivityButton");
+                if (activity && activity->isEnabled()) {
+                    // Use the control's action across native title-bar hit testing.
+                    state->opening_dialog = QMetaObject::invokeMethod(activity, "clicked");
+                }
+            }
+            return;
+        }
+        const auto outputs = exporter->retryableOutputs();
+        const auto failures = std::ranges::count_if(outputs, [](const QVariant& row) {
+            return !row.toMap().value(QStringLiteral("destinationConflict")).toBool();
+        });
+        if (failures > 0 && click(*window, "retryFailedExportsButton")) {
+            state->requested = static_cast<int>(failures);
+            if (!exporter->busy())
+                app.exit(EXIT_FAILURE);
+        }
+    });
+    QObject::connect(exporter, &ExportController::exportFinished, &app,
+                     [&app, state](int completed, int failed, bool cancelled,
+                                   const QStringList& paths, const QStringList&) {
+        if (state->requested == 0)
+            return;
+        qInfo() << "SHADOW_EXPORT_RETRY" << state->requested << completed << failed << cancelled;
+        app.exit(completed == state->requested && failed == 0 && !cancelled
+                     && paths.size() == completed ? EXIT_SUCCESS : EXIT_FAILURE);
+    });
+    tick->start(30);
 }
 
 } // namespace DesktopSmoke

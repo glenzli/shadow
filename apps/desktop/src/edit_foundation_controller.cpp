@@ -11,11 +11,6 @@ constexpr int DEFAULT_TEMPERATURE_KELVIN = 5'500;
 constexpr int MIN_TINT = -150;
 constexpr int MAX_TINT = 150;
 constexpr int FOUNDATION_PREVIEW_THROTTLE_MS = 16;
-// Raw-white-balance interaction is admitted through the same warm immutable
-// source as every other live edit. Coalesce at display cadence; stale work is
-// cancelled by the preview scheduler rather than intentionally adding latency
-// to each slider sample.
-constexpr int RAW_WHITE_BALANCE_PREVIEW_THROTTLE_MS = 16;
 constexpr std::uint32_t RAW_WHITE_BALANCE_PICKER_PREVIEW_EDGE = 1'536U;
 
 [[nodiscard]] LocalizedUiMessage raw_white_balance_message(const char* const source) {
@@ -227,21 +222,19 @@ void EditController::foundationEdited(
     setFullResolutionState(false, false, 0);
     emit foundationChanged();
     setDirty(version_draft_ || grade_stack_ != committed_grade_stack_);
-    schedulePreview(
-        key.startsWith(QStringLiteral("raw_white_balance/"))
-            ? RAW_WHITE_BALANCE_PREVIEW_THROTTLE_MS
-            : FOUNDATION_PREVIEW_THROTTLE_MS
-    );
+    const auto gesture = currentPreviewGesture();
+    const bool white_balance_drag = key == QStringLiteral("raw_white_balance/temperature")
+        || key == QStringLiteral("raw_white_balance/tint");
+    // A real first drag value can enter the existing render queue immediately.
+    // The overview scheduler still holds subsequent frames for presentation.
+    const bool first_drag_frame = white_balance_drag && gesture != 0
+                                  && gesture != in_flight_preview_gesture_
+                                  && gesture != last_published_preview_gesture_;
+    schedulePreview(first_drag_frame ? 0 : FOUNDATION_PREVIEW_THROTTLE_MS);
 }
 
-void EditController::rawDenoiseEdited(
-    const QString& key,
-    const BackendGradeStack& before
-) {
-    recordWorkingTransition(
-        QStringLiteral("photo/raw_ai_denoise/%1").arg(key),
-        before
-    );
+void EditController::rawDenoiseEdited(const QString& key, const BackendGradeStack& before) {
+    recordWorkingTransition(QStringLiteral("photo/raw_ai_denoise/%1").arg(key), before);
     setFullResolutionState(false, false, 0);
     emit rawAiDenoiseRecipeChanged();
     emit foundationAiDenoiseChanged();

@@ -53,6 +53,8 @@ bool settled_preview(const QObject& workspace, const EditController& editor) {
 
 struct WhiteBalanceDrag {
     QPointer<QWindow> window;
+    QPointer<QQuickItem> slider_input;
+    QPointer<QQuickItem> handle_press;
     QPointF start;
     QPointF target;
     int steps = 0;
@@ -61,6 +63,8 @@ struct WhiteBalanceDrag {
     qint64 began_ms = 0;
     qint64 input_ms = 0;
     qint64 released_ms = -1;
+    qint64 first_authored_ms = -1;
+    int handle_release_step = -1;
     QString last_generation;
     QList<qint64> visible_ms;
 
@@ -101,17 +105,21 @@ struct WhiteBalanceDrag {
         start = slider->mapToScene(center);
         target = slider->mapToScene(QPointF(target_x, center.y()));
         window = slider->window();
+        slider_input = slider;
         last_generation = ready_generation(workspace);
         began_ms = now;
         input_ms = now;
         pointer_event(*window, QEvent::MouseButtonPress, start, now);
-        return slider->property("pressed").toBool()
-               || std::ranges::any_of(handle->childItems(), [](const QQuickItem* child) {
-                      return child->property("pressed").toBool();
-                  });
+        for (auto* child : handle->childItems()) {
+            if (child->property("pressed").toBool()) {
+                handle_press = child;
+                break;
+            }
+        }
+        return slider->property("pressed").toBool() || handle_press;
     }
 
-    void observe(const QObject& workspace, const qint64 now) {
+    void observe(const QObject& workspace, const EditController& editor, const qint64 now) {
         if (released_ms >= 0 || !window) {
             return;
         }
@@ -125,7 +133,18 @@ struct WhiteBalanceDrag {
         }
         input_ms = now;
         const auto position = start + (target - start) * (double(++steps) / pointer_steps);
+        const auto temperature = editor.foundationWhiteBalanceTemperature();
+        const auto tint = editor.foundationWhiteBalanceTint();
+        const auto at_camera = editor.foundationWhiteBalanceAtCameraValue();
         pointer_event(*window, QEvent::MouseMove, position, now);
+        if (handle_press && handle_release_step < 0 && !handle_press->property("pressed").toBool()) {
+            handle_release_step = steps;
+        }
+        if (first_authored_ms < 0 && (temperature != editor.foundationWhiteBalanceTemperature()
+                                     || tint != editor.foundationWhiteBalanceTint()
+                                     || at_camera != editor.foundationWhiteBalanceAtCameraValue())) {
+            first_authored_ms = now - began_ms;
+        }
         if (steps == pointer_steps) {
             released_ms = now;
             pointer_event(*window, QEvent::MouseButtonRelease, position, now);
@@ -190,7 +209,7 @@ void installRawWhiteBalanceSmokeHarness(
                 fail("inactive pointer window");
                 return;
             }
-            state->drag.observe(*workspace, now);
+            state->drag.observe(*workspace, editor, now);
             if (state->drag.released_ms < 0) {
                 return;
             }
@@ -223,7 +242,13 @@ void installRawWhiteBalanceSmokeHarness(
                                           : editor.foundationWhiteBalanceTint();
             if (std::abs(value - state->drag.target_value) > state->drag.value_tolerance
                 || editor.foundationWhiteBalanceAtCameraValue()
-                || state->drag.visible_ms.isEmpty()) {
+                || state->drag.visible_ms.isEmpty() || state->drag.first_authored_ms < 0) {
+                qWarning() << "RAW WB drag sample" << "value" << value << "target"
+                           << state->drag.target_value << "tolerance" << state->drag.value_tolerance
+                           << "first_value_ms" << state->drag.first_authored_ms << "visible_frames"
+                           << state->drag.visible_ms.size() << "handle_released_at_step"
+                           << state->drag.handle_release_step << "slider_enabled"
+                           << (state->drag.slider_input && state->drag.slider_input->isEnabled());
                 fail("the RAW drag did not update the control and present a preview during input");
                 return;
             }
@@ -231,6 +256,9 @@ void installRawWhiteBalanceSmokeHarness(
                     << state->drag.visible_ms << "input_ms"
                     << state->drag.released_ms - state->drag.began_ms << "release_to_settled_ms"
                     << now - state->drag.released_ms;
+            qInfo() << "RAW WB first frame" << (temperature ? "temperature" : "tint")
+                    << "press_to_value_ms" << state->drag.first_authored_ms
+                    << "value_to_visible_ms" << state->drag.visible_ms.front() - state->drag.first_authored_ms;
             state->initial_generation = ready_generation(*workspace);
         }
         if (state->stage == 1) {

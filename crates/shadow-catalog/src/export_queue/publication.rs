@@ -12,7 +12,7 @@ use crate::{
 use super::{
     model::{
         AdvanceExportItem, ExportItemId, ExportItemState, ExportPublication,
-        ExportPublicationOutcome, NewExportOutputReceipt, PausedExportOutput,
+        ExportPublicationOutcome, NewExportOutputReceipt, RetryableExportOutput,
     },
     row_codec::parse_platform,
     validation::{normalized_json_object, validate_receipt},
@@ -120,35 +120,52 @@ impl Catalog {
         Ok(true)
     }
 
-    /// Lists the destinations that require a user decision, newest first.
-    pub fn paused_export_outputs(&self) -> Result<Vec<PausedExportOutput>, CatalogError> {
+    /// Lists individual outputs that can be retried, newest first.
+    pub fn retryable_export_outputs(&self) -> Result<Vec<RetryableExportOutput>, CatalogError> {
         let mut statement = self.connection.prepare(
-            "SELECT id, output_platform, output_native_path, output_display_path
-             FROM export_items WHERE state = 'paused_conflict'
+            "SELECT id, output_platform, output_native_path, output_display_path,
+                    state = 'paused_conflict'
+             FROM export_items
+             WHERE (state = 'paused_conflict' OR (state = 'failed' AND error_retryable = 1))
+                 AND NOT EXISTS (SELECT 1 FROM export_publications WHERE item_id = export_items.id)
              ORDER BY updated_at_ms DESC, id",
         )?;
         let rows = statement.query_map([], |row| {
-            Ok(PausedExportOutput {
+            Ok(RetryableExportOutput {
                 item_id: read_id(row, 0)?,
                 output: read_output(row, 1)?,
+                destination_conflict: row.get(4)?,
             })
         })?;
         rows.collect::<Result<_, _>>().map_err(Into::into)
     }
 
-    /// Admits only the selected conflicted item and never releases it into the
-    /// general queue between the retry and worker claim.
-    pub fn claim_conflicted_export_item(
+    /// Admits only the requested output. The new attempt is claimed in the
+    /// same transaction, with its frozen source, Recipe, settings and path.
+    pub fn claim_retryable_export_item(
         &mut self,
         item_id: ExportItemId,
+        expected_state: ExportItemState,
         now_ms: i64,
     ) -> Result<super::model::ExportItemRecord, CatalogError> {
         let transaction = self.connection.transaction()?;
+        let item = export_item_in_transaction(&transaction, item_id)?
+            .ok_or(CatalogError::ExportItemNotFound(item_id))?;
+        let publication_pending: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM export_publications WHERE item_id = ?1)",
+            [item_id.as_bytes().as_slice()],
+            |row| row.get(0),
+        )?;
+        if !item.can_retry_output() || publication_pending {
+            return Err(CatalogError::InvalidExport(
+                "the export output is not eligible for a new attempt".into(),
+            ));
+        }
         transition_export_item_in_transaction(
             &transaction,
             &AdvanceExportItem {
                 item_id,
-                expected_state: ExportItemState::PausedConflict,
+                expected_state,
                 next_state: ExportItemState::Queued,
                 failure: None,
                 receipt: None,

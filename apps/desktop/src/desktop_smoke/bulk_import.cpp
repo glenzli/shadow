@@ -68,6 +68,7 @@ struct ImportObservation {
 
 constexpr std::array<qint64, 8> gap_limits{20, 32, 64, 128, 256, 512, 1024, 2048};
 constexpr std::array<int, 4> fixed_target_rows{288, 192, 96, 0};
+constexpr qint64 culling_report_deadline_ms = 90'000;
 
 QQuickItem* visible_grid(QQuickItem* root) {
     if (!root || !root->isVisible())
@@ -427,16 +428,19 @@ void startBulkImportLifecycle(
             }
             const auto expected =
                 qEnvironmentVariableIntValue("SHADOW_DESKTOP_BULK_EXPECTED_PHOTOS");
-            if (controller.scanning() || controller.refreshing() || controller.loadingMore()
+            const bool pending = controller.scanning() || controller.refreshing() || controller.loadingMore()
                 || controller.itemCount() < std::max(1, expected)
                 || (state->fixed_workload && state->step < 4)
                 || (*navigation && (*navigation)->active())
-                || (*burst && (*burst)->active())) {
+                || (*burst && (*burst)->active());
+            const bool timed_out = pending && *burst && elapsed > culling_report_deadline_ms;
+            if (pending && !timed_out) {
                 return;
             }
             const auto progress = controller.scanProgress();
             const bool success =
-                progress.value(QStringLiteral("phase")).toString() == QStringLiteral("completed")
+                !timed_out
+                && progress.value(QStringLiteral("phase")).toString() == QStringLiteral("completed")
                 && (state->culling_workload
                         ? state->first_thumbnail_ms >= 0 && state->picked_during_import
                         : (state->fixed_workload || state->first_embedded_ms >= 0)
@@ -458,6 +462,10 @@ void startBulkImportLifecycle(
                  QJsonArray{window ? window->width() : 0, window ? window->height() : 0}},
                 {QStringLiteral("device_pixel_ratio"), window ? window->devicePixelRatio() : 0},
                 {QStringLiteral("success"), success},
+                {QStringLiteral("timed_out"), timed_out},
+                {QStringLiteral("scan_phase"), progress.value(QStringLiteral("phase")).toString()},
+                {QStringLiteral("refreshing"), controller.refreshing()},
+                {QStringLiteral("loading_more"), controller.loadingMore()},
                 {QStringLiteral("first_rows_ms"), state->first_rows_ms},
                 {QStringLiteral("first_thumbnail_ready_ms"), state->first_thumbnail_ms},
                 {QStringLiteral("first_embedded_ready_ms"), state->first_embedded_ms},

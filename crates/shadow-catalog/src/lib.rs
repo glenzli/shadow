@@ -62,7 +62,7 @@ pub use export_queue::{
     ExportOutputReceiptId, ExportOutputReceiptRecord, ExportPresetId, ExportPresetRecord,
     ExportPresetRevisionId, ExportPresetRevisionRecord, ExportPublication,
     ExportPublicationOutcome, ExportQueueRecovery, ExportSettingsSource, MAX_EXPORT_JOB_PAGE_SIZE,
-    NewExportItem, NewExportOutputReceipt, PausedExportOutput,
+    NewExportItem, NewExportOutputReceipt, RetryableExportOutput,
 };
 pub use feedback::{FeedbackPage, LearningEvidencePage, MAX_FEEDBACK_PAGE_SIZE};
 pub use import_journal::{

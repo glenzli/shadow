@@ -71,18 +71,20 @@ impl DesktopSession {
         self.export_queue.finish_publication(item_id, attempt_count)
     }
 
-    pub(crate) fn paused_durable_export_outputs(
+    pub(crate) fn retryable_durable_export_outputs(
         &self,
-    ) -> AnyResult<Vec<ffi::FfiPausedExportOutput>> {
-        self.export_queue.paused_outputs()
+    ) -> AnyResult<Vec<ffi::FfiRetryableExportOutput>> {
+        self.export_queue.retryable_outputs()
     }
 
-    pub(crate) fn retry_paused_durable_export_output(
+    pub(crate) fn retry_durable_export_output(
         &self,
         item_id: &str,
+        destination_conflict: bool,
     ) -> AnyResult<ffi::FfiDurableExportItem> {
         Ok(claimed_item_or_empty(
-            self.export_queue.retry_paused_output(item_id)?,
+            self.export_queue
+                .retry_output(item_id, destination_conflict)?,
         ))
     }
 

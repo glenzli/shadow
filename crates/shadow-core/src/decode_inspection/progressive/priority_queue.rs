@@ -4,7 +4,7 @@
 use super::InspectionMessage;
 use shadow_domain::RepresentationId;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
@@ -15,7 +15,7 @@ const PRIORITY_BURST: usize = 8;
 #[derive(Debug, Default)]
 struct Visible {
     selected: Option<RepresentationId>,
-    representations: HashSet<RepresentationId>,
+    ranks: HashMap<RepresentationId, usize>,
 }
 
 /// One import's transient viewport hint. Replacing it never cancels durable work.
@@ -23,17 +23,18 @@ struct Visible {
 pub struct RefinementPriority(Arc<Mutex<Visible>>);
 
 impl RefinementPriority {
+    /// The viewport supplies on-screen representations before adjacent rows.
+    /// Keep that order even when file discovery enqueues them in a different order.
     pub fn replace(&self, selected: Option<RepresentationId>, visible: &[RepresentationId]) {
         let mut state = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.selected = selected;
-        state.representations = visible
-            .iter()
-            .take(MAX_VISIBLE_REFINEMENTS)
-            .copied()
-            .collect();
+        state.ranks.clear();
+        for (rank, id) in visible.iter().take(MAX_VISIBLE_REFINEMENTS).enumerate() {
+            state.ranks.entry(*id).or_insert(rank);
+        }
     }
 }
 
@@ -108,7 +109,7 @@ impl<Job> PriorityQueue<Job> {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let preferred = if state.priority_streak < PRIORITY_BURST
-                    && (visible.selected.is_some() || !visible.representations.is_empty())
+                    && (visible.selected.is_some() || !visible.ranks.is_empty())
                 {
                     let selected = visible.selected.and_then(|id| {
                         state
@@ -117,11 +118,16 @@ impl<Job> PriorityQueue<Job> {
                             .position(|job| (self.inspection)(job).request.representation_id == id)
                     });
                     selected.or_else(|| {
-                        state.jobs.iter().position(|job| {
-                            visible
-                                .representations
-                                .contains(&(self.inspection)(job).request.representation_id)
-                        })
+                        state
+                            .jobs
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, job)| {
+                                let id = (self.inspection)(job).request.representation_id;
+                                visible.ranks.get(&id).map(|rank| (rank, index))
+                            })
+                            .min()
+                            .map(|(_, index)| index)
                     })
                 } else {
                     None

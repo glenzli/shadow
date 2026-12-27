@@ -123,8 +123,8 @@ QStringList ExportController::errors() const {
     return errors_;
 }
 
-QVariantList ExportController::pausedOutputs() const {
-    return paused_outputs_;
+QVariantList ExportController::retryableOutputs() const {
+    return retryable_outputs_;
 }
 
 QVariantList ExportController::presets() const {
@@ -274,19 +274,41 @@ void ExportController::startExport(
     emit busyChanged();
 }
 
-void ExportController::retryPausedOutput(const QString& item_id) {
-    if (busy() || profile_switch_pending_ || item_id.isEmpty()) {
+void ExportController::retryOutput(const QString& item_id) {
+    for (const auto& value : retryable_outputs_) {
+        const auto output = value.toMap();
+        if (output.value(QStringLiteral("itemId")).toString() == item_id) {
+            startRetry({item_id}, output.value(QStringLiteral("destinationConflict")).toBool());
+            return;
+        }
+    }
+}
+
+void ExportController::retryFailedOutputs() {
+    QStringList item_ids;
+    for (const auto& value : retryable_outputs_) {
+        const auto output = value.toMap();
+        if (!output.value(QStringLiteral("destinationConflict")).toBool()) {
+            item_ids.push_back(output.value(QStringLiteral("itemId")).toString());
+        }
+    }
+    startRetry(item_ids, false);
+}
+
+void ExportController::startRetry(const QStringList& item_ids, const bool destination_conflict) {
+    if (busy() || profile_switch_pending_ || item_ids.isEmpty()) {
         return;
     }
     const auto report_progress = beginTask(
         export_message(QT_TRANSLATE_NOOP("ExportController", "Retrying export…")),
-        1
+        checked_export_count(item_ids.size())
     );
     watcher_.setFuture(
         QtConcurrent::run(
-            ExportTaskRunner::retryPausedExport,
+            ExportTaskRunner::retryExports,
             export_backend_,
-            item_id,
+            item_ids,
+            destination_conflict,
             cancellation_token_,
             report_progress,
             pause_token_
@@ -367,9 +389,9 @@ void ExportController::finishExport() {
         std::min(result.requested, result.completed + result.failed + result.cancelled_items);
     total_count_ = result.requested;
     errors_ = result.errors;
-    if (result.paused_outputs && *result.paused_outputs != paused_outputs_) {
-        paused_outputs_ = *result.paused_outputs;
-        emit pausedOutputsChanged();
+    if (result.retryable_outputs && *result.retryable_outputs != retryable_outputs_) {
+        retryable_outputs_ = *result.retryable_outputs;
+        emit retryableOutputsChanged();
     }
     const bool was_cancelling = cancellation_requested_;
     cancellation_requested_ = false;
@@ -384,7 +406,7 @@ void ExportController::finishExport() {
         setStatusMessage(export_message(QT_TRANSLATE_NOOP(
             "ExportController", "Move or rename the existing file, then retry."
         )));
-    } else if (result.recovered_on_startup && result.requested == 0 && paused_outputs_.isEmpty()) {
+    } else if (result.recovered_on_startup && result.requested == 0 && retryable_outputs_.isEmpty()) {
         setStatusMessage(
             export_message(QT_TRANSLATE_NOOP("ExportController", "No unfinished exports"))
         );
@@ -392,10 +414,10 @@ void ExportController::finishExport() {
         setStatusMessage(
             export_message(QT_TRANSLATE_NOOP("ExportController", "Resuming exports paused"))
         );
-    } else if (result.recovered_on_startup && !paused_outputs_.isEmpty()) {
+    } else if (result.recovered_on_startup && !retryable_outputs_.isEmpty()) {
         setStatusMessage(export_message(
             QT_TRANSLATE_NOOP("ExportController", "Resumed %1 files · %2 need attention"),
-            {result.completed, paused_outputs_.size()}
+            {result.completed, retryable_outputs_.size()}
         ));
     } else if (result.recovered_on_startup && result.failed == 0) {
         setStatusMessage(export_message(
@@ -415,7 +437,7 @@ void ExportController::finishExport() {
     } else if (result.paused_conflicts > 0) {
         setStatusMessage(export_message(
             QT_TRANSLATE_NOOP("ExportController", "Exported %1 files · %2 need attention"),
-            {result.completed, result.paused_conflicts}
+            {result.completed, result.failed}
         ));
     } else if (result.failed == 0) {
         setStatusMessage(export_message(

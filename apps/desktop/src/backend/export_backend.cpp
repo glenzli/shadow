@@ -290,12 +290,13 @@ BackendDurableExportRecovery ExportBackend::recoverDurableExportQueue() const {
     };
 }
 
-QVariantList ExportBackend::pausedExportOutputs() const {
+QVariantList ExportBackend::retryableExportOutputs() const {
     QVariantList result;
-    for (const auto& item : session_->paused_durable_export_outputs()) {
+    for (const auto& item : session_->retryable_durable_export_outputs()) {
         result.push_back(QVariantMap{
             {QStringLiteral("itemId"), qstring(item.item_id)},
             {QStringLiteral("path"), native_path_input::qstring(item.output_path)},
+            {QStringLiteral("destinationConflict"), item.destination_conflict},
         });
     }
     return result;
@@ -321,8 +322,10 @@ backend_claim(const shadow::desktop::FfiDurableExportItem& item) {
 }
 
 std::optional<BackendDurableExportItem>
-ExportBackend::retryPausedExportOutput(const QString& item_id) const {
-    return backend_claim(session_->retry_paused_durable_export_output(item_id.toStdString()));
+ExportBackend::retryExportOutput(const QString& item_id, const bool destination_conflict) const {
+    return backend_claim(
+        session_->retry_durable_export_output(item_id.toStdString(), destination_conflict)
+    );
 }
 
 std::optional<BackendDurableExportItem> ExportBackend::claimNextDurableExportItem() const {

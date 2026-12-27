@@ -8,6 +8,7 @@
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QUrl>
 #include <QVector>
 #include <QWheelEvent>
 
@@ -30,6 +31,9 @@ constexpr qint64 timeout_ms = 12'000;
 
 struct GridSample {
     int cards = 0;
+    int with_source = 0;
+    int loading = 0;
+    int failed = 0;
     int ready = 0;
     QQuickItem* first_card = nullptr;
     QPointF first_position;
@@ -52,7 +56,11 @@ GridSample sample_grid(QQuickItem& grid) {
         if (!grid.boundingRect().contains(position))
             continue;
         ++sample.cards;
-        if (item->property("status").toInt() != 1)
+        const auto status = item->property("status").toInt();
+        sample.with_source += !item->property("source").toUrl().isEmpty();
+        sample.loading += status == 2;
+        sample.failed += status == 3;
+        if (status != 1)
             continue;
         ++sample.ready;
         if (sample.first_card != nullptr
@@ -112,8 +120,15 @@ void mark(QQuickWindow& window) {
 }
 
 QJsonObject viewport_sample(qreal y, const GridSample& sample, qint64 elapsed) {
-    return {{QStringLiteral("y_px"), y}, {QStringLiteral("cards"), sample.cards},
-            {QStringLiteral("ready"), sample.ready}, {QStringLiteral("after_ms"), elapsed}};
+    return {
+        {QStringLiteral("y_px"), y},
+        {QStringLiteral("cards"), sample.cards},
+        {QStringLiteral("with_source"), sample.with_source},
+        {QStringLiteral("loading"), sample.loading},
+        {QStringLiteral("failed"), sample.failed},
+        {QStringLiteral("ready"), sample.ready},
+        {QStringLiteral("after_ms"), elapsed}
+    };
 }
 
 } // namespace
@@ -128,6 +143,7 @@ bool CullingBurst::scrolledDuringImport() const noexcept { return scrolled_durin
 QJsonObject CullingBurst::metrics() const {
     return {{QStringLiteral("success"), passed()},
             {QStringLiteral("first_viewport_80_ms"), first_viewport_ms_},
+            {QStringLiteral("first_viewport_samples"), first_viewport_samples_},
             {QStringLiteral("wheel_samples"), wheel_samples_},
             {QStringLiteral("full_viewport_samples"), viewport_samples_},
             {QStringLiteral("arrow_interval_ms"), key_interval_ms},
@@ -165,7 +181,14 @@ void CullingBurst::observe(
         const auto sample = sample_grid(*grid);
         const auto y = grid->property("contentY").toReal();
         if (stage_ == Stage::FirstViewport) {
-            if (first_viewport_ms_ < 0 && sample.filled())
+            const bool first_filled = first_viewport_ms_ < 0 && sample.filled();
+            if (first_filled
+                || (first_viewport_ms_ < 0 && now >= next_first_viewport_sample_ms_
+                    && first_viewport_samples_.size() < 128)) {
+                first_viewport_samples_.append(viewport_sample(y, sample, now));
+                next_first_viewport_sample_ms_ = now + 250;
+            }
+            if (first_filled)
                 first_viewport_ms_ = now;
             const auto available = grid->property("contentHeight").toReal() - y - grid->height();
             if (first_viewport_ms_ < 0 || rows < 45 || available < 3 * grid->height()) {

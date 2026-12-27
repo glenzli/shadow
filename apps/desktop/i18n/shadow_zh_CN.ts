@@ -4019,12 +4019,24 @@ R %2 · G %3 · B %4</translation>
 <context>
     <name>ExportDialog</name>
     <message>
+        <source>Export failed</source>
+        <translation>导出失败</translation>
+    </message>
+    <message>
+        <source>Name conflict</source>
+        <translation>文件名冲突</translation>
+    </message>
+    <message>
         <source>Pending exports</source>
         <translation>待继续的导出</translation>
     </message>
     <message>
         <source>Retry</source>
         <translation>重试</translation>
+    </message>
+    <message>
+        <source>Retry failed outputs</source>
+        <translation>重试失败的输出</translation>
     </message>
     <message>
         <location filename="../qml/ExportDialog.qml" line="245"/>

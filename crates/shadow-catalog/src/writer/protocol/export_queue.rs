@@ -3,9 +3,9 @@
 use std::sync::mpsc::SyncSender;
 
 use crate::{
-    AdvanceExportItem, CatalogError, EnqueueExportJob, ExportItemId, ExportItemRecord, ExportJobId,
-    ExportJobProgress, ExportJobRecord, ExportOutputReceiptRecord, ExportPublication,
-    ExportPublicationOutcome, ExportQueueRecovery, PausedExportOutput,
+    AdvanceExportItem, CatalogError, EnqueueExportJob, ExportItemId, ExportItemRecord,
+    ExportItemState, ExportJobId, ExportJobProgress, ExportJobRecord, ExportOutputReceiptRecord,
+    ExportPublication, ExportPublicationOutcome, ExportQueueRecovery, RetryableExportOutput,
 };
 
 pub(in crate::writer) enum ExportQueueMessage {
@@ -54,9 +54,10 @@ pub(in crate::writer) enum ExportQueueMessage {
         i64,
         SyncSender<Result<bool, CatalogError>>,
     ),
-    PausedOutputs(SyncSender<Result<Vec<PausedExportOutput>, CatalogError>>),
-    ClaimConflict(
+    RetryableOutputs(SyncSender<Result<Vec<RetryableExportOutput>, CatalogError>>),
+    ClaimRetryable(
         ExportItemId,
+        ExportItemState,
         i64,
         SyncSender<Result<ExportItemRecord, CatalogError>>,
     ),

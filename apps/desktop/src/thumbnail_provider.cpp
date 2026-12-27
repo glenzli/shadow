@@ -133,8 +133,8 @@ ThumbnailProvider::ThumbnailProvider(
 )
     : backend_(std::move(backend)),
       model_(model) {
-    // Slow inspection previews have their own worker so the compact images
-    // for browsing can continue to load when a large JPEG is in progress.
+    // Keep compact browsing requests independent of the sharper grid layer.
+    // A Retina grid upgrade can occupy a decoder while the screen still has blanks.
     thumbnail_workers_.setMaxThreadCount(3);
     large_preview_worker_.setMaxThreadCount(1);
     prefetch_workers_.setMaxThreadCount(2);
@@ -241,8 +241,10 @@ QQuickImageResponse* ThumbnailProvider::requestImageResponse(
         }
     }
     const int edge = std::max(requested_size.width(), requested_size.height());
-    auto& pool = edge > 0 && edge <= gallery_preview_edge ? thumbnail_workers_ : large_preview_worker_;
-    const int priority = edge > 0 && edge <= compact_preview_edge ? 1 : 0;
+    const bool compact = edge > 0 && edge <= compact_preview_edge;
+    auto& pool = compact ? thumbnail_workers_ : large_preview_worker_;
+    // A user opening a full preview should jump ahead of pending grid upgrades.
+    const int priority = edge > gallery_preview_edge || edge <= 0 ? 1 : 0;
     pool.start(QRunnable::create([this, id, requested_size, response] {
         response->complete(loadImage(id, nullptr, requested_size, &response->cancelled));
     }), priority);

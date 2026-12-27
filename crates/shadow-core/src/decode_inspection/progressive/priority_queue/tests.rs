@@ -30,7 +30,7 @@ fn pop_id(queue: &PriorityQueue<InspectionMessage>) -> RepresentationId {
 }
 
 #[test]
-fn selected_then_visible_then_fifo_preserves_every_job() {
+fn selected_then_viewport_order_then_fifo_preserves_every_job() {
     let ids = (0..5)
         .map(|_| RepresentationId::new_v7())
         .collect::<Vec<_>>();
@@ -39,11 +39,11 @@ fn selected_then_visible_then_fifo_preserves_every_job() {
     for id in &ids {
         assert!(queue.push(job(*id)).is_ok());
     }
-    priority.replace(Some(ids[4]), &[ids[2], ids[3]]);
+    priority.replace(Some(ids[4]), &[ids[3], ids[2], ids[3]]);
     queue.close();
     assert_eq!(
         (0..5).map(|_| pop_id(&queue)).collect::<Vec<_>>(),
-        vec![ids[4], ids[2], ids[3], ids[0], ids[1]]
+        vec![ids[4], ids[3], ids[2], ids[0], ids[1]]
     );
     assert!(queue.pop().is_none());
 }
@@ -93,7 +93,7 @@ fn hints_are_bounded_and_cancelled_admission_keeps_its_completion_owner() {
         .collect::<Vec<_>>();
     priority.replace(None, &ids);
     assert_eq!(
-        priority.0.lock().unwrap().representations.len(),
+        priority.0.lock().unwrap().ranks.len(),
         MAX_VISIBLE_REFINEMENTS
     );
     let queue = queue(&priority);

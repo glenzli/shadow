@@ -101,10 +101,13 @@ void installDesktopSmokeHarness(
     }
 
     const auto reference_delivery = qEnvironmentVariable("SHADOW_DESKTOP_REFERENCE_DELIVERY_DIR");
+    const auto retry_ready_file = qEnvironmentVariable("SHADOW_DESKTOP_EXPORT_RETRY_READY_FILE");
     if (!reference_delivery.isEmpty()) {
         DesktopSmoke::startReferenceDelivery(
             application, engine, controller, editor, reference_delivery
         );
+    } else if (!retry_ready_file.isEmpty()) {
+        DesktopSmoke::startFailedExportRetry(application, engine, retry_ready_file);
     } else if (qEnvironmentVariableIsSet("SHADOW_DESKTOP_REMOTE_LIBRARY_SMOKE")) {
         DesktopSmoke::startRemoteLibraryLifecycle(application, engine, controller);
     } else if (map_workspace_smoke) {

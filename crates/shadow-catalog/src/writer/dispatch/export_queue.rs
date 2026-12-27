@@ -43,11 +43,12 @@ pub(super) fn run_export_queue_message(catalog: &mut Catalog, message: ExportQue
             let _ = response
                 .send(catalog.resolve_export_publication(item_id, attempt, outcome, now_ms));
         }
-        ExportQueueMessage::PausedOutputs(response) => {
-            let _ = response.send(catalog.paused_export_outputs());
+        ExportQueueMessage::RetryableOutputs(response) => {
+            let _ = response.send(catalog.retryable_export_outputs());
         }
-        ExportQueueMessage::ClaimConflict(item_id, now_ms, response) => {
-            let _ = response.send(catalog.claim_conflicted_export_item(item_id, now_ms));
+        ExportQueueMessage::ClaimRetryable(item_id, expected_state, now_ms, response) => {
+            let _ =
+                response.send(catalog.claim_retryable_export_item(item_id, expected_state, now_ms));
         }
         ExportQueueMessage::Cancel(job_id, now_ms, response) => {
             let _ = response.send(catalog.cancel_export_job(job_id, now_ms));

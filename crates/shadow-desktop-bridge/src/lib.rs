@@ -2536,9 +2536,10 @@ mod ffi {
     }
 
     #[derive(Debug)]
-    struct FfiPausedExportOutput {
+    struct FfiRetryableExportOutput {
         item_id: String,
         output_path: FfiNativePath,
+        destination_conflict: bool,
     }
 
     /// Product RAW DNG is encoded and atomically published in Rust so the
@@ -3581,12 +3582,13 @@ mod ffi {
             item_id: &str,
             attempt_count: u32,
         ) -> Result<()>;
-        fn paused_durable_export_outputs(
+        fn retryable_durable_export_outputs(
             self: &DesktopSession,
-        ) -> Result<Vec<FfiPausedExportOutput>>;
-        fn retry_paused_durable_export_output(
+        ) -> Result<Vec<FfiRetryableExportOutput>>;
+        fn retry_durable_export_output(
             self: &DesktopSession,
             item_id: &str,
+            destination_conflict: bool,
         ) -> Result<FfiDurableExportItem>;
         fn fail_durable_export_item(
             self: &DesktopSession,

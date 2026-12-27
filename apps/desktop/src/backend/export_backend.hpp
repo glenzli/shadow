@@ -89,9 +89,9 @@ class ExportBackend final {
         const QString& settings_json
     ) const;
     [[nodiscard]] BackendDurableExportRecovery recoverDurableExportQueue() const;
-    [[nodiscard]] QVariantList pausedExportOutputs() const;
+    [[nodiscard]] QVariantList retryableExportOutputs() const;
     [[nodiscard]] std::optional<BackendDurableExportItem>
-    retryPausedExportOutput(const QString& item_id) const;
+    retryExportOutput(const QString& item_id, bool destination_conflict) const;
     [[nodiscard]] std::optional<BackendDurableExportItem> claimNextDurableExportItem() const;
     [[nodiscard]] std::shared_ptr<RasterRun> beginRasterRun() const;
     [[nodiscard]] BackendExportReceipt executeDurableExportItem(

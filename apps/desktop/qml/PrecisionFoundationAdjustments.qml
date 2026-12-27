@@ -68,6 +68,7 @@ ColumnLayout {
 
         ShadowSlider {
             objectName: "foundationWhiteBalanceTemperatureSlider"
+            startDragOnHorizontalEdit: true
             visible: !foundation.editor.foundationWhiteBalanceAtCameraValue
                 || foundation.editor.foundationWhiteBalanceCameraValueAvailable
             enabled: visible && foundation.editor.active
@@ -99,6 +100,7 @@ ColumnLayout {
 
         ShadowSlider {
             objectName: "foundationWhiteBalanceTintSlider"
+            startDragOnHorizontalEdit: true
             visible: !foundation.editor.foundationWhiteBalanceAtCameraValue
                 || foundation.editor.foundationWhiteBalanceCameraValueAvailable
             enabled: visible && foundation.editor.active

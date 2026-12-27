@@ -171,14 +171,15 @@ void version_contract(
             && read(plan.targets[0].output_path) == published_bytes,
         "a destination occupied after planning pauses the item and preserves its contents"
     );
-    require(conflict.paused_outputs && conflict.paused_outputs->size() == 1, "one paused output");
-    const auto pending = conflict.paused_outputs->front().toMap();
+    require(conflict.retryable_outputs && conflict.retryable_outputs->size() == 1, "one paused output");
+    const auto pending = conflict.retryable_outputs->front().toMap();
     const QString retry_id = pending.value("itemId").toString();
     require(pending.value("path") == plan.targets[0].output_path, "frozen retry destination");
     const auto retry = [&] {
-        return ExportTaskRunner::retryPausedExport(
+        return ExportTaskRunner::retryExports(
             backend,
-            retry_id,
+            {retry_id},
+            true,
             std::make_shared<std::atomic_bool>(false),
             [](int, int, int, int, const QString&) {},
             std::make_shared<std::atomic_bool>(false)
@@ -189,7 +190,7 @@ void version_contract(
     require(QFile::rename(plan.targets[0].output_path, parked_path), "move the blocking file");
     const auto retried = retry();
     require(
-        retried.completed == 1 && retried.paused_outputs && retried.paused_outputs->isEmpty()
+        retried.completed == 1 && retried.retryable_outputs && retried.retryable_outputs->isEmpty()
             && read(plan.targets[0].output_path) == published_bytes
             && read(parked_path) == published_bytes,
         "retry publishes only the original version at its original destination"
@@ -376,6 +377,68 @@ void multi_output_contract(const QDir& folder, const QString& source) {
             && !QFileInfo::exists(retry.targets[2].output_path),
         "cancel preserves the published file and cancels both remaining specifications"
     );
+
+    auto retry_plan = ExportTargetPlan::prepareOutputs({selected(first)}, folder, outputs);
+    const auto offline = folder.filePath("offline-destination");
+    for (qsizetype i = 1; i < retry_plan.targets.size(); ++i) {
+        auto& target = retry_plan.targets[i];
+        target.output_path = QDir(offline).filePath(QFileInfo(target.output_path).fileName());
+    }
+    cancellation->store(false);
+    const auto failed = ExportTaskRunner::runDurableExport(
+        backend,
+        retry_plan.targets,
+        request,
+        false,
+        cancellation,
+        [](int, int, int, int, const QString&) {}
+    );
+    require(
+        failed.completed == 1 && failed.failed == 2 && failed.retryable_outputs,
+        "an unavailable destination preserves the successful specification"
+    );
+    const auto untouched_bytes = read(retry_plan.targets[0].output_path);
+    const auto original_receipt =
+        QJsonDocument::fromJson(failed.receipts[0].receipt_json.toUtf8()).object();
+    backend.reset();
+    session.reset();
+    session.emplace(open());
+    backend = std::make_shared<ExportBackend>(**session);
+    const auto pending = backend->retryableExportOutputs();
+    require(pending.size() == 2, "both failed output identities survive reopening the catalog");
+    QStringList to_retry;
+    for (const auto& value : pending) {
+        const auto item = value.toMap();
+        require(
+            !item.value("destinationConflict").toBool(),
+            "I/O failures are distinct from conflicts"
+        );
+        to_retry.push_back(item.value("itemId").toString());
+    }
+    require(QDir().mkpath(offline), "restore the failed output destination");
+    const auto retried = ExportTaskRunner::retryExports(
+        backend,
+        to_retry,
+        false,
+        cancellation,
+        [](int, int, int, int, const QString&) {},
+        {}
+    );
+    require(
+        retried.requested == 2 && retried.completed == 2 && retried.failed == 0
+            && retried.retryable_outputs && retried.retryable_outputs->isEmpty()
+            && backend->durableExportProgress(failed.job_id).completed == 3
+            && read(retry_plan.targets[0].output_path) == untouched_bytes,
+        "retry executes only the failed specifications and preserves the published file"
+    );
+    for (const auto& file : retried.receipts) {
+        const auto delivered = QJsonDocument::fromJson(file.receipt_json.toUtf8()).object();
+        require(
+            QFileInfo(file.destination_path).absolutePath() == offline
+                && delivered["recipeCommitId"] == original_receipt["recipeCommitId"],
+            "every retried file uses the original destination and frozen Recipe"
+        );
+    }
 }
 
 void contracts() {

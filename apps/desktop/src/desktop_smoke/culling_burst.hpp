@@ -25,6 +25,7 @@ class CullingBurst final {
 
     Stage stage_ = Stage::FirstViewport;
     qint64 first_viewport_ms_ = -1;
+    qint64 next_first_viewport_sample_ms_ = 0;
     qint64 due_ms_ = 0;
     qint64 last_input_ms_ = 0;
     qint64 last_key_ready_ms_ = -1;
@@ -40,6 +41,7 @@ class CullingBurst final {
     QString last_selection_;
     QSet<QString> requested_marks_;
     QSet<QString> committed_marks_;
+    QJsonArray first_viewport_samples_;
     QJsonArray wheel_samples_;
     QJsonArray viewport_samples_;
     QJsonArray handlers_ms_;

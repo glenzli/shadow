@@ -27,6 +27,7 @@ Slider {
     // inline sliders in toolbars and settings keep their existing key model.
     property bool adjustmentFocusTarget: false
     property bool handleDragActive: false
+    property bool startDragOnHorizontalEdit: false
 
     readonly property real logicalNeutralPosition: to === from
         ? 0 : Math.max(0, Math.min(1, (neutralValue - from) / (to - from)))
@@ -218,10 +219,8 @@ Slider {
             ColorAnimation { duration: 80 }
         }
 
-        // A thumb press by itself deliberately does not start an adjustment,
-        // leaving Qt's double-click recognizer intact. Once movement crosses
-        // the drag threshold this area emits one explicit edit gesture and
-        // updates the Slider's public value/moved contract.
+        // The thumb starts one gesture after meaningful movement and leaves
+        // an ordinary click available to the double-click recognizer.
         MouseArea {
             id: handleMouse
 
@@ -258,13 +257,14 @@ Slider {
                 if (!pressed)
                     return
                 const point = pointInControl(mouse)
-                if (!control.handleDragActive) {
+                const starting = !control.handleDragActive
+                if (starting) {
                     const dx = point.x - pressPoint.x
                     const dy = point.y - pressPoint.y
-                    if (Math.sqrt(dx * dx + dy * dy) < 4)
+                    const moved = control.startDragOnHorizontalEdit
+                        ? Math.abs(dx) >= 1 : Math.sqrt(dx * dx + dy * dy) >= 4
+                    if (!moved)
                         return
-                    control.handleDragActive = true
-                    control.handleDragStarted()
                 }
 
                 const travel = control.availableWidth - handleItem.width
@@ -283,8 +283,15 @@ Slider {
                         (nextValue - control.from) / control.stepSize)
                         * control.stepSize
                 }
-                control.editValue(Math.max(control.from, Math.min(
-                    control.to, nextValue)))
+                nextValue = Math.max(control.from, Math.min(control.to, nextValue))
+                if (starting) {
+                    if (control.startDragOnHorizontalEdit
+                            && Math.abs(nextValue - control.value) < 0.0000001)
+                        return
+                    control.handleDragActive = true
+                    control.handleDragStarted()
+                }
+                control.editValue(nextValue)
             }
 
             onReleased: finishDrag()

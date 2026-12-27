@@ -161,21 +161,36 @@ Popup {
             Layout.rightMargin: 20
             Layout.topMargin: 8
             Layout.bottomMargin: 8
-            visible: dialog.exportController.pausedOutputs.length > 0
+            visible: dialog.exportController.retryableOutputs.length > 0
             spacing: 5
 
-            Label {
-                text: qsTr("Pending exports")
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fontSection
-                font.weight: Font.DemiBold
+            RowLayout {
+                Layout.fillWidth: true
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Pending exports")
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontSection
+                    font.weight: Font.DemiBold
+                }
+
+                ShadowButton {
+                    objectName: "retryFailedExportsButton"
+                    text: qsTr("Retry failed outputs")
+                    compact: true
+                    visible: dialog.exportController.retryableOutputs.some(
+                        output => !output.destinationConflict)
+                    enabled: !dialog.exportController.busy
+                    onClicked: dialog.exportController.retryFailedOutputs()
+                }
             }
 
             ListView {
                 id: pendingOutputs
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(3, count) * 32
-                model: dialog.exportController.pausedOutputs
+                model: dialog.exportController.retryableOutputs
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
@@ -199,12 +214,19 @@ Popup {
                         ToolTip.text: text
                     }
 
+                    Label {
+                        text: pendingRow.modelData.destinationConflict
+                            ? qsTr("Name conflict") : qsTr("Export failed")
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.fontMeta
+                    }
+
                     ShadowButton {
-                        objectName: "retryPausedExportButton"
+                        objectName: "retryExportOutputButton"
                         text: qsTr("Retry")
                         compact: true
                         enabled: !dialog.exportController.busy
-                        onClicked: dialog.exportController.retryPausedOutput(pendingRow.modelData.itemId)
+                        onClicked: dialog.exportController.retryOutput(pendingRow.modelData.itemId)
                     }
                 }
             }

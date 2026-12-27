@@ -1222,6 +1222,9 @@ admission, background execution, preset persistence, and backend publication:
   writers remove their staging files. Unsupported exclusive publication fails without an overwrite
   fallback. Encoded length and SHA-256 are recorded before publication. Reopening the library
   verifies an already published output before restoring its receipt.
+  The export activity dialog offers a Retry action per recoverable output and a batch action for
+  failed outputs. The retry worker claims those item identities with their frozen Recipe and
+  preset. Completed items and their output receipts stay published while the requested items run.
 
 `DesktopBackend` composes that export component with the shared session but does not forward its
 workflow operations. [`tests/backend_export_contract_test.cpp`](tests/backend_export_contract_test.cpp)
