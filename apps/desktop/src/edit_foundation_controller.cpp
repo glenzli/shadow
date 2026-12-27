@@ -1,4 +1,5 @@
 #include "edit_controller.hpp"
+#include "edit_performance_diagnostics.hpp"
 
 #include <cstdint>
 #include <exception>
@@ -215,6 +216,10 @@ void EditController::foundationEdited(
     const QString& key,
     const BackendGradeStack& before
 ) {
+    const bool white_balance_drag = key == QStringLiteral("raw_white_balance/temperature")
+        || key == QStringLiteral("raw_white_balance/tint");
+    if (white_balance_drag && currentPreviewGesture() != 0)
+        log_edit_preview_phase("white-balance-value", render_revision_ + 1);
     recordWorkingTransition(
         QStringLiteral("photo/foundation/%1").arg(key),
         before
@@ -223,8 +228,6 @@ void EditController::foundationEdited(
     emit foundationChanged();
     setDirty(version_draft_ || grade_stack_ != committed_grade_stack_);
     const auto gesture = currentPreviewGesture();
-    const bool white_balance_drag = key == QStringLiteral("raw_white_balance/temperature")
-        || key == QStringLiteral("raw_white_balance/tint");
     // A real first drag value can enter the existing render queue immediately.
     // The overview scheduler still holds subsequent frames for presentation.
     const bool first_drag_frame = white_balance_drag && gesture != 0

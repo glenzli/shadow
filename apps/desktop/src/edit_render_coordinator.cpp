@@ -86,6 +86,10 @@ void EditController::requestBeforePreview() {
 
 void EditController::finishPreviewTask() {
     EditPreviewTaskResult result = preview_watcher_.result();
+    if (result.generation.policy == EditPreviewPolicy::Interactive) {
+        log_edit_preview_phase("worker-result", result.generation.current_revision,
+                               result.generation.render_token);
+    }
     if (result.generation.policy == EditPreviewPolicy::Settled) {
         log_edit_performance_checkpoint(
             "settled-preview-task-finished",
@@ -219,6 +223,8 @@ void EditController::finishPreviewTask() {
                 next_interactive_preview_.setRemainingTime(
                     INTERACTIVE_FRAME_HOLD_MS, Qt::PreciseTimer
                 );
+                log_edit_preview_phase("frame-published", result.generation.current_revision,
+                                       result.generation.render_token);
             }
             emit previewSourceChanged();
             if (accepted) {
@@ -425,6 +431,8 @@ void EditController::startPreviewRender() {
     }
     setStatusMessage(edit_message(QT_TRANSLATE_NOOP(
         "EditController", "Rendering preview…")));
+    if (interactive)
+        log_edit_preview_phase("dispatched", generation.current_revision, generation.render_token);
     preview_watcher_.setFuture(QtConcurrent::run(
         EditTaskRunner::renderPreview,
         backend_,
@@ -514,7 +522,14 @@ void EditController::schedulePreview(const int delay_ms) {
     // Mark current work unsettled before invalidating the Before URL: QML may
     // synchronously request it again from the source-change notification.
     refreshBeforePreviewContext();
+    const auto gesture = currentPreviewGesture();
+    const bool first_interactive_frame =
+        delay_ms == 0 && gesture != 0 && gesture != last_published_preview_gesture_;
+    if (first_interactive_frame)
+        log_edit_preview_phase("first-frame-before-histogram", render_revision_);
     markHistogramUpdating(EditPreviewKind::Current);
+    if (first_interactive_frame)
+        log_edit_preview_phase("first-frame-histogram-updating", render_revision_);
     scheduleDetailRefreshForRecipeEdit(delay_ms);
     if (current_rendering_ || before_rendering_) {
         preview_queued_ = true;

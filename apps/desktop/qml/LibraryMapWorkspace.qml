@@ -53,7 +53,7 @@ Item {
             mapWorkspace.libraryContext.controller.photoInspectionBusy
         metadataFailed:
             mapWorkspace.libraryContext.controller.photoInspectionFailed
-        fields: metadataPresentation.metadataFields()
+        fieldPresentation: metadataPresentation
         onRetryRequested:
             mapWorkspace.libraryContext.controller.retryPhotoInspection()
     }

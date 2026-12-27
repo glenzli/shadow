@@ -19,6 +19,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 
 namespace DesktopSmoke {
@@ -62,6 +63,18 @@ bool click(QQuickWindow& window, const QString& name) {
     return true;
 }
 
+bool set_checked(QQuickWindow& window, const QString& name, bool checked) {
+    auto* item = visible_control(window.contentItem(), name);
+    if (!item)
+        return false;
+    if (item->property("checked").toBool() == checked)
+        return true;
+    if (!item->isEnabled() || !QMetaObject::invokeMethod(item, "click", Qt::DirectConnection))
+        return false;
+    item = visible_control(window.contentItem(), name);
+    return item && item->property("checked").toBool() == checked;
+}
+
 class ReferenceDelivery final : public QObject {
   public:
     ReferenceDelivery(
@@ -87,7 +100,7 @@ class ReferenceDelivery final : public QObject {
             return;
         }
         connect(exporter_, &ExportController::exportFinished, this, &ReferenceDelivery::delivered);
-        connect(&tick_, &QTimer::timeout, this, &ReferenceDelivery::step);
+        connect(&tick_, &QTimer::timeout, this, &ReferenceDelivery::measureTick);
         timer_.start();
         tick_.start(30);
     }
@@ -110,8 +123,18 @@ class ReferenceDelivery final : public QObject {
         IncludePng,
         DropFullJpeg,
         StartExport,
-        Delivery
+        Delivery,
+        Count
     };
+
+    static const char* stageName(Stage stage) {
+        static constexpr std::array<const char*, static_cast<size_t>(Stage::Count)> names{
+            "import", "cull", "decision", "open-reference", "develop", "copy", "copy-settings",
+            "review", "apply", "match", "undo-lighting", "export-presets", "include-web",
+            "include-png", "drop-full-jpeg", "start-export", "delivery"
+        };
+        return names.at(static_cast<size_t>(stage));
+    }
 
     void fail(const char* message) {
         qCritical() << "Reference delivery stage" << static_cast<int>(stage_) << message
@@ -124,7 +147,8 @@ class ReferenceDelivery final : public QObject {
     bool select(const QVariantMap&, Qt::KeyboardModifier modifier = Qt::NoModifier);
     bool decide();
     bool decided() const;
-    void step();
+    void measureTick();
+    void step(qint64 now);
     void delivered(
         int completed,
         int failed,
@@ -144,14 +168,22 @@ class ReferenceDelivery final : public QObject {
     QTimer tick_;
     QElapsedTimer timer_;
     Stage stage_ = Stage::Import;
+    Stage previous_tick_stage_ = Stage::Import;
+    Stage longest_tick_gap_stage_ = Stage::Import;
     QVariantMap reference_, excluded_;
     QVariantList picked_, match_rows_;
+    const int expected_photos_ = std::max(
+        4, qEnvironmentVariableIntValue("SHADOW_REFERENCE_DELIVERY_EXPECTED_PHOTOS")
+    );
     const bool lighting_only_ = qEnvironmentVariableIsSet("SHADOW_DESKTOP_REFERENCE_LIGHT_ONLY");
+    const bool trace_timing_ = qEnvironmentVariableIsSet("SHADOW_REFERENCE_DELIVERY_TIMING");
     bool lighting_undone_ = false;
     qsizetype decision_index_ = 0;
     QString awaiting_, expected_;
     qint64 import_ms_ = 0, cull_ms_ = 0, reference_preview_ms_ = 0;
     qint64 last_tick_ = 0, longest_tick_gap_ = 0, phase_started_ = 0;
+    qint64 longest_delivery_tick_gap_ = 0, previous_tick_work_ = 0;
+    QJsonObject phase_tick_gaps_;
     qint64 copy_ms_ = 0, match_ms_ = 0;
 };
 
@@ -196,17 +228,42 @@ bool ReferenceDelivery::decided() const {
     return false;
 }
 
-void ReferenceDelivery::step() {
+void ReferenceDelivery::measureTick() {
     const auto now = timer_.elapsed();
+    const auto current_stage = stage_;
+    if (last_tick_ != 0) {
+        const auto gap = now - last_tick_;
+        const auto phase = QString::fromLatin1(stageName(current_stage));
+        if (gap > phase_tick_gaps_.value(phase).toInteger())
+            phase_tick_gaps_.insert(phase, gap);
+        if (current_stage >= Stage::Copy && gap > longest_tick_gap_) {
+            longest_tick_gap_ = gap;
+            longest_tick_gap_stage_ = current_stage;
+        }
+        if (current_stage == Stage::Delivery && previous_tick_stage_ == Stage::Delivery)
+            longest_delivery_tick_gap_ = std::max(longest_delivery_tick_gap_, gap);
+        if (trace_timing_ && gap >= 100)
+            qInfo().noquote() << "SHADOW_REFERENCE_TICK_GAP"
+                              << "stage=" << stageName(current_stage)
+                              << "previous=" << stageName(previous_tick_stage_)
+                              << "elapsed_ms=" << now << "gap_ms=" << gap
+                              << "previous_work_ms=" << previous_tick_work_;
+    }
+    last_tick_ = now;
+    step(now);
+    previous_tick_work_ = timer_.elapsed() - now;
+    previous_tick_stage_ = current_stage;
+    if (trace_timing_ && stage_ != current_stage)
+        qInfo().noquote() << "SHADOW_REFERENCE_STAGE" << "stage=" << stageName(stage_)
+                          << "elapsed_ms=" << timer_.elapsed();
+}
+
+void ReferenceDelivery::step(qint64 now) {
     if (now > 240'000)
         return fail("timed out");
-    if (stage_ >= Stage::Copy && last_tick_)
-        longest_tick_gap_ = std::max(longest_tick_gap_, now - last_tick_);
-    last_tick_ = now;
-
     switch (stage_) {
     case Stage::Import:
-        if (review_.scanning() || review_.model()->rowCount() < 4)
+        if (review_.scanning() || review_.model()->rowCount() < expected_photos_)
             return;
         for (int i = 0; i < review_.model()->rowCount(); ++i) {
             const auto photo = row(i);
@@ -325,20 +382,23 @@ void ReferenceDelivery::step() {
         lighting_undone_ = true;
         stage_ = Stage::Apply;
         break;
-    case Stage::ExportPresets:
-        if (click(window_, "exportMultiplePresets"))
+    case Stage::ExportPresets: {
+        const auto* dialog = window_.findChild<QObject*>("exportDialog");
+        if (dialog && dialog->property("opened").toBool()
+            && set_checked(window_, "exportMultiplePresets", true))
             stage_ = Stage::IncludeWeb;
         break;
+    }
     case Stage::IncludeWeb:
-        if (click(window_, "exportInclude-builtin-web-jpeg"))
+        if (set_checked(window_, "exportInclude-builtin-web-jpeg", true))
             stage_ = Stage::IncludePng;
         break;
     case Stage::IncludePng:
-        if (click(window_, "exportInclude-builtin-png"))
+        if (set_checked(window_, "exportInclude-builtin-png", true))
             stage_ = Stage::DropFullJpeg;
         break;
     case Stage::DropFullJpeg:
-        if (click(window_, "exportInclude-builtin-full-jpeg"))
+        if (set_checked(window_, "exportInclude-builtin-full-jpeg", false))
             stage_ = Stage::StartExport;
         break;
     case Stage::StartExport: {
@@ -356,6 +416,7 @@ void ReferenceDelivery::step() {
         break;
     }
     case Stage::Delivery:
+    case Stage::Count:
         break;
     }
 }
@@ -407,6 +468,9 @@ void ReferenceDelivery::delivered(
          {"match_ms", match_ms_},
          {"export_ms", timer_.elapsed() - phase_started_},
          {"max_event_loop_tick_gap_ms", longest_tick_gap_},
+         {"max_event_loop_tick_gap_stage", QString::fromLatin1(stageName(longest_tick_gap_stage_))},
+         {"max_delivery_tick_gap_ms", longest_delivery_tick_gap_},
+         {"phase_max_tick_gaps_ms", phase_tick_gaps_},
          {"picked", picked_.size()},
          {"lighting_only", lighting_only_},
          {"lighting_undo_reapplied", lighting_undone_},

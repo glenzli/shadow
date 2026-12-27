@@ -71,7 +71,8 @@ Rectangle {
     // Public read-only display state for the outer histogram and status shell.
     readonly property bool beforeReady: editor.beforePreviewSource.length > 0
     readonly property bool displayingBefore: comparisonActive && beforeReady && comparisonMode === comparisonWhole
-    readonly property var displayedHistogram: displayingBefore ? editor.beforeHistogram : editor.histogram
+    readonly property var displayedHistogram:
+        displayingBefore ? editor.beforeHistogramAnalysis : editor.histogramAnalysis
     readonly property string readyPreviewGeneration: readyPreviewGenerationState
     readonly property bool previewFrameReady: previewFrameReadyState
     readonly property bool beforeFrameReady: beforeFrameReadyState
@@ -96,7 +97,16 @@ Rectangle {
     readonly property string visiblePreviewSource: editor.previewSource.length > 0 ? editor.previewSource : editor.provisionalPreviewSource
     readonly property bool showingProvisionalPreview: editor.previewSource.length === 0 && editor.provisionalPreviewSource.length > 0
     readonly property bool dualComparison: comparisonActive && beforeReady && (comparisonMode === comparisonSideBySide || comparisonMode === comparisonStacked)
-    readonly property bool scopePreviewAvailable: editor.active && previewFrameReadyState && readyPreviewGenerationState.length > 0 && !showingProvisionalPreview && !comparisonActive && Boolean(editor.histogram.valid) && !Boolean(editor.histogram.updating) && !Boolean(editor.histogram.stale) && String(editor.histogram.generation) === readyPreviewGenerationState
+    readonly property bool zebraPreviewAvailable: {
+        if (!zebraEnabled || dustViewEnabled || !editor.active || !previewFrameReadyState
+                || readyPreviewGenerationState.length === 0 || showingProvisionalPreview
+                || comparisonActive) {
+            return false
+        }
+        const histogram = editor.histogramStatus
+        return Boolean(histogram.valid) && !Boolean(histogram.updating)
+            && !Boolean(histogram.stale) && String(histogram.generation) === readyPreviewGenerationState
+    }
     readonly property real deviceScale: Math.max(1.0, Screen.devicePixelRatio)
     // Pixel-sized Recipe parameters are authored against the oriented level-zero source, not the
     // bounded 1536px preview texture. The texture remains only a compatibility fallback while the
@@ -501,15 +511,14 @@ Rectangle {
                 Image {
                     id: displayZebraOverlay
                     anchors.fill: parent
-                    source: canvas.scopePreviewAvailable ? "image://shadow-edit/scope/zebra/current?generation=" + canvas.readyPreviewGeneration : ""
+                    source: canvas.zebraPreviewAvailable ? "image://shadow-edit/scope/zebra/current?generation=" + canvas.readyPreviewGeneration : ""
                     fillMode: Image.Stretch
                     asynchronous: true
                     cache: false
                     retainWhileLoading: true
                     smooth: false
                     mipmap: false
-                    visible: canvas.zebraEnabled && !canvas.dustViewEnabled
-                        && canvas.scopePreviewAvailable && status === Image.Ready
+                    visible: canvas.zebraPreviewAvailable && status === Image.Ready
                     z: 10
                 }
 

@@ -202,7 +202,36 @@ constexpr qsizetype EDIT_HDR_HEADROOM_BIN_COUNT = 16;
     return snapshot;
 }
 
+[[nodiscard]] QVariantMap histogram_status(const QVariantMap& histogram) {
+    return {
+        {QStringLiteral("valid"), histogram.value(QStringLiteral("valid"))},
+        {QStringLiteral("updating"), histogram.value(QStringLiteral("updating"))},
+        {QStringLiteral("stale"), histogram.value(QStringLiteral("stale"))},
+        {QStringLiteral("generation"), histogram.value(QStringLiteral("generation"))},
+    };
+}
+
 } // namespace
+
+QVariantMap EditController::histogramStatus() const {
+    return histogram_status(histogram_);
+}
+
+QVariantMap EditController::beforeHistogramStatus() const {
+    return histogram_status(before_histogram_);
+}
+
+void EditController::notifyHistogramChanged(const EditPreviewKind kind, const bool analysis_changed) {
+    if (kind == EditPreviewKind::Current) {
+        if (analysis_changed)
+            emit histogramAnalysisChanged();
+        emit histogramChanged();
+    } else {
+        if (analysis_changed)
+            emit beforeHistogramAnalysisChanged();
+        emit beforeHistogramChanged();
+    }
+}
 
 void EditController::markHistogramUpdating(const EditPreviewKind kind) {
     QVariantMap& target = kind == EditPreviewKind::Current
@@ -221,11 +250,7 @@ void EditController::markHistogramUpdating(const EditPreviewKind kind) {
             kind == EditPreviewKind::Current ? render_revision_ : before_preview_state_.revision()
         )
     );
-    if (kind == EditPreviewKind::Current) {
-        emit histogramChanged();
-    } else {
-        emit beforeHistogramChanged();
-    }
+    notifyHistogramChanged(kind, false);
 }
 
 void EditController::publishHistogram(
@@ -234,14 +259,9 @@ void EditController::publishHistogram(
     const PreviewDisplayScopeAnalysis& display_scope,
     const quint64 generation
 ) {
-    QVariantMap snapshot = histogram_snapshot(analysis, display_scope, generation);
-    if (kind == EditPreviewKind::Current) {
-        histogram_ = std::move(snapshot);
-        emit histogramChanged();
-    } else {
-        before_histogram_ = std::move(snapshot);
-        emit beforeHistogramChanged();
-    }
+    QVariantMap& target = kind == EditPreviewKind::Current ? histogram_ : before_histogram_;
+    target = histogram_snapshot(analysis, display_scope, generation);
+    notifyHistogramChanged(kind, true);
 }
 
 void EditController::refreshCurrentDisplayScope() {
@@ -284,11 +304,7 @@ void EditController::queueDisplayScope(
     QVariantMap& target = current ? histogram_ : before_histogram_;
     target.insert(QStringLiteral("displayScopeAvailable"), false);
     target.insert(QStringLiteral("displayScopeUpdating"), true);
-    if (current) {
-        emit histogramChanged();
-    } else {
-        emit beforeHistogramChanged();
-    }
+    notifyHistogramChanged(kind, true);
     EditDisplayScopeTaskInput input{
         .kind = kind,
         .photo_generation = photo_generation_,
@@ -381,11 +397,7 @@ void EditController::finishDisplayScopeTask() {
             target.insert(iterator.key(), iterator.value());
         }
         target.insert(QStringLiteral("displayScopeUpdating"), false);
-        if (current) {
-            emit histogramChanged();
-        } else {
-            emit beforeHistogramChanged();
-        }
+        notifyHistogramChanged(result.kind, true);
         log_edit_performance_checkpoint(
             current ? "current-display-scope-published" : "before-display-scope-published",
             result.photo_generation,
@@ -404,11 +416,7 @@ void EditController::markHistogramFailed(const EditPreviewKind kind) {
         ? histogram_ : before_histogram_;
     target.insert(QStringLiteral("updating"), false);
     target.insert(QStringLiteral("stale"), true);
-    if (kind == EditPreviewKind::Current) {
-        emit histogramChanged();
-    } else {
-        emit beforeHistogramChanged();
-    }
+    notifyHistogramChanged(kind, false);
 }
 
 void EditController::clearHistograms() {
@@ -420,10 +428,10 @@ void EditController::clearHistograms() {
     const QVariantMap empty = empty_histogram();
     if (histogram_ != empty) {
         histogram_ = empty;
-        emit histogramChanged();
+        notifyHistogramChanged(EditPreviewKind::Current, true);
     }
     if (before_histogram_ != empty) {
         before_histogram_ = empty;
-        emit beforeHistogramChanged();
+        notifyHistogramChanged(EditPreviewKind::NeutralBefore, true);
     }
 }

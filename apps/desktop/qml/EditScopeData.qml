@@ -9,6 +9,7 @@ QtObject {
     id: data
 
     property var analysis: null
+    required property var status
     property string displayGeneration: ""
 
     readonly property bool hasHistogramData: mapBoolean("valid", false) && binList("red").length === 256 && binList("green").length === 256 && binList("blue").length === 256 && binList("luma").length === 256
@@ -16,8 +17,8 @@ QtObject {
     readonly property int displayScopeBinCount: displayScopeGridSize * displayScopeGridSize
     readonly property bool hasDisplayScope: mapBoolean("displayScopeAvailable", false) && displayScopeGridSize > 0 && binList("displayWaveform").length === displayScopeBinCount && binList("displayParadeRed").length === displayScopeBinCount && binList("displayParadeGreen").length === displayScopeBinCount && binList("displayParadeBlue").length === displayScopeBinCount && binList("displayVectorscope").length === displayScopeBinCount
 
-    readonly property bool updating: mapBoolean("updating", false)
-    readonly property bool stale: mapBoolean("stale", false)
+    readonly property bool updating: Boolean(status && status.updating)
+    readonly property bool stale: Boolean(status && status.stale)
     readonly property string analysisGeneration: generationText(field("generation", ""))
     readonly property bool generationMatches: hasHistogramData && displayGeneration.length > 0 && analysisGeneration.length > 0 && displayGeneration === analysisGeneration
     readonly property bool presentationStale: stale || (hasHistogramData && !generationMatches)

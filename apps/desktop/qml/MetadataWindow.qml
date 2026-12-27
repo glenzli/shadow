@@ -10,6 +10,7 @@ Window {
 
     required property var preferences
     required property var controller
+    required property ReviewMetadataPresentation fieldPresentation
     property string photoTitle: ""
     property string photoId: ""
     property var selectionTargets: []
@@ -17,7 +18,6 @@ Window {
     property bool hasMetadata: false
     property bool metadataPending: false
     property bool metadataFailed: false
-    property var fields: []
     signal retryRequested()
 
     title: qsTr("Photo Metadata")
@@ -142,7 +142,8 @@ Window {
                     spacing: 7
 
                     Repeater {
-                        model: root.fields
+                        model: root.visible && root.hasMetadata
+                            ? root.fieldPresentation.metadataFields() : null
 
                         delegate: ColumnLayout {
                             id: fieldDelegate

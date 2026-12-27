@@ -1,5 +1,6 @@
 #include "raw_white_balance_smoke_harness.hpp"
 #include "edit_controller.hpp"
+#include "edit_performance_diagnostics.hpp"
 #include "pipeline_run_controller.hpp"
 
 #include <QCoreApplication>
@@ -126,6 +127,8 @@ struct WhiteBalanceDrag {
         const auto generation = ready_generation(workspace);
         if (!generation.isEmpty() && generation != last_generation) {
             last_generation = generation;
+            if (visible_ms.isEmpty())
+                log_edit_preview_phase("first-canvas-frame", generation.toULongLong());
             visible_ms.push_back(now - began_ms);
         }
         if (now - input_ms < pointer_interval_ms) {

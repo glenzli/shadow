@@ -223,6 +223,8 @@ EditPreviewTaskResult renderPreview(
 ) {
     EditPreviewTaskResult result;
     result.generation = generation;
+    if (generation.policy == EditPreviewPolicy::Interactive)
+        log_edit_preview_phase("worker-started", generation.current_revision, render_token);
     try {
         result.preview = backend->renderEditPreview(
             photo_id,
@@ -243,6 +245,8 @@ EditPreviewTaskResult renderPreview(
         }
         result.terminal = EditPreviewTerminal::Failed;
     }
+    if (generation.policy == EditPreviewPolicy::Interactive)
+        log_edit_preview_phase("worker-returned", generation.current_revision, render_token);
     return result;
 }
 

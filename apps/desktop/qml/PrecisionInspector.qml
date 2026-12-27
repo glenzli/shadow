@@ -84,6 +84,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
             analysis: inspector.displayedHistogram
+            status: inspector.displayingBefore
+                ? inspector.editor.beforeHistogramStatus : inspector.editor.histogramStatus
             editor: inspector.editor
             beforeView: inspector.displayingBefore
             displayGeneration: inspector.readyPreviewGeneration

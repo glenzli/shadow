@@ -99,6 +99,10 @@ class EditController final : public QObject {
     )
     Q_PROPERTY(QVariantMap histogram READ histogram NOTIFY histogramChanged)
     Q_PROPERTY(QVariantMap beforeHistogram READ beforeHistogram NOTIFY beforeHistogramChanged)
+    Q_PROPERTY(QVariantMap histogramAnalysis READ histogram NOTIFY histogramAnalysisChanged)
+    Q_PROPERTY(QVariantMap beforeHistogramAnalysis READ beforeHistogram NOTIFY beforeHistogramAnalysisChanged)
+    Q_PROPERTY(QVariantMap histogramStatus READ histogramStatus NOTIFY histogramChanged)
+    Q_PROPERTY(QVariantMap beforeHistogramStatus READ beforeHistogramStatus NOTIFY beforeHistogramChanged)
     Q_PROPERTY(QString beforeErrorText READ beforeErrorText NOTIFY beforeErrorTextChanged)
     Q_PROPERTY(bool recipeRecoveryRequired READ recipeRecoveryRequired NOTIFY recipeRecoveryChanged)
     Q_PROPERTY(
@@ -605,6 +609,8 @@ class EditController final : public QObject {
     [[nodiscard]] QString beforePreviewSource() const;
     [[nodiscard]] QVariantMap histogram() const;
     [[nodiscard]] QVariantMap beforeHistogram() const;
+    [[nodiscard]] QVariantMap histogramStatus() const;
+    [[nodiscard]] QVariantMap beforeHistogramStatus() const;
     [[nodiscard]] QString beforeErrorText() const;
     [[nodiscard]] bool recipeRecoveryRequired() const noexcept;
     [[nodiscard]] QString recipeRecoveryErrorText() const;
@@ -1093,6 +1099,8 @@ class EditController final : public QObject {
     void beforePreviewSourceChanged();
     void histogramChanged();
     void beforeHistogramChanged();
+    void histogramAnalysisChanged();
+    void beforeHistogramAnalysisChanged();
     void beforeErrorTextChanged();
     void recipeRecoveryChanged();
     void statusTextChanged();
@@ -1220,6 +1228,7 @@ class EditController final : public QObject {
     void startDisplayScopeTask();
     void finishDisplayScopeTask();
     [[nodiscard]] EditWorkAdmissionState workAdmissionState() const noexcept;
+    void notifyHistogramChanged(EditPreviewKind kind, bool analysis_changed);
     void markHistogramUpdating(EditPreviewKind kind);
     void publishHistogram(
         EditPreviewKind kind,

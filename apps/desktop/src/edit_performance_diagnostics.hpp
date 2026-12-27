@@ -10,3 +10,6 @@ void log_edit_performance_checkpoint(
     quint64 recipe_revision,
     quint64 retained_source_bytes = 0
 );
+
+// One monotonic clock for opt-in pointer-to-canvas measurements on both threads.
+void log_edit_preview_phase(const char* stage, quint64 revision, quint64 render_token = 0);

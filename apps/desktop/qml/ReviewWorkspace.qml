@@ -357,7 +357,7 @@ Item {
         hasMetadata: review.selectedHasMetadata
         metadataPending: review.controller.photoInspectionBusy
         metadataFailed: review.controller.photoInspectionFailed
-        fields: metadataPresentation.metadataFields()
+        fieldPresentation: metadataPresentation
         onRetryRequested: review.controller.retryPhotoInspection()
     }
 

@@ -478,7 +478,7 @@ Application startup is split from environment-driven automation:
   packaging benefit outweighs the import and focused-test migration across existing consumers.
   [`qml/MetadataFieldSelectorRow.qml`](qml/MetadataFieldSelectorRow.qml) owns one metadata field's
   row interaction and consumes `ShadowCheckBox`; [`qml/MetadataWindow.qml`](qml/MetadataWindow.qml)
-  keeps only field grouping and preference orchestration.
+  owns field grouping and preference orchestration and creates field rows when the window is visible.
 - [`src/ui_preferences.*`](src/ui_preferences.hpp) owns appearance, language, Library thumbnail,
   and EXIF-field presentation preferences. [`src/ai_preferences.*`](src/ai_preferences.hpp) owns
   admission policy for new Infer Runtime AI work, background image-understanding eligibility and keyword
@@ -914,11 +914,14 @@ Its implementation follows the same navigation:
   memory/readiness state, and Recipe-change invalidation.
 - [`src/edit_analysis_controller.cpp`](src/edit_analysis_controller.cpp) owns histogram and
   display-scope validation/projection, Point Color reference freezing, analysis refresh,
-  publication, failure, and clearing. [`src/edit_display_scope_task.*`](src/edit_display_scope_task.hpp)
+  publication, failure, and clearing. Status changes keep the last analysis payload in place
+  so the scope can show that it is updating without rebuilding the plot.
+  [`src/edit_display_scope_task.*`](src/edit_display_scope_task.hpp)
   decodes settled JPEG and computes display scopes off the GUI thread, with generation-checked
   publication by the controller.
 - [`src/edit_performance_diagnostics.*`](src/edit_performance_diagnostics.hpp) emits bounded,
-  opt-in edit-phase memory checkpoints without photo identities or image data.
+  opt-in edit-phase memory checkpoints and revision-correlated preview timing without photo
+  identities or image data.
 - [`src/edit_work_scheduler.*`](src/edit_work_scheduler.hpp) admits display-scope analysis after
   foreground preview and detail work, runs it on one low-priority thread, and defers idle detail
   warmup until pending scope work finishes. The controller retains generation and cancellation
@@ -952,8 +955,8 @@ Precision presentation follows the same responsibility tree:
 
 - [`qml/EditHistogram.qml`](qml/EditHistogram.qml) is the analysis presentation index and owns
   stable public analysis aliases plus data/canvas/summary composition.
-- [`qml/EditScopeData.qml`](qml/EditScopeData.qml) is the single defensive projection of backend
-  analysis maps; [`qml/EditScopeCanvas.qml`](qml/EditScopeCanvas.qml) owns every histogram,
+- [`qml/EditScopeData.qml`](qml/EditScopeData.qml) projects analysis data and status.
+  [`qml/EditScopeCanvas.qml`](qml/EditScopeCanvas.qml) owns histogram,
   waveform, RGB-parade, vectorscope, and skin-reference drawing algorithm.
 - [`qml/EditScopeToolbar.qml`](qml/EditScopeToolbar.qml) owns analysis mode, vectorscope filter,
   freshness, and proxy-identity controls; [`qml/EditScopeClipSummary.qml`](qml/EditScopeClipSummary.qml)

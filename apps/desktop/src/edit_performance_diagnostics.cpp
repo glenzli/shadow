@@ -1,6 +1,7 @@
 #include "edit_performance_diagnostics.hpp"
 
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QString>
 
 #include <cstdint>
@@ -49,4 +50,18 @@ void log_edit_performance_checkpoint(
                .arg(retained_source_bytes)
                .arg(footprint.has_value() ? QString::number(*footprint)
                                           : QStringLiteral("unavailable"));
+}
+
+void log_edit_preview_phase(const char* stage, const quint64 revision, const quint64 render_token) {
+    static const bool enabled = qEnvironmentVariableIsSet("SHADOW_PREVIEW_PHASE_TIMING");
+    if (!enabled)
+        return;
+    QElapsedTimer event;
+    event.start();
+    qInfo().noquote()
+        << QStringLiteral("shadow.preview-phase stage=%1 revision=%2 token=%3 monotonic_ms=%4")
+               .arg(QString::fromLatin1(stage))
+               .arg(revision)
+               .arg(render_token)
+               .arg(event.msecsSinceReference());
 }

@@ -8,6 +8,7 @@ Item {
     id: root
 
     required property var analysis
+    required property var status
     required property var editor
     property bool beforeView: false
     property string displayGeneration: ""
@@ -35,6 +36,7 @@ Item {
     EditScopeData {
         id: scopeData
         analysis: root.analysis
+        status: root.status
         displayGeneration: root.displayGeneration
     }
 
