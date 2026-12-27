@@ -68,6 +68,26 @@ impl CatalogHandle {
         })
     }
 
+    /// Reads a path-ordered Review neighborhood around the exact current photo/representation.
+    ///
+    /// # Errors
+    /// Returns [`CatalogError`] when the catalog actor rejects the request or the query fails.
+    pub fn review_neighborhood(
+        &self,
+        photo_id: PhotoId,
+        representation_id: RepresentationId,
+        neighbors_each_side: u8,
+    ) -> Result<Vec<ReviewItemRecord>, CatalogError> {
+        self.request(|response| {
+            Message::ReviewProjection(ReviewProjectionMessage::Neighborhood {
+                photo_id,
+                representation_id,
+                neighbors_each_side,
+                response,
+            })
+        })
+    }
+
     /// Returns the catalog-owned online RAW source for one photo.
     pub fn review_source(
         &self,

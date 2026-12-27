@@ -8,6 +8,7 @@ use shadow_domain::LocationStatus;
 use crate::{
     CatalogError,
     recipe::decoded_cache::DecodedRecipeCache,
+    review::count_cache::ReviewCountCache,
     row_codec::{count_rows, non_negative_count},
     schema,
 };
@@ -17,6 +18,7 @@ pub struct Catalog {
     pub(crate) connection: Connection,
     // Pure decoded values only; Recipe reads still consult all durable columns.
     pub(crate) decoded_recipes: RefCell<DecodedRecipeCache>,
+    pub(crate) review_count: ReviewCountCache,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default)]
@@ -44,6 +46,7 @@ impl Catalog {
         Ok(Self {
             connection,
             decoded_recipes: RefCell::new(DecodedRecipeCache::default()),
+            review_count: ReviewCountCache::default(),
         })
     }
 
@@ -60,6 +63,7 @@ impl Catalog {
         Ok(Self {
             connection,
             decoded_recipes: RefCell::new(DecodedRecipeCache::default()),
+            review_count: ReviewCountCache::default(),
         })
     }
 

@@ -966,6 +966,17 @@ const SCHEMA_COMPONENTS: &[&str] = &[
 ];
 
 pub(crate) fn initialize(connection: &mut Connection) -> Result<(), CatalogError> {
+    initialize_catalog(connection)?;
+    // This derived index can be added to an existing compatible Catalog without changing the
+    // stored schema identity or any authored rows. Older builds can still open the Catalog.
+    connection.execute_batch(
+        "CREATE INDEX IF NOT EXISTS locations_review_path_idx
+         ON locations(display_path, representation_id) WHERE status = 'online';",
+    )?;
+    Ok(())
+}
+
+fn initialize_catalog(connection: &mut Connection) -> Result<(), CatalogError> {
     if table_exists(connection, "catalog_schema")? {
         let stored = catalog_schema_state(connection)?;
         if stored.as_ref().is_some_and(|state| {

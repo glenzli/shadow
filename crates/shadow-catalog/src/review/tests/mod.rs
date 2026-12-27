@@ -1,3 +1,4 @@
+mod neighborhood;
 mod pagination;
 mod photo_inspection;
 mod representations;

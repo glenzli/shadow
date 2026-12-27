@@ -1,9 +1,12 @@
 //! Catalog-owned Review read projections.
 //!
 //! This facade defines the public records shared by every Review consumer.
-//! Follow [`source`] for exact photo-source selection, [`page`] for stable grid
-//! pagination, and [`projection`] for their shared `SQLite` row/provenance codec.
+//! Follow [`source`] for exact photo-source selection, [`page`] for stable pagination,
+//! [`neighborhood`] for lookup around a selected photo, and [`projection`] for their shared
+//! `SQLite` row/provenance codec. [`count_cache`] reuses exact totals across unchanged pages.
 
+pub(crate) mod count_cache;
+mod neighborhood;
 mod page;
 mod projection;
 mod representations;

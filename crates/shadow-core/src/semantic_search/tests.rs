@@ -231,6 +231,62 @@ fn similar_review_rejects_a_replaced_anchor_and_honors_cancellation() {
 }
 
 #[test]
+fn similar_review_finds_an_anchor_beyond_the_text_search_limit() {
+    let fixture = Fixture::new();
+    let (anchor_representation, _, _) =
+        fixture.add_photo(1, "/synthetic/z-anchor.dng", b"first-jpeg");
+    let (neighbor, _, _) = fixture.add_photo(2, "/synthetic/z-neighbor.dng", b"first-jpeg");
+    let anchor = fixture.catalog.review_page(None, 1).unwrap().items[0].photo_id;
+    let mut writer = rusqlite::Connection::open(fixture.root.join("catalog.sqlite"))
+        .expect("synthetic catalog writer");
+    let transaction = writer.transaction().expect("insert prefix atomically");
+    transaction
+        .execute_batch(&format!(
+        "CREATE TEMP TABLE synthetic_prefix(id, path);
+         WITH RECURSIVE sequence(n) AS (
+             SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < {MAX_SEMANTIC_SEARCH_PHOTOS}
+         )
+         INSERT INTO synthetic_prefix
+         SELECT CAST(printf('%016d', n) AS BLOB), printf('/synthetic/a%08d.dng', n)
+         FROM sequence;
+         INSERT INTO photos(id, created_at_ms) SELECT id, 0 FROM synthetic_prefix;
+         INSERT INTO representations(id, photo_id, kind, byte_len, created_at_ms)
+         SELECT id, id, 'original_raw', 100, 0 FROM synthetic_prefix;
+         INSERT INTO locations(id, representation_id, platform, native_path, display_path,
+                               sort_name_key, status, created_at_ms)
+         SELECT id, id, 'macos', CAST(path AS BLOB), path, path, 'online', 0 FROM synthetic_prefix;"
+    ))
+        .expect("insert the earlier paths");
+    transaction.commit().expect("commit the earlier paths");
+
+    let provider = FakeSemanticProvider::new();
+    let polls_before_embedding = Cell::new(0);
+    let report = suggest_similar_review_photos_with_control(
+        &fixture.catalog,
+        &fixture.cache_root,
+        &provider,
+        anchor,
+        anchor_representation,
+        &|| {
+            if provider.image_calls.get() != 0 {
+                return false;
+            }
+            // Stop the old page-from-start implementation promptly if it returns.
+            let polls = polls_before_embedding.get() + 1;
+            polls_before_embedding.set(polls);
+            polls > 4
+        },
+    )
+    .expect("the selected photo is available regardless of its global position");
+    assert_eq!(report.considered_photos, 26);
+    assert_eq!(report.skipped.no_current_visual, 24);
+    assert_eq!(report.matches.len(), 2);
+    assert_eq!(report.matches[0].representation_id, anchor_representation);
+    assert_eq!(report.matches[1].representation_id, neighbor);
+    assert!(!report.truncated);
+}
+
+#[test]
 fn maximum_photo_policy_prevents_an_unbounded_library_scan() {
     let fixture = Fixture::new();
     fixture.add_photo(1, "/photos/a.dng", b"first-jpeg");

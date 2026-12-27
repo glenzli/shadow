@@ -17,6 +17,12 @@ pub(in crate::writer) enum ReviewProjectionMessage {
         recipe_preview_generator: Option<CachedArtifactGeneratorIdentity>,
         response: SyncSender<Result<ReviewPageRecord, CatalogError>>,
     },
+    Neighborhood {
+        photo_id: PhotoId,
+        representation_id: RepresentationId,
+        neighbors_each_side: u8,
+        response: SyncSender<Result<Vec<ReviewItemRecord>, CatalogError>>,
+    },
     ReviewSource {
         photo_id: PhotoId,
         revision: Option<TechnicalObservationRevision>,

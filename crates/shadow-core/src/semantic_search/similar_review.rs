@@ -4,7 +4,7 @@ use super::*;
 use shadow_ai::SemanticEmbedding;
 use shadow_catalog::ReviewItemRecord;
 
-const SIMILAR_REVIEW_NEIGHBORS: usize = 24;
+const SIMILAR_REVIEW_NEIGHBORS: u8 = 24;
 
 /// Suggests a temporary, bounded comparison group around an exact Review photo.
 ///
@@ -23,64 +23,33 @@ pub fn suggest_similar_review_photos_with_control(
     anchor_representation_id: RepresentationId,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<SemanticSearchReport, SemanticSearchError> {
-    let cache_root = cache_root.into();
-    let embeddings = embedding_cache::EmbeddingCache::new(&cache_root);
-    let loader = CachedArtifactLoader::open(catalog.clone(), cache_root)?;
-    let mut cursor: Option<ReviewCursor> = None;
-    let mut items = Vec::new();
-    let mut truncated = false;
-    let mut scanned_photos = 0;
-    let mut anchor_found = false;
-    let mut photos_after_anchor = 0;
-    'pages: loop {
-        if cancelled() {
-            return Err(SemanticSearchError::Cancelled);
-        }
-        let page = catalog.review_page(cursor.as_ref(), REVIEW_PAGE_SIZE)?;
-        if page.items.is_empty() {
-            break;
-        }
-        for item in page.items {
-            if scanned_photos == MAX_SEMANTIC_SEARCH_PHOTOS {
-                truncated = true;
-                break 'pages;
-            }
-            scanned_photos += 1;
-            if anchor_found {
-                if photos_after_anchor == SIMILAR_REVIEW_NEIGHBORS {
-                    break 'pages;
-                }
-                photos_after_anchor += 1;
-                items.push(item);
-            } else if item.photo_id == anchor_photo_id
-                && item.representation_id == anchor_representation_id
-            {
-                anchor_found = true;
-                items.push(item);
-            } else {
-                if items.len() == SIMILAR_REVIEW_NEIGHBORS {
-                    items.remove(0);
-                }
-                items.push(item);
-            }
-        }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            break;
-        }
+    if cancelled() {
+        return Err(SemanticSearchError::Cancelled);
     }
-    let anchor_index = items
+    let items = catalog.review_neighborhood(
+        anchor_photo_id,
+        anchor_representation_id,
+        SIMILAR_REVIEW_NEIGHBORS,
+    )?;
+    if cancelled() {
+        return Err(SemanticSearchError::Cancelled);
+    }
+    let (anchor_index, anchor) = items
         .iter()
-        .position(|item| {
+        .enumerate()
+        .find(|(_, item)| {
             item.photo_id == anchor_photo_id && item.representation_id == anchor_representation_id
         })
         .ok_or(SemanticSearchError::AnchorUnavailable)?;
-    let anchor = &items[anchor_index];
     let anchor_record = anchor
         .visual
         .as_ref()
         .filter(|record| record.artifact.codec == PreviewCodec::Jpeg)
         .ok_or(SemanticSearchError::AnchorUnavailable)?;
+
+    let cache_root = cache_root.into();
+    let embeddings = embedding_cache::EmbeddingCache::new(&cache_root);
+    let loader = CachedArtifactLoader::open(catalog.clone(), cache_root)?;
     let anchor_revision = format!(
         "{}/input:jpeg2048q90v1",
         semantic_source_revision(anchor.photo_id, anchor_record)
@@ -153,6 +122,9 @@ pub fn suggest_similar_review_photos_with_control(
             cosine_similarity: similarity,
         });
     }
+    if cancelled() {
+        return Err(SemanticSearchError::Cancelled);
+    }
     matches[1..].sort_by(|left, right| right.cosine_similarity.total_cmp(&left.cosine_similarity));
     let embedded_photos = matches.len();
     matches.truncate(13);
@@ -162,7 +134,7 @@ pub fn suggest_similar_review_photos_with_control(
         query_model_build,
         considered_photos,
         embedded_photos,
-        truncated,
+        truncated: false,
         skipped,
         matches,
     })

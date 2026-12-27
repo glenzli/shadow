@@ -34,6 +34,18 @@ pub(super) fn run_review_projection_message(
             };
             let _ = response.send(result);
         }
+        ReviewProjectionMessage::Neighborhood {
+            photo_id,
+            representation_id,
+            neighbors_each_side,
+            response,
+        } => {
+            let _ = response.send(catalog.review_neighborhood(
+                photo_id,
+                representation_id,
+                neighbors_each_side,
+            ));
+        }
         ReviewProjectionMessage::ReviewSource {
             photo_id,
             revision,

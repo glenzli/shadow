@@ -336,32 +336,6 @@ pub(super) fn supported_revision(
     revision.filter(|revision| revision.is_supported_by_this_build())
 }
 
-pub(super) fn review_item_count(connection: &rusqlite::Connection) -> Result<u64, CatalogError> {
-    let count = connection.query_row(
-        "SELECT COUNT(*)
-         FROM photos p
-         WHERE p.lifecycle_state = 'active' AND EXISTS (
-             SELECT 1 FROM representations r
-             WHERE r.photo_id = p.id
-               AND r.kind IN ('original_raw', 'original_raster')
-               AND EXISTS (
-                   SELECT 1 FROM locations l
-                   WHERE l.representation_id = r.id AND l.status = 'online'
-               )
-         )",
-        [],
-        |row| row.get::<_, i64>(0),
-    )?;
-    u64::try_from(count).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(
-            0,
-            rusqlite::types::Type::Integer,
-            Box::new(error),
-        )
-        .into()
-    })
-}
-
 fn cached_artifact(
     representation_id: RepresentationId,
     source: RepresentationFingerprint,

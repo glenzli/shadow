@@ -1,4 +1,6 @@
-//! Stable keyset pagination for the Review grid.
+//! Stable keyset pagination and the shared current Review row projection.
+
+use std::sync::LazyLock;
 
 use shadow_domain::EntityId;
 
@@ -6,93 +8,33 @@ use crate::{CachedArtifactGeneratorIdentity, Catalog, CatalogError, TechnicalObs
 
 use super::{
     ReviewCursor, ReviewPageRecord,
-    projection::{
-        read_review_item, review_item_count, review_item_from_stored, supported_revision,
-    },
+    projection::{read_review_item, review_item_from_stored, supported_revision},
 };
 
 const MAX_REVIEW_PAGE_SIZE: usize = 512;
 
-impl Catalog {
-    /// Returns a bounded page of active photos, containing one RAW-preferred online original
-    /// representation per logical photo together with its preferred current
-    /// grid visual. An original raster is used only when that photo has no
-    /// online RAW representation.
-    ///
-    /// Shadow-generated proxies win over camera-embedded previews. The
-    /// embedded image remains an immediate placeholder while the generated
-    /// proxy is prepared. Stale artifact rows whose source fingerprint no
-    /// longer matches the representation are excluded.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CatalogError`] for unknown persisted values or a failed query.
-    pub fn review_page(
-        &self,
-        after: Option<&ReviewCursor>,
-        requested_limit: usize,
-    ) -> Result<ReviewPageRecord, CatalogError> {
-        self.review_page_inner(after, requested_limit, None, None)
-    }
+// Both cursor paging and neighborhood selection use the same eligible source and path order.
+pub(super) const LATEST_REVIEW_LOCATION: &str = "SELECT l2.id FROM locations l2
+     WHERE l2.representation_id = r.id AND l2.status = 'online'
+     ORDER BY l2.created_at_ms DESC, l2.id DESC
+     LIMIT 1";
 
-    /// Returns a Review page with technical summaries for exactly one explicit
-    /// preprocessing/algorithm revision.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CatalogError`] for unknown persisted values, corrupt matching
-    /// observation payloads, or a failed query.
-    pub fn review_page_with_technical(
-        &self,
-        after: Option<&ReviewCursor>,
-        requested_limit: usize,
-        revision: &TechnicalObservationRevision,
-    ) -> Result<ReviewPageRecord, CatalogError> {
-        self.review_page_inner(after, requested_limit, Some(revision), None)
-    }
+pub(super) const PREFERRED_REVIEW_REPRESENTATION: &str = "SELECT r3.id FROM representations r3
+     WHERE r3.photo_id = r.photo_id
+       AND r3.kind IN ('original_raw', 'original_raster')
+       AND EXISTS (
+           SELECT 1 FROM locations l3
+           WHERE l3.representation_id = r3.id AND l3.status = 'online'
+       )
+     ORDER BY CASE r3.kind WHEN 'original_raw' THEN 0 ELSE 1 END,
+              r3.created_at_ms DESC, r3.id DESC
+     LIMIT 1";
 
-    /// Returns a Review page whose edited visuals were produced by the exact
-    /// Recipe-preview implementation expected by the caller.
-    ///
-    /// A matching working Recipe with only an older generator's preview is
-    /// reported as edited but falls back to another current source visual. The
-    /// older cache row is retained so cache policy remains non-destructive.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CatalogError`] for unknown persisted values, corrupt matching
-    /// observation payloads, or a failed query.
-    pub fn review_page_with_technical_and_recipe_preview_generator(
-        &self,
-        after: Option<&ReviewCursor>,
-        requested_limit: usize,
-        revision: &TechnicalObservationRevision,
-        recipe_preview_generator: &CachedArtifactGeneratorIdentity,
-    ) -> Result<ReviewPageRecord, CatalogError> {
-        self.review_page_inner(
-            after,
-            requested_limit,
-            Some(revision),
-            Some(recipe_preview_generator),
-        )
-    }
-
-    // Keeping the positional SQL projection beside its row decoder makes schema drift auditable.
-    #[allow(clippy::too_many_lines)]
-    fn review_page_inner(
-        &self,
-        after: Option<&ReviewCursor>,
-        requested_limit: usize,
-        revision: Option<&TechnicalObservationRevision>,
-        recipe_preview_generator: Option<&CachedArtifactGeneratorIdentity>,
-    ) -> Result<ReviewPageRecord, CatalogError> {
-        let revision = supported_revision(revision);
-        let page_size = requested_limit.clamp(1, MAX_REVIEW_PAGE_SIZE);
-        let fetch_limit = i64::try_from(page_size + 1).unwrap_or(i64::MAX);
-        let cursor_path = after.map(|cursor| cursor.display_path.as_str());
-        let cursor_id = after.map(|cursor| cursor.representation_id.as_bytes().as_slice());
-        let mut statement = self.connection.prepare(
-            "SELECT r.photo_id, r.id, l.platform, l.native_path, l.display_path,
+// The first three parameters address pagination or the neighborhood; ?4..?9 address the same
+// technical-observation revision and Recipe-preview generator for either projection.
+pub(super) static REVIEW_ITEM_PROJECTION: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT r.photo_id, r.id, l.platform, l.native_path, l.display_path,
                     r.byte_len, r.modified_at_ms,
                     a.role, a.variant_key, a.generator_id, a.generator_version,
                     a.recipe_snapshot_digest, a.provider_preview_id, a.blob_algorithm,
@@ -108,12 +50,7 @@ impl Catalog {
                     )
              FROM representations r
              JOIN photos p ON p.id = r.photo_id AND p.lifecycle_state = 'active'
-             JOIN locations l ON l.id = (
-                 SELECT l2.id FROM locations l2
-                 WHERE l2.representation_id = r.id AND l2.status = 'online'
-                 ORDER BY l2.created_at_ms DESC, l2.id DESC
-                 LIMIT 1
-             )
+             JOIN locations l ON l.id = ({LATEST_REVIEW_LOCATION})
              LEFT JOIN representation_cached_artifacts a ON a.rowid = (
                  SELECT a2.rowid FROM representation_cached_artifacts a2
                  WHERE a2.representation_id = r.id
@@ -183,25 +120,100 @@ impl Catalog {
              )
              LEFT JOIN photo_decision_current dc ON dc.photo_id = r.photo_id
              LEFT JOIN photo_decision_events de
-               ON de.sequence = dc.head_sequence AND de.photo_id = r.photo_id
-             WHERE r.kind IN ('original_raw', 'original_raster')
-               AND r.id = (
-                   SELECT r3.id FROM representations r3
-                   WHERE r3.photo_id = r.photo_id
-                     AND r3.kind IN ('original_raw', 'original_raster')
-                     AND EXISTS (
-                         SELECT 1 FROM locations l3
-                         WHERE l3.representation_id = r3.id AND l3.status = 'online'
-                     )
-                   ORDER BY CASE r3.kind WHEN 'original_raw' THEN 0 ELSE 1 END,
-                            r3.created_at_ms DESC, r3.id DESC
-                   LIMIT 1
-               )
+               ON de.sequence = dc.head_sequence AND de.photo_id = r.photo_id"
+    )
+});
+
+static REVIEW_PAGE_SQL: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "{}
+         WHERE r.kind IN ('original_raw', 'original_raster')
+               AND r.id = ({PREFERRED_REVIEW_REPRESENTATION})
                AND (?1 IS NULL OR l.display_path > ?1
                     OR (l.display_path = ?1 AND r.id > ?2))
              ORDER BY l.display_path, r.id
              LIMIT ?3",
-        )?;
+        REVIEW_ITEM_PROJECTION.as_str(),
+    )
+});
+
+impl Catalog {
+    /// Returns a bounded page of active photos, containing one RAW-preferred online original
+    /// representation per logical photo together with its preferred current
+    /// grid visual. An original raster is used only when that photo has no
+    /// online RAW representation.
+    ///
+    /// Shadow-generated proxies win over camera-embedded previews. The
+    /// embedded image remains an immediate placeholder while the generated
+    /// proxy is prepared. Stale artifact rows whose source fingerprint no
+    /// longer matches the representation are excluded.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError`] for unknown persisted values or a failed query.
+    pub fn review_page(
+        &self,
+        after: Option<&ReviewCursor>,
+        requested_limit: usize,
+    ) -> Result<ReviewPageRecord, CatalogError> {
+        self.review_page_inner(after, requested_limit, None, None)
+    }
+
+    /// Returns a Review page with technical summaries for exactly one explicit
+    /// preprocessing/algorithm revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError`] for unknown persisted values, corrupt matching
+    /// observation payloads, or a failed query.
+    pub fn review_page_with_technical(
+        &self,
+        after: Option<&ReviewCursor>,
+        requested_limit: usize,
+        revision: &TechnicalObservationRevision,
+    ) -> Result<ReviewPageRecord, CatalogError> {
+        self.review_page_inner(after, requested_limit, Some(revision), None)
+    }
+
+    /// Returns a Review page whose edited visuals were produced by the exact
+    /// Recipe-preview implementation expected by the caller.
+    ///
+    /// A matching working Recipe with only an older generator's preview is
+    /// reported as edited but falls back to another current source visual. The
+    /// older cache row is retained so cache policy remains non-destructive.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError`] for unknown persisted values, corrupt matching
+    /// observation payloads, or a failed query.
+    pub fn review_page_with_technical_and_recipe_preview_generator(
+        &self,
+        after: Option<&ReviewCursor>,
+        requested_limit: usize,
+        revision: &TechnicalObservationRevision,
+        recipe_preview_generator: &CachedArtifactGeneratorIdentity,
+    ) -> Result<ReviewPageRecord, CatalogError> {
+        self.review_page_inner(
+            after,
+            requested_limit,
+            Some(revision),
+            Some(recipe_preview_generator),
+        )
+    }
+
+    fn review_page_inner(
+        &self,
+        after: Option<&ReviewCursor>,
+        requested_limit: usize,
+        revision: Option<&TechnicalObservationRevision>,
+        recipe_preview_generator: Option<&CachedArtifactGeneratorIdentity>,
+    ) -> Result<ReviewPageRecord, CatalogError> {
+        let revision = supported_revision(revision);
+        let page_size = requested_limit.clamp(1, MAX_REVIEW_PAGE_SIZE);
+        let fetch_limit = i64::try_from(page_size + 1).unwrap_or(i64::MAX);
+        let cursor_path = after.map(|cursor| cursor.display_path.as_str());
+        let cursor_id = after.map(|cursor| cursor.representation_id.as_bytes().as_slice());
+        let mut statement = self.connection.prepare(&REVIEW_PAGE_SQL)?;
         let rows = statement.query_map(
             rusqlite::params![
                 cursor_path,
@@ -231,7 +243,7 @@ impl Catalog {
         } else {
             None
         };
-        let total_items = review_item_count(&self.connection)?;
+        let total_items = self.review_count.count(&self.connection)?;
         Ok(ReviewPageRecord {
             items,
             next_cursor,
