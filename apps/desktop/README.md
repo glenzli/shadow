@@ -1193,6 +1193,8 @@ admission, background execution, preset persistence, and backend publication:
   result reachable from every workspace. Closing [`qml/ExportDialog.qml`](qml/ExportDialog.qml)
   returns to editing without cancelling the job; reopening a running job preserves its targets
   and settings. Cancellation remains an explicit action in the dialog.
+  Pending destinations remain visible after reopening the library. Moving or renaming an
+  occupying file lets the Retry button resume that one frozen output at its original destination.
 - [`src/export_preset_store.cpp`](src/export_preset_store.cpp) owns preset identity, normalization,
   settings persistence, identity-preserving custom edits, and runtime retranslation of built-in
   names while preserving user names. [`src/export_watermark_store.cpp`](src/export_watermark_store.cpp)
@@ -1218,7 +1220,8 @@ admission, background execution, preset persistence, and backend publication:
   staging, file synchronization, and exclusive publication. A destination created while encoding,
   including a dangling symbolic link, remains untouched and becomes a queue conflict. Abandoned
   writers remove their staging files. Unsupported exclusive publication fails without an overwrite
-  fallback.
+  fallback. Encoded length and SHA-256 are recorded before publication. Reopening the library
+  verifies an already published output before restoring its receipt.
 
 `DesktopBackend` composes that export component with the shared session but does not forward its
 workflow operations. [`tests/backend_export_contract_test.cpp`](tests/backend_export_contract_test.cpp)
@@ -2072,6 +2075,9 @@ checks, `SHADOW_PIPELINE_SMOKE_ACTION=window-chrome` with an empty `--isolate` s
 window geometry and visibility changes; it opens no photo and performs no automatic edits.
 The `retry` scenario creates a temporary output obstruction, verifies that failed photos remain
 editable and completed photos are read-only, then edits and retries without rewriting completed files.
+`SHADOW_PIPELINE_SMOKE_ACTION=raw-white-balance` drags the real temperature and tint sliders,
+reports canvas updates and the settled histogram after release, resets to camera white balance,
+and completes the normal export.
 The `paint` scenario checks whole-stroke undo/redo, cancelled and erased strokes, A/B isolation,
 new-blend layer creation, persisted tip/pressure settings, smoothing endpoints, and exact per-photo
 restoration and PNG output pixels. It requires `SHADOW_PIPELINE_SMOKE_OUTPUT` and disposable inputs.

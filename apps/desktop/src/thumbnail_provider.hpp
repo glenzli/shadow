@@ -1,8 +1,9 @@
 #pragma once
 
-#include <QQuickImageProvider>
 #include <QCache>
+#include <QHash>
 #include <QMutex>
+#include <QQuickImageProvider>
 #include <QStringList>
 #include <QThreadPool>
 
@@ -29,9 +30,16 @@ public:
         const QSize& requested_size
     ) override;
 
-    Q_INVOKABLE void prepareBrowsing(const QStringList& visual_sources, int pixel_edge);
+    Q_INVOKABLE void prepareBrowsing(
+        const QStringList& visual_sources, int pixel_edge, int visible_source_count
+    );
 
 private:
+  struct PrefetchRequest {
+      std::atomic_bool cancelled{false};
+      std::atomic_bool started{false};
+  };
+
     [[nodiscard]] QImage loadImage(
         const QString& id, QSize* size, const QSize& requested_size,
         const std::atomic_bool* cancelled
@@ -57,5 +65,6 @@ private:
     QThreadPool prefetch_workers_;
     QStringList prefetch_ids_;
     int prefetch_edge_ = 0;
-    std::shared_ptr<std::atomic_bool> prefetch_cancelled_;
+    qsizetype prefetch_visible_count_ = 0;
+    QHash<QString, std::shared_ptr<PrefetchRequest>> prefetch_requests_;
 };

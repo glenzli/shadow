@@ -25,6 +25,7 @@ struct WarmEditPreviewGpuStats;
 namespace shadow::image::detail {
 
 struct WarmEditGpuPreparation;
+class WarmEditGpuSession;
 class WarmEditGpuPresentationSurface;
 enum class WarmEditGpuBackend : std::uint8_t { metal, cuda };
 
@@ -82,6 +83,9 @@ struct WarmEditGpuAdoptedSource final {
     // device copy; edits never re-read this CPU source evidence.
     const SensorClippingMask* sensor_clipping_mask = nullptr;
     const HighlightChromaRiskMap* highlight_chroma_risk_map = nullptr;
+    // A RAW rebind can offer its previous execution resources after verifying exact
+    // source evidence. Preparation still checks the device, raster and combined budget.
+    const WarmEditGpuSession* compatible_execution = nullptr;
 };
 
 // The resident backend owns one immutable source upload and two independently synchronized output
@@ -190,6 +194,7 @@ class WarmEditGpuSession final {
 struct WarmEditGpuPreparation final {
     std::shared_ptr<WarmEditGpuSession> session;
     std::string diagnostic;
+    bool reused_execution_resources = false;
 };
 
 [[nodiscard]] WarmEditGpuPreparation prepare_warm_edit_gpu_session(

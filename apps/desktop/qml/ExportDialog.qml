@@ -155,6 +155,61 @@ Popup {
             }
         }
 
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
+            visible: dialog.exportController.pausedOutputs.length > 0
+            spacing: 5
+
+            Label {
+                text: qsTr("Pending exports")
+                color: Theme.textPrimary
+                font.pixelSize: Theme.fontSection
+                font.weight: Font.DemiBold
+            }
+
+            ListView {
+                id: pendingOutputs
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(3, count) * 32
+                model: dialog.exportController.pausedOutputs
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+
+                delegate: RowLayout {
+                    id: pendingRow
+                    required property var modelData
+                    width: pendingOutputs.width - 12
+                    height: 32
+                    spacing: 10
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: pendingRow.modelData.path
+                        textFormat: Text.PlainText
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.fontMeta
+                        elide: Text.ElideLeft
+                        HoverHandler { id: pathHover }
+                        ToolTip.visible: pathHover.hovered && truncated
+                        ToolTip.text: text
+                    }
+
+                    ShadowButton {
+                        objectName: "retryPausedExportButton"
+                        text: qsTr("Retry")
+                        compact: true
+                        enabled: !dialog.exportController.busy
+                        onClicked: dialog.exportController.retryPausedOutput(pendingRow.modelData.itemId)
+                    }
+                }
+            }
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 16

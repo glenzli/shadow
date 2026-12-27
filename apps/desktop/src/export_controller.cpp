@@ -123,6 +123,10 @@ QStringList ExportController::errors() const {
     return errors_;
 }
 
+QVariantList ExportController::pausedOutputs() const {
+    return paused_outputs_;
+}
+
 QVariantList ExportController::presets() const {
     return preset_store_->presets();
 }
@@ -143,32 +147,29 @@ bool ExportController::eventFilter(QObject* const watched, QEvent* const event) 
     return QObject::eventFilter(watched, event);
 }
 
-void ExportController::startRecoveryDrain() {
-    if (busy() || profile_switch_pending_) {
-        return;
-    }
+ExportProgressReporter ExportController::beginTask(LocalizedUiMessage status, const int total) {
     completed_count_ = 0;
     failed_count_ = 0;
     current_count_ = 0;
-    total_count_ = 0;
+    total_count_ = total;
     cancellation_requested_ = false;
     errors_.clear();
     cancellation_token_ = std::make_shared<std::atomic_bool>(false);
     pause_token_ = std::make_shared<std::atomic_bool>(false);
-    setStatusMessage(
-        export_message(QT_TRANSLATE_NOOP("ExportController", "Checking unfinished exports…"))
-    );
+    setStatusMessage(std::move(status));
     emit progressChanged();
     emit cancellationRequestedChanged();
     emit errorsChanged();
     const auto generation = ++export_generation_;
-    const auto report_progress = [this, generation](
-                                     const int completed,
-                                     const int failed,
-                                     const int current,
-                                     const int total,
-                                     const QString& current_title
-                                 ) {
+    // The destructor waits for the worker. The generation rejects progress
+    // messages already posted by an older run when a new one starts.
+    return [this, generation](
+        const int completed,
+        const int failed,
+        const int current,
+        const int total,
+        const QString& current_title
+    ) {
         QMetaObject::invokeMethod(
             this,
             [this, generation, completed, failed, current, total, current_title] {
@@ -177,6 +178,16 @@ void ExportController::startRecoveryDrain() {
             Qt::QueuedConnection
         );
     };
+}
+
+void ExportController::startRecoveryDrain() {
+    if (busy() || profile_switch_pending_) {
+        return;
+    }
+    const auto report_progress = beginTask(
+        export_message(QT_TRANSLATE_NOOP("ExportController", "Checking unfinished exports…")),
+        0
+    );
     watcher_.setFuture(
         QtConcurrent::run(
             ExportTaskRunner::runDurableExport,
@@ -243,39 +254,11 @@ void ExportController::startExport(
         ));
         return;
     }
-    completed_count_ = 0;
-    failed_count_ = 0;
-    current_count_ = 0;
-    total_count_ = checked_export_count(plan.targets.size());
-    cancellation_requested_ = false;
-    errors_.clear();
-    cancellation_token_ = std::make_shared<std::atomic_bool>(false);
-    pause_token_ = std::make_shared<std::atomic_bool>(false);
-    setStatusMessage(
-        export_message(QT_TRANSLATE_NOOP("ExportController", "Queueing %1 files…"), {total_count_})
+    const int total = checked_export_count(plan.targets.size());
+    const auto report_progress = beginTask(
+        export_message(QT_TRANSLATE_NOOP("ExportController", "Queueing %1 files…"), {total}),
+        total
     );
-    emit progressChanged();
-    emit cancellationRequestedChanged();
-    emit errorsChanged();
-    const auto generation = ++export_generation_;
-    // The controller waits for its future in the destructor, so queued updates
-    // cannot outlive this receiver. A generation still protects a new export
-    // from late updates posted by a previous run.
-    const auto report_progress = [this, generation](
-                                     const int completed,
-                                     const int failed,
-                                     const int current,
-                                     const int total,
-                                     const QString& current_title
-                                 ) {
-        QMetaObject::invokeMethod(
-            this,
-            [this, generation, completed, failed, current, total, current_title] {
-                applyProgress(generation, completed, failed, current, total, current_title);
-            },
-            Qt::QueuedConnection
-        );
-    };
     watcher_.setFuture(
         QtConcurrent::run(
             ExportTaskRunner::runDurableExport,
@@ -283,6 +266,27 @@ void ExportController::startExport(
             plan.targets,
             settings_json,
             false,
+            cancellation_token_,
+            report_progress,
+            pause_token_
+        )
+    );
+    emit busyChanged();
+}
+
+void ExportController::retryPausedOutput(const QString& item_id) {
+    if (busy() || profile_switch_pending_ || item_id.isEmpty()) {
+        return;
+    }
+    const auto report_progress = beginTask(
+        export_message(QT_TRANSLATE_NOOP("ExportController", "Retrying export…")),
+        1
+    );
+    watcher_.setFuture(
+        QtConcurrent::run(
+            ExportTaskRunner::retryPausedExport,
+            export_backend_,
+            item_id,
             cancellation_token_,
             report_progress,
             pause_token_
@@ -363,6 +367,10 @@ void ExportController::finishExport() {
         std::min(result.requested, result.completed + result.failed + result.cancelled_items);
     total_count_ = result.requested;
     errors_ = result.errors;
+    if (result.paused_outputs && *result.paused_outputs != paused_outputs_) {
+        paused_outputs_ = *result.paused_outputs;
+        emit pausedOutputsChanged();
+    }
     const bool was_cancelling = cancellation_requested_;
     cancellation_requested_ = false;
     cancellation_token_.reset();
@@ -372,7 +380,11 @@ void ExportController::finishExport() {
             "ExportController",
             "Exports paused · remaining files will resume when this library reopens"
         )));
-    } else if (result.recovered_on_startup && result.requested == 0) {
+    } else if (result.retry_destination_occupied) {
+        setStatusMessage(export_message(QT_TRANSLATE_NOOP(
+            "ExportController", "Move or rename the existing file, then retry."
+        )));
+    } else if (result.recovered_on_startup && result.requested == 0 && paused_outputs_.isEmpty()) {
         setStatusMessage(
             export_message(QT_TRANSLATE_NOOP("ExportController", "No unfinished exports"))
         );
@@ -380,10 +392,10 @@ void ExportController::finishExport() {
         setStatusMessage(
             export_message(QT_TRANSLATE_NOOP("ExportController", "Resuming exports paused"))
         );
-    } else if (result.recovered_on_startup && result.paused_conflicts > 0) {
+    } else if (result.recovered_on_startup && !paused_outputs_.isEmpty()) {
         setStatusMessage(export_message(
             QT_TRANSLATE_NOOP("ExportController", "Resumed %1 files · %2 need attention"),
-            {result.completed, result.paused_conflicts}
+            {result.completed, paused_outputs_.size()}
         ));
     } else if (result.recovered_on_startup && result.failed == 0) {
         setStatusMessage(export_message(

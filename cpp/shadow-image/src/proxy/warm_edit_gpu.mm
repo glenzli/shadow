@@ -323,7 +323,9 @@ WarmEditGpuPreparation prepare_warm_edit_gpu_session(const WarmEditGpuAdoptedSou
         source.external_resident_bytes,
         source.resident_allowance_bytes,
         source.sensor_clipping_mask,
-        source.highlight_chroma_risk_map
+        source.highlight_chroma_risk_map,
+        source.compatible_execution == nullptr ? nullptr
+                                               : source.compatible_execution->impl_->resident.get()
     );
     if (!preparation.resources) {
         return WarmEditGpuPreparation{
@@ -337,6 +339,7 @@ WarmEditGpuPreparation prepare_warm_edit_gpu_session(const WarmEditGpuAdoptedSou
     return WarmEditGpuPreparation{
         .session = std::shared_ptr<WarmEditGpuSession>(new WarmEditGpuSession(std::move(impl))),
         .diagnostic = {},
+        .reused_execution_resources = preparation.reused_execution_resources,
     };
 }
 

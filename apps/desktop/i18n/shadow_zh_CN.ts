@@ -4007,9 +4007,25 @@ R %2 · G %3 · B %4</translation>
         <source>Check the settings for each export preset.</source>
         <translation>请检查各导出预设的设置。</translation>
     </message>
+    <message>
+        <source>Retrying export…</source>
+        <translation>正在重试导出…</translation>
+    </message>
+    <message>
+        <source>Move or rename the existing file, then retry.</source>
+        <translation>请移动或重命名已有文件，然后重试。</translation>
+    </message>
 </context>
 <context>
     <name>ExportDialog</name>
+    <message>
+        <source>Pending exports</source>
+        <translation>待继续的导出</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重试</translation>
+    </message>
     <message>
         <location filename="../qml/ExportDialog.qml" line="245"/>
         <source>CONTINUE EDITING</source>

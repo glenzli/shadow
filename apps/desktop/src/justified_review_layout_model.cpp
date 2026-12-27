@@ -350,7 +350,7 @@ QVariantList JustifiedReviewLayoutModel::browsingWindow(
     visible_first = std::min(visible_first, last_row);
     visible_last = std::min(visible_last, last_row);
     nearby_rows = std::clamp(nearby_rows, 0, 32);
-    const auto append = [&](const int row) {
+    const auto append = [&](const int row, const bool in_viewport) {
         if (row < 0 || row > last_row || results.size() >= max_entries)
             return;
         for (const QVariant& item : rows_.at(row).items) {
@@ -367,16 +367,17 @@ QVariantList JustifiedReviewLayoutModel::browsingWindow(
                 {QStringLiteral("photoId"), geometry.value(QStringLiteral("photoId"))},
                 {QStringLiteral("representationId"), representation},
                 {QStringLiteral("visualSource"), source_model_->data(source, visual_role)},
+                {QStringLiteral("inViewport"), in_viewport},
             });
             if (results.size() >= max_entries)
                 return;
         }
     };
     for (int row = visible_first; row <= visible_last && results.size() < max_entries; ++row)
-        append(row);
+        append(row, true);
     for (int distance = 1; distance <= nearby_rows && results.size() < max_entries; ++distance) {
-        append(forward ? visible_last + distance : visible_first - distance);
-        append(forward ? visible_first - distance : visible_last + distance);
+        append(forward ? visible_last + distance : visible_first - distance, false);
+        append(forward ? visible_first - distance : visible_last + distance, false);
     }
     return results;
 }

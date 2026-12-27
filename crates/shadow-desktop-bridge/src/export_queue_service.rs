@@ -8,6 +8,7 @@
 //! crossing CXX or entering the Recipe/preview pipeline.
 
 mod output_set;
+mod publication;
 mod raster_run;
 
 use self::output_set::OutputSet;
@@ -20,7 +21,7 @@ use shadow_bridge::{RawDevelopmentPlan, raw_development_plan_identity};
 use shadow_catalog::{
     AdvanceExportItem, CatalogHandle, EnqueueExportJob, ExportFailure, ExportItemId,
     ExportItemRecord, ExportItemState, ExportJobId, ExportSettingsSource, NewExportItem,
-    NewExportOutputReceipt, RecipeCommitRecord, ReviewItemRecord,
+    RecipeCommitRecord, ReviewItemRecord,
 };
 use shadow_core::fingerprint_source;
 use shadow_core::native_path_from_location;
@@ -146,13 +147,12 @@ impl ExportQueueService {
         })
     }
 
-    /// Converts in-flight work left by a prior process into queued work. The
-    /// prior process never receives credit for an output unless it reached the
-    /// atomic publication receipt, so automatic resume is safe here.
+    /// Restores receipts for verified publications, then resumes attempts
+    /// that were interrupted before a destination was published.
     pub(crate) fn recover_for_startup(&self) -> AnyResult<ffi::FfiDurableExportRecovery> {
-        // This is one Catalog transaction over the entire queue. In
-        // particular, never page task-center jobs here: a startup recovery
-        // must not silently strand the 257th job after a prior crash.
+        let (published, conflicts) = self.reconcile_publications()?;
+        // Requeue interrupted work across the entire queue, including older
+        // attempts that have no publication evidence.
         let recovery = self
             .catalog
             .recover_and_requeue_interrupted_export_items(current_time_ms()?)?;
@@ -160,6 +160,8 @@ impl ExportQueueService {
             interrupted_items: saturating_u32(recovery.interrupted_item_count),
             requeued_items: saturating_u32(recovery.requeued_item_count),
             queued_items: saturating_u32(recovery.queued_item_count),
+            reconciled_items: published,
+            publication_conflicts: conflicts,
         })
     }
 
@@ -171,65 +173,72 @@ impl ExportQueueService {
             let Some(item) = self.catalog.claim_next_export_item(current_time_ms()?)? else {
                 return Ok(None);
             };
-            let source = self.catalog.photo_source(item.photo_id)?;
-            let Some(source) =
-                source.filter(|source| source.representation_id == item.representation_id)
-            else {
-                self.fail(
-                    item.id,
-                    ExportItemState::Preparing,
-                    "export_source_unavailable",
-                    "the photo's frozen source is no longer online at its registered location",
-                    true,
-                )?;
-                continue;
-            };
-            if source_identity_json(&source)? != item.source_identity_json {
-                self.fail(
-                    item.id,
-                    ExportItemState::Preparing,
-                    "export_source_changed",
-                    SOURCE_CHANGED,
-                    false,
-                )?;
-                continue;
+            if let Some(claimed) = self.claimed_item(item)? {
+                return Ok(Some(claimed));
             }
-            if native_path_from_location(&item.output).is_err() {
-                self.fail(
-                    item.id,
-                    ExportItemState::Preparing,
-                    "export_output_platform_mismatch",
-                    "the frozen export destination cannot be reopened on this platform",
-                    false,
-                )?;
-                continue;
-            }
-            let settings_json = match self.settings_for(&item) {
-                Ok(settings) => settings,
-                Err(error) => {
-                    self.fail(
-                        item.id,
-                        ExportItemState::Preparing,
-                        "export_settings_invalid",
-                        &error.to_string(),
-                        false,
-                    )?;
-                    continue;
-                }
-            };
-            return Ok(Some(ffi::FfiDurableExportItem {
-                has_item: true,
-                item_id: item.id.to_string(),
-                job_id: item.job_id.to_string(),
-                photo_id: item.photo_id.to_string(),
-                source_path: source.location.display_path,
-                output_path: crate::native_path_ffi::location_to_ffi(&item.output)?,
-                settings_json,
-                recipe_commit_id: item.recipe_commit_id.to_string(),
-                representation_id: item.representation_id.to_string(),
-                recipe_snapshot_digest: encode_hex(&item.recipe_snapshot_digest),
-            }));
         }
+    }
+
+    fn claimed_item(&self, item: ExportItemRecord) -> AnyResult<Option<ffi::FfiDurableExportItem>> {
+        let source = self.catalog.photo_source(item.photo_id)?;
+        let Some(source) =
+            source.filter(|source| source.representation_id == item.representation_id)
+        else {
+            self.fail(
+                item.id,
+                ExportItemState::Preparing,
+                "export_source_unavailable",
+                "the photo's frozen source is no longer online at its registered location",
+                true,
+            )?;
+            return Ok(None);
+        };
+        if source_identity_json(&source)? != item.source_identity_json {
+            self.fail(
+                item.id,
+                ExportItemState::Preparing,
+                "export_source_changed",
+                SOURCE_CHANGED,
+                false,
+            )?;
+            return Ok(None);
+        }
+        if native_path_from_location(&item.output).is_err() {
+            self.fail(
+                item.id,
+                ExportItemState::Preparing,
+                "export_output_platform_mismatch",
+                "the frozen export destination cannot be reopened on this platform",
+                false,
+            )?;
+            return Ok(None);
+        }
+        let settings_json = match self.settings_for(&item) {
+            Ok(settings) => settings,
+            Err(error) => {
+                self.fail(
+                    item.id,
+                    ExportItemState::Preparing,
+                    "export_settings_invalid",
+                    &error.to_string(),
+                    false,
+                )?;
+                return Ok(None);
+            }
+        };
+        Ok(Some(ffi::FfiDurableExportItem {
+            has_item: true,
+            item_id: item.id.to_string(),
+            job_id: item.job_id.to_string(),
+            photo_id: item.photo_id.to_string(),
+            source_path: source.location.display_path,
+            output_path: crate::native_path_ffi::location_to_ffi(&item.output)?,
+            settings_json,
+            recipe_commit_id: item.recipe_commit_id.to_string(),
+            representation_id: item.representation_id.to_string(),
+            recipe_snapshot_digest: encode_hex(&item.recipe_snapshot_digest),
+            attempt_count: item.attempt_count,
+        }))
     }
 
     pub(crate) fn begin_render(&self, item_id: &str) -> AnyResult<()> {
@@ -282,6 +291,7 @@ impl ExportQueueService {
             );
         }
         let mut stage = ExportItemState::Preparing;
+        let mut publication_recorded = false;
         let result = (|| -> AnyResult<ffi::FfiRawDngExportReceipt> {
             ensure_raw_dng_settings(&item.settings_json)?;
             let source_path = native_path_from_location(&source.location)?;
@@ -319,23 +329,29 @@ impl ExportQueueService {
             let pending = encode_to_temporary(&staging, &output_path)?;
             self.begin_writing(&persisted.id.to_string())?;
             stage = ExportItemState::WritingTemp;
+            let receipt = pending.receipt();
+            self.record_publication(
+                &item.item_id,
+                item.attempt_count,
+                "dng",
+                receipt.byte_len,
+                &receipt.content_digest,
+                &receipt.receipt_json,
+            )?;
+            publication_recorded = true;
             match pending.publish()? {
-                RawDngPublishOutcome::OutputConflict => Ok(ffi::FfiRawDngExportReceipt {
-                    status: ffi::FfiRawDngExportStatus::OutputConflict,
-                    width: 0,
-                    height: 0,
-                    byte_length: 0,
-                    receipt_json: String::new(),
-                }),
+                RawDngPublishOutcome::OutputConflict => {
+                    self.pause_for_conflict(&item.item_id)?;
+                    Ok(ffi::FfiRawDngExportReceipt {
+                        status: ffi::FfiRawDngExportStatus::OutputConflict,
+                        width: 0,
+                        height: 0,
+                        byte_length: 0,
+                        receipt_json: String::new(),
+                    })
+                }
                 RawDngPublishOutcome::Published(receipt) => {
-                    self.complete_receipt(
-                        persisted.id,
-                        persisted.job_id,
-                        "dng",
-                        receipt.byte_len,
-                        Some(receipt.content_digest),
-                        &receipt.receipt_json,
-                    )?;
+                    self.finish_publication(&item.item_id, item.attempt_count)?;
                     Ok(ffi::FfiRawDngExportReceipt {
                         status: ffi::FfiRawDngExportStatus::Published,
                         width: receipt.width,
@@ -349,7 +365,7 @@ impl ExportQueueService {
 
         match result {
             Ok(receipt) => Ok(receipt),
-            Err(error) => {
+            Err(error) if !publication_recorded => {
                 let message = format!("{error:#}");
                 let source_changed = message.contains(SOURCE_CHANGED);
                 let _ = self.fail(
@@ -365,52 +381,8 @@ impl ExportQueueService {
                 );
                 Err(error)
             }
+            Err(error) => Err(error),
         }
-    }
-
-    pub(crate) fn complete(
-        &self,
-        item_id: &str,
-        job_id: &str,
-        output_format: &str,
-        byte_len: u64,
-        receipt_json: &str,
-    ) -> AnyResult<()> {
-        self.complete_receipt(
-            parse_item_id(item_id)?,
-            parse_job_id(job_id)?,
-            output_format,
-            byte_len,
-            None,
-            receipt_json,
-        )
-    }
-
-    fn complete_receipt(
-        &self,
-        item_id: ExportItemId,
-        job_id: ExportJobId,
-        output_format: &str,
-        byte_len: u64,
-        content_digest: Option<[u8; 32]>,
-        receipt_json: &str,
-    ) -> AnyResult<()> {
-        let item = self.item_by_id_for_job(job_id, item_id)?;
-        self.catalog.advance_export_item(&AdvanceExportItem {
-            item_id,
-            expected_state: ExportItemState::WritingTemp,
-            next_state: ExportItemState::Completed,
-            failure: None,
-            receipt: Some(NewExportOutputReceipt {
-                output: item.output,
-                output_format: output_format.to_owned(),
-                byte_len,
-                content_digest,
-                receipt_json: receipt_json.to_owned(),
-            }),
-            now_ms: current_time_ms()?,
-        })?;
-        Ok(())
     }
 
     pub(crate) fn fail_from_ffi(
@@ -514,7 +486,8 @@ impl ExportQueueService {
         let job_id = parse_job_id(&item.job_id)?;
         let persisted = self.item_by_id_for_job(job_id, item_id)?;
         let received_output = crate::native_path_ffi::location_from_ffi(&item.output_path)?;
-        if persisted.photo_id.to_string() != item.photo_id
+        if persisted.attempt_count != item.attempt_count
+            || persisted.photo_id.to_string() != item.photo_id
             || persisted.output != received_output
             || persisted.recipe_commit_id.to_string() != item.recipe_commit_id
             || persisted.representation_id.to_string() != item.representation_id

@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -142,24 +143,28 @@ ThumbnailProvider::ThumbnailProvider(
 }
 
 ThumbnailProvider::~ThumbnailProvider() {
-    if (prefetch_cancelled_)
-        prefetch_cancelled_->store(true, std::memory_order_relaxed);
+    for (const auto& request : prefetch_requests_)
+        request->cancelled.store(true, std::memory_order_relaxed);
     prefetch_workers_.clear();
     prefetch_workers_.waitForDone();
     thumbnail_workers_.waitForDone();
     large_preview_worker_.waitForDone();
 }
 
-void ThumbnailProvider::prepareBrowsing(const QStringList& visual_sources, const int pixel_edge) {
+void ThumbnailProvider::prepareBrowsing(
+    const QStringList& visual_sources, const int pixel_edge, const int visible_source_count
+) {
     const QString prefix = QStringLiteral("image://shadow/");
     QStringList ids;
     QSet<QString> unique;
     const bool bounded_edge = pixel_edge > 0 && pixel_edge <= gallery_preview_edge;
-    for (const QString& source : visual_sources) {
+    qsizetype visible_count = 0;
+    for (qsizetype index = 0; index < visual_sources.size(); ++index) {
         if (!bounded_edge)
             break;
         if (ids.size() >= prefetch_limit)
             break;
+        const QString& source = visual_sources.at(index);
         if (!source.startsWith(prefix))
             continue;
         const auto id = source.mid(prefix.size());
@@ -170,25 +175,51 @@ void ThumbnailProvider::prepareBrowsing(const QStringList& visual_sources, const
             continue;
         unique.insert(id);
         ids.push_back(id);
+        if (index < visible_source_count)
+            ++visible_count;
     }
-    if (ids == prefetch_ids_ && pixel_edge == prefetch_edge_)
+    if (ids == prefetch_ids_ && pixel_edge == prefetch_edge_ && visible_count == prefetch_visible_count_)
         return;
+    auto previous = std::exchange(prefetch_requests_, {});
+    const bool same_edge = pixel_edge == prefetch_edge_;
     prefetch_ids_ = ids;
     prefetch_edge_ = pixel_edge;
-    if (prefetch_cancelled_)
-        prefetch_cancelled_->store(true, std::memory_order_relaxed);
+    prefetch_visible_count_ = visible_count;
+    for (qsizetype index = 0; index < ids.size(); ++index) {
+        const auto& id = ids.at(index);
+        auto request = same_edge ? previous.take(id) : nullptr;
+        // The foreground owns new visible demand. Keep its overlapping
+        // speculative work alive if it was already requested nearby.
+        if (index < visible_count && !request)
+            continue;
+        prefetch_requests_.insert(
+            id,
+            request ? std::move(request) : std::make_shared<PrefetchRequest>()
+        );
+    }
+    for (const auto& request : previous)
+        request->cancelled.store(true, std::memory_order_relaxed);
+    // Reorder queued work for the newest view. Loads shared by both views keep
+    // going, and take priority in cache before the next view asks for them.
     prefetch_workers_.clear();
-    prefetch_cancelled_ = std::make_shared<std::atomic_bool>(false);
 
     const QSize requested_size{pixel_edge, pixel_edge};
-    for (const QString& id : ids) {
-        prefetch_workers_.start(QRunnable::create([this, id, requested_size, cancelled = prefetch_cancelled_] {
-            const auto request = parseReviewVisualRequest(id);
-            if (cancelled->load(std::memory_order_relaxed)
-                || !cachedImage(*request, requested_size).isNull())
+    for (qsizetype index = visible_count; index < ids.size(); ++index) {
+        const auto& id = ids.at(index);
+        const auto job = prefetch_requests_.value(id);
+        if (job->started.load(std::memory_order_relaxed))
+            continue;
+        prefetch_workers_.start(QRunnable::create([this, id, requested_size, job] {
+            if (job->cancelled.load(std::memory_order_relaxed)
+                || job->started.exchange(true, std::memory_order_relaxed))
                 return;
-            if (!loadImage(id, nullptr, requested_size, cancelled.get()).isNull())
+            const auto request = parseReviewVisualRequest(id);
+            if (!request || !cachedImage(*request, requested_size).isNull())
+                return;
+            if (!loadImage(id, nullptr, requested_size, &job->cancelled).isNull())
                 ReviewDiagnostics::instance().count(ReviewDiagnostics::Counter::ThumbnailPrefetched);
+            else if (!job->cancelled.load(std::memory_order_relaxed))
+                job->started.store(false, std::memory_order_relaxed);
         }));
     }
 }

@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -159,11 +160,39 @@ void version_contract(
         "the receipt preserves the chosen snapshot and the earlier output is untouched"
     );
     const auto published_bytes = read(plan.targets[0].output_path);
+    require(
+        receipt.value("sha256").toString()
+            == QString::fromLatin1(QCryptographicHash::hash(published_bytes, QCryptographicHash::Sha256).toHex()),
+        "the receipt records the digest of the published bytes"
+    );
     const auto conflict = run(plan.targets);
     require(
         conflict.completed == 0 && conflict.paused_conflicts == 1
             && read(plan.targets[0].output_path) == published_bytes,
         "a destination occupied after planning pauses the item and preserves its contents"
+    );
+    require(conflict.paused_outputs && conflict.paused_outputs->size() == 1, "one paused output");
+    const auto pending = conflict.paused_outputs->front().toMap();
+    const QString retry_id = pending.value("itemId").toString();
+    require(pending.value("path") == plan.targets[0].output_path, "frozen retry destination");
+    const auto retry = [&] {
+        return ExportTaskRunner::retryPausedExport(
+            backend,
+            retry_id,
+            std::make_shared<std::atomic_bool>(false),
+            [](int, int, int, int, const QString&) {},
+            std::make_shared<std::atomic_bool>(false)
+        );
+    };
+    require(retry().retry_destination_occupied, "resuming a conflict never replaces a file");
+    const auto parked_path = folder.filePath("parked-output.png");
+    require(QFile::rename(plan.targets[0].output_path, parked_path), "move the blocking file");
+    const auto retried = retry();
+    require(
+        retried.completed == 1 && retried.paused_outputs && retried.paused_outputs->isEmpty()
+            && read(plan.targets[0].output_path) == published_bytes
+            && read(parked_path) == published_bytes,
+        "retry publishes only the original version at its original destination"
     );
     const auto after = session.photo_edit_state(photo.toStdString(), source.toStdString());
     require(

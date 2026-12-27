@@ -57,6 +57,10 @@ pub(crate) struct PendingRawDng {
 }
 
 impl PendingRawDng {
+    pub(crate) fn receipt(&self) -> &RawDngEncodingReceipt {
+        &self.receipt
+    }
+
     pub(crate) fn publish(self) -> Result<RawDngPublishOutcome> {
         match self.temporary.persist_noclobber(&self.destination) {
             Ok(_) => Ok(RawDngPublishOutcome::Published(self.receipt)),

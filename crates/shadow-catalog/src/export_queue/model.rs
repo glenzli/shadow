@@ -200,6 +200,27 @@ pub struct ExportOutputReceiptRecord {
     pub created_at_ms: i64,
 }
 
+/// Evidence saved before exclusive publication of the staged file. The
+/// receipt's content digest is the SHA-256 of the complete encoded bytes.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct ExportPublication {
+    pub item_id: ExportItemId,
+    pub attempt_count: u32,
+    pub receipt: NewExportOutputReceipt,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum ExportPublicationOutcome {
+    Published,
+    Conflict,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct PausedExportOutput {
+    pub item_id: ExportItemId,
+    pub output: AssetLocation,
+}
+
 /// One frozen source/edit/output plan that will become a durable job item.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct NewExportItem {

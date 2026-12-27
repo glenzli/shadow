@@ -5,34 +5,162 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QTimer>
+#include <QUrlQuery>
 #include <QWindow>
+
+#include <algorithm>
+#include <cmath>
 #include <memory>
-#ifdef SHADOW_DESKTOP_UI_SMOKE
-#include <QtTest/QTest>
-#endif
+
+namespace {
+
+constexpr int pointer_steps = 48;
+constexpr qint64 pointer_interval_ms = 16;
+
+void pointer_event(
+    QWindow& window,
+    const QEvent::Type type,
+    const QPointF position,
+    const qint64 timestamp
+) {
+    const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+    const auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+    QMouseEvent
+        event(type, position, window.mapToGlobal(position), button, buttons, Qt::NoModifier);
+    event.setTimestamp(static_cast<quint64>(timestamp));
+    QCoreApplication::sendEvent(&window, &event);
+}
+
+QString ready_generation(const QObject& workspace) {
+    return workspace.property("readyPreviewGeneration").toString();
+}
+
+bool settled_preview(const QObject& workspace, const EditController& editor) {
+    const auto generation = ready_generation(workspace);
+    const auto histogram = editor.histogram();
+    return !generation.isEmpty()
+           && QUrlQuery(QUrl(editor.previewSource())).queryItemValue("generation") == generation
+           && histogram.value("generation").toString() == generation
+           && histogram.value("valid").toBool() && !histogram.value("updating").toBool()
+           && !histogram.value("stale").toBool();
+}
+
+struct WhiteBalanceDrag {
+    QPointer<QWindow> window;
+    QPointF start;
+    QPointF target;
+    int steps = 0;
+    int target_value = 0;
+    int value_tolerance = 0;
+    qint64 began_ms = 0;
+    qint64 input_ms = 0;
+    qint64 released_ms = -1;
+    QString last_generation;
+    QList<qint64> visible_ms;
+
+    bool begin(QObject& workspace, const char* name, const qint64 now) {
+        auto* field = workspace.findChild<QQuickItem*>(QString::fromLatin1(name));
+        auto* slider =
+            field ? field->findChild<QQuickItem*>("shadowAdjustmentSliderInput") : nullptr;
+        auto* handle =
+            slider ? slider->findChild<QQuickItem*>("shadowInlineSliderHandle") : nullptr;
+        if (!handle || !handle->isVisible() || !slider->isEnabled() || !slider->window()) {
+            return false;
+        }
+        for (auto* parent = handle->parentItem(); parent; parent = parent->parentItem()) {
+            const auto offset = parent->property("contentY");
+            if (!offset.isValid() || !parent->property("contentHeight").isValid()) {
+                continue;
+            }
+            const auto y = handle->mapToItem(parent, handle->boundingRect().center()).y();
+            if (y < 0 || y >= parent->height()) {
+                parent->setProperty("contentY", offset.toDouble() + y - parent->height() / 2.);
+            }
+        }
+        const auto travel = slider->property("availableWidth").toDouble() - handle->width();
+        if (travel <= 0.) {
+            return false;
+        }
+        const auto center = handle->mapToItem(slider, handle->boundingRect().center());
+        const double destination =
+            slider->property("visualPosition").toDouble() > 0.50 ? 0.22 : 0.77;
+        const auto target_x = slider->property("leftPadding").toDouble() + handle->width() / 2.
+                              + destination * travel;
+        const auto minimum = slider->property("from").toDouble();
+        const auto range = slider->property("to").toDouble() - minimum;
+        const auto step = slider->property("stepSize").toDouble();
+        const auto logical = slider->property("mirrored").toBool() ? 1. - destination : destination;
+        target_value = qRound(minimum + qRound(logical * range / step) * step);
+        value_tolerance = qRound(std::ceil(range / travel + step));
+        start = slider->mapToScene(center);
+        target = slider->mapToScene(QPointF(target_x, center.y()));
+        window = slider->window();
+        last_generation = ready_generation(workspace);
+        began_ms = now;
+        input_ms = now;
+        pointer_event(*window, QEvent::MouseButtonPress, start, now);
+        return slider->property("pressed").toBool()
+               || std::ranges::any_of(handle->childItems(), [](const QQuickItem* child) {
+                      return child->property("pressed").toBool();
+                  });
+    }
+
+    void observe(const QObject& workspace, const qint64 now) {
+        if (released_ms >= 0 || !window) {
+            return;
+        }
+        const auto generation = ready_generation(workspace);
+        if (!generation.isEmpty() && generation != last_generation) {
+            last_generation = generation;
+            visible_ms.push_back(now - began_ms);
+        }
+        if (now - input_ms < pointer_interval_ms) {
+            return;
+        }
+        input_ms = now;
+        const auto position = start + (target - start) * (double(++steps) / pointer_steps);
+        pointer_event(*window, QEvent::MouseMove, position, now);
+        if (steps == pointer_steps) {
+            released_ms = now;
+            pointer_event(*window, QEvent::MouseButtonRelease, position, now);
+        }
+    }
+};
+
+} // namespace
 
 void installRawWhiteBalanceSmokeHarness(
-    QQmlApplicationEngine& engine, PipelineRunController& pipeline, EditController& editor
+    QQmlApplicationEngine& engine,
+    PipelineRunController& pipeline,
+    EditController& editor
 ) {
     struct State {
-        int stage = 0, temperature = 0, tint = 0;
-        QString preview;
+        int stage = 0;
+        int temperature = 0;
+        int tint = 0;
+        QString initial_generation;
+        WhiteBalanceDrag drag;
         QElapsedTimer lifetime;
     };
     auto state = std::make_shared<State>();
     state->lifetime.start();
     auto* timer = new QTimer(&pipeline);
-    timer->setInterval(50);
+    timer->setInterval(8);
+    timer->setTimerType(Qt::PreciseTimer);
     QObject::connect(timer, &QTimer::timeout, &pipeline, [&, state, timer] {
         const auto fail = [timer, state](const char* reason) {
             qCritical() << "RAW white balance acceptance failed" << state->stage << reason;
             timer->stop();
             QCoreApplication::exit(3);
         };
-        if (state->lifetime.elapsed() > 240000) {
+        const auto now = state->lifetime.elapsed();
+        if (now > 240000) {
             fail("timeout");
             return;
         }
@@ -42,76 +170,72 @@ void installRawWhiteBalanceSmokeHarness(
                 fail("editing session did not complete its export");
                 return;
             }
-            qInfo() << "RAW white balance acceptance passed: visible controls, pointer edits, "
-                       "camera reset, latest preview and export"
+            qInfo() << "RAW white balance acceptance passed: pointer drags, camera reset, "
+                       "latest preview and export"
                     << state->temperature << state->tint;
             timer->stop();
             pipeline.cancel();
             return;
         }
-        auto* root = engine.rootObjects().front();
-        auto* workspace = root->findChild<QObject*>("pipelinePrecisionWorkspace");
-        if (pipeline.busy() || editor.busy() || !editor.active() || !workspace
-            || !workspace->property("previewFrameReady").toBool()) {
+        if (pipeline.busy() || !editor.active() || engine.rootObjects().isEmpty()) {
             return;
         }
-        auto* window = qobject_cast<QWindow*>(root);
-        const auto click_slider = [window, workspace](const char* name, const double position) {
-#ifdef SHADOW_DESKTOP_UI_SMOKE
-            auto* field = workspace->findChild<QQuickItem*>(QString::fromLatin1(name));
-            if (!field || !field->isVisible() || !field->isEnabled()) {
-                return false;
+        auto* root = engine.rootObjects().front();
+        auto* workspace = root->findChild<QObject*>("pipelinePrecisionWorkspace");
+        if (!workspace) {
+            return;
+        }
+        if (state->stage == 1 || state->stage == 2) {
+            if (!state->drag.window) {
+                fail("inactive pointer window");
+                return;
             }
-            for (auto* candidate : field->findChildren<QQuickItem*>()) {
-                if (!candidate->property("pressed").isValid()
-                    || !candidate->property("from").isValid()) {
-                    continue;
-                }
-                const auto point = candidate->mapToScene(
-                    {candidate->width() * position, candidate->height() / 2.0}
-                ).toPoint();
-                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
-                return true;
+            state->drag.observe(*workspace, now);
+            if (state->drag.released_ms < 0) {
+                return;
             }
-#else
-            Q_UNUSED(window);
-            Q_UNUSED(workspace);
-            Q_UNUSED(name);
-            Q_UNUSED(position);
-#endif
-            return false;
-        };
+        }
+        if (editor.stateBusy() || !settled_preview(*workspace, editor)) {
+            return;
+        }
         if (state->stage == 0) {
             if (!editor.foundationWhiteBalanceCameraValueAvailable()
                 || !editor.foundationWhiteBalanceAtCameraValue()) {
-                qCritical() << "RAW camera white balance state"
-                            << editor.foundationWhiteBalanceCameraValueAvailable()
-                            << editor.foundationWhiteBalanceAtCameraValue()
-                            << editor.foundationWhiteBalanceTemperature()
-                            << editor.foundationWhiteBalanceTint() << editor.previewSource()
-                            << editor.statusText();
                 fail("camera calibration did not reach the RAW controls");
                 return;
             }
             state->temperature = editor.foundationWhiteBalanceTemperature();
             state->tint = editor.foundationWhiteBalanceTint();
-            state->preview = editor.previewSource();
-            if (!click_slider("foundationWhiteBalanceTemperatureSlider", 0.30)
-                || editor.foundationWhiteBalanceAtCameraValue()) {
+            state->initial_generation = ready_generation(*workspace);
+            if (!state->drag.begin(*workspace, "foundationWhiteBalanceTemperatureSlider", now)) {
                 fail("temperature pointer input is unavailable");
                 return;
             }
             state->stage = 1;
             return;
         }
-        if (editor.previewSource() == state->preview) {
+        if (ready_generation(*workspace) == state->initial_generation) {
             return;
         }
+        if (state->stage == 1 || state->stage == 2) {
+            const bool temperature = state->stage == 1;
+            const int value = temperature ? editor.foundationWhiteBalanceTemperature()
+                                          : editor.foundationWhiteBalanceTint();
+            if (std::abs(value - state->drag.target_value) > state->drag.value_tolerance
+                || editor.foundationWhiteBalanceAtCameraValue()
+                || state->drag.visible_ms.isEmpty()) {
+                fail("the RAW drag did not update the control and present a preview during input");
+                return;
+            }
+            qInfo() << "RAW WB drag" << (temperature ? "temperature" : "tint") << "visible_ms"
+                    << state->drag.visible_ms << "input_ms"
+                    << state->drag.released_ms - state->drag.began_ms << "release_to_settled_ms"
+                    << now - state->drag.released_ms;
+            state->initial_generation = ready_generation(*workspace);
+        }
         if (state->stage == 1) {
-            state->preview = editor.previewSource();
-            const int previous_tint = editor.foundationWhiteBalanceTint();
-            if (!click_slider("foundationWhiteBalanceTintSlider", 0.57)
-                || editor.foundationWhiteBalanceTint() == previous_tint) {
+            state->drag = {};
+            if (!state->drag.begin(*workspace, "foundationWhiteBalanceTintSlider", now)) {
                 fail("tint pointer input is unavailable");
                 return;
             }
@@ -119,16 +243,14 @@ void installRawWhiteBalanceSmokeHarness(
             return;
         }
         if (state->stage == 2) {
-            state->preview = editor.previewSource();
-#ifdef SHADOW_DESKTOP_UI_SMOKE
             auto* reset = workspace->findChild<QQuickItem*>("foundationWhiteBalanceResetButton");
-            if (!reset || !reset->isVisible() || !reset->isEnabled()) {
+            if (!reset || !reset->window() || !reset->isVisible() || !reset->isEnabled()) {
                 fail("camera reset button is unavailable");
                 return;
             }
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-                reset->mapToScene({reset->width() / 2.0, reset->height() / 2.0}).toPoint());
-#endif
+            const auto center = reset->mapToScene(reset->boundingRect().center());
+            pointer_event(*reset->window(), QEvent::MouseButtonPress, center, now);
+            pointer_event(*reset->window(), QEvent::MouseButtonRelease, center, now);
             state->stage = 3;
             return;
         }
@@ -140,8 +262,8 @@ void installRawWhiteBalanceSmokeHarness(
                 return;
             }
             qInfo() << "RAW camera white balance restored" << state->temperature << state->tint;
-            pipeline.complete();
             state->stage = 4;
+            pipeline.complete();
         }
     });
     timer->start();

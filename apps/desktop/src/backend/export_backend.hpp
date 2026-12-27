@@ -3,6 +3,7 @@
 #include "backend/export_settings_codec.hpp"
 
 #include <QString>
+#include <QVariantList>
 #include <QVector>
 
 #include <cstdint>
@@ -43,6 +44,7 @@ struct BackendDurableExportItem final {
     QString output_path;
     QString settings_json;
     QString recipe_commit_id, representation_id, recipe_snapshot_digest;
+    std::uint32_t attempt_count = 0;
 };
 
 struct BackendDurableExportJob final {
@@ -54,6 +56,8 @@ struct BackendDurableExportRecovery final {
     std::uint32_t interrupted_items = 0;
     std::uint32_t requeued_items = 0;
     std::uint32_t queued_items = 0;
+    std::uint32_t reconciled_items = 0;
+    std::uint32_t publication_conflicts = 0;
 };
 
 struct BackendDurableExportProgress final {
@@ -85,6 +89,9 @@ class ExportBackend final {
         const QString& settings_json
     ) const;
     [[nodiscard]] BackendDurableExportRecovery recoverDurableExportQueue() const;
+    [[nodiscard]] QVariantList pausedExportOutputs() const;
+    [[nodiscard]] std::optional<BackendDurableExportItem>
+    retryPausedExportOutput(const QString& item_id) const;
     [[nodiscard]] std::optional<BackendDurableExportItem> claimNextDurableExportItem() const;
     [[nodiscard]] std::shared_ptr<RasterRun> beginRasterRun() const;
     [[nodiscard]] BackendExportReceipt executeDurableExportItem(

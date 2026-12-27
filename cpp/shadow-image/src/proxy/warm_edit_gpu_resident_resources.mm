@@ -149,7 +149,6 @@ struct WarmGpuResidentResources::Impl final {
     std::vector<ResidentSideTable> paint_tables;
     std::vector<ResidentSideTable> completion_tables;
     id<MTLDevice> device = nil;
-    id<MTLBuffer> source = nil;
     // One byte per output pixel, copied once from source-domain physical-white evidence. This
     // stays immutable beside the scene-linear source and is consumed only by selective tone.
     id<MTLBuffer> highlight_clipping = nil;
@@ -203,7 +202,6 @@ struct WarmGpuResidentResources::Impl final {
         }
         [empty_side_table release];
         [highlight_clipping release];
-        [source release];
         brush_index_tables.clear();
         retouch_geometry_tables.clear();
         liquify_geometry_tables.clear();
@@ -890,17 +888,27 @@ RetainedMetalBuffer::operator bool() const noexcept {
     return value_ != nil;
 }
 
-WarmGpuResidentResources::WarmGpuResidentResources(std::unique_ptr<Impl> impl) :
-    impl_(std::move(impl)) {}
+WarmGpuResidentResources::WarmGpuResidentResources(
+    std::shared_ptr<Impl> impl,
+    RetainedMetalBuffer source,
+    const std::size_t source_bytes,
+    const bool uploaded_source
+) noexcept :
+    impl_(std::move(impl)), source_(std::move(source)), source_bytes_(source_bytes),
+    uploaded_source_(uploaded_source) {}
 
-WarmGpuResidentResources::~WarmGpuResidentResources() = default;
+WarmGpuResidentResources::~WarmGpuResidentResources() {
+    std::lock_guard lock(impl_->mutex);
+    source_ = {};
+    impl_->stats.resident_bytes -= source_bytes_;
+}
 
 const WarmGpuResidentLayout& WarmGpuResidentResources::layout() const noexcept {
     return impl_->layout;
 }
 
 id<MTLBuffer> WarmGpuResidentResources::source_buffer() const noexcept {
-    return impl_->source;
+    return source_.get();
 }
 
 id<MTLBuffer> WarmGpuResidentResources::highlight_clipping_buffer() const noexcept {
@@ -955,7 +963,9 @@ WarmGpuResidentResources::acquire_slot(const std::stop_token cancellation) {
 
 WarmEditPreviewGpuStats WarmGpuResidentResources::stats_snapshot() const noexcept {
     std::lock_guard lock(impl_->mutex);
-    return impl_->stats;
+    auto stats = impl_->stats;
+    stats.source_upload_count = uploaded_source_ ? 1U : 0U;
+    return stats;
 }
 
 void WarmGpuResidentResources::record_presentation_surface_request() noexcept {
@@ -1120,7 +1130,8 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
     const std::uint64_t external_resident_bytes,
     const std::uint64_t requested_resident_allowance_bytes,
     const SensorClippingMask* sensor_clipping_mask,
-    const HighlightChromaRiskMap* highlight_chroma_risk_map
+    const HighlightChromaRiskMap* highlight_chroma_risk_map,
+    const WarmGpuResidentResources* compatible_execution
 ) {
     if (device == nil) {
         return WarmGpuResidentPreparation{
@@ -1129,22 +1140,6 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
         };
     }
     const bool adopting = adopted_source != nil;
-    if (sensor_clipping_mask != nullptr
-        && (!sensor_clipping_mask->valid()
-            || sensor_clipping_mask->dimensions != source.dimensions)) {
-        return WarmGpuResidentPreparation{
-            .resources = nullptr,
-            .diagnostic = "warm-preview sensor-clipping evidence does not match its source",
-        };
-    }
-    if (highlight_chroma_risk_map != nullptr
-        && (!highlight_chroma_risk_map->valid()
-            || highlight_chroma_risk_map->dimensions != source.dimensions)) {
-        return WarmGpuResidentPreparation{
-            .resources = nullptr,
-            .diagnostic = "warm-preview highlight-chroma evidence does not match its source",
-        };
-    }
     if (adopting
         && (adopted_source.device == nil
             || static_cast<std::uint64_t>(adopted_source.device.registryID)
@@ -1297,12 +1292,9 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
         };
     }
 
-    auto impl = std::make_unique<WarmGpuResidentResources::Impl>();
-    impl->device = device;
-    [impl->device retain];
-    impl->highlight_evidence_available =
+    const bool highlight_evidence_available =
         sensor_clipping_mask != nullptr || highlight_chroma_risk_map != nullptr;
-    impl->layout = WarmGpuResidentLayout{
+    const WarmGpuResidentLayout layout{
         .dimensions = source.dimensions,
         .source_row_stride_bytes = source.row_stride_bytes,
         .adjusted_row_stride_bytes =
@@ -1317,6 +1309,54 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
         .level_zero_to_raster_scale_x = source.level_zero_to_raster_scale_x,
         .level_zero_to_raster_scale_y = source.level_zero_to_raster_scale_y,
     };
+
+    if (adopting && compatible_execution != nullptr) {
+        const auto& shared = compatible_execution->impl_;
+        if (shared->device == device && shared->layout == layout
+            && shared->highlight_evidence_available == highlight_evidence_available
+            && shared->external_resident_bytes == external_resident_bytes
+            && shared->resident_allowance_bytes == resident_allowance_bytes) {
+            std::lock_guard lock(shared->mutex);
+            // Both source revisions may still be rendered. Charge the new input
+            // beside all live inputs and both slots before publishing the wrapper.
+            if (shared->fits_resident_addition(source_bytes)) {
+                auto resources =
+                    std::unique_ptr<WarmGpuResidentResources>(new WarmGpuResidentResources(
+                        shared,
+                        RetainedMetalBuffer(adopted_source),
+                        source_bytes,
+                        false
+                    ));
+                shared->stats.resident_bytes += source_bytes;
+                return {.resources = std::move(resources), .reused_execution_resources = true};
+            }
+        }
+    }
+
+    // New resource families validate and encode evidence once. The reuse route
+    // above is offered only when the RAW rebind proved equality with that input.
+    if (sensor_clipping_mask != nullptr
+        && (!sensor_clipping_mask->valid()
+            || sensor_clipping_mask->dimensions != source.dimensions)) {
+        return WarmGpuResidentPreparation{
+            .resources = nullptr,
+            .diagnostic = "warm-preview sensor-clipping evidence does not match its source",
+        };
+    }
+    if (highlight_chroma_risk_map != nullptr
+        && (!highlight_chroma_risk_map->valid()
+            || highlight_chroma_risk_map->dimensions != source.dimensions)) {
+        return WarmGpuResidentPreparation{
+            .resources = nullptr,
+            .diagnostic = "warm-preview highlight-chroma evidence does not match its source",
+        };
+    }
+
+    auto impl = std::make_shared<WarmGpuResidentResources::Impl>();
+    impl->device = device;
+    [impl->device retain];
+    impl->highlight_evidence_available = highlight_evidence_available;
+    impl->layout = layout;
     impl->operation_buffer_bytes = operation_buffer_bytes;
     impl->external_resident_bytes = static_cast<std::size_t>(external_resident_bytes);
     impl->resident_allowance_bytes = resident_allowance_bytes;
@@ -1331,17 +1371,18 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
     impl->liquify_geometry_tables.reserve(maximum_resident_liquify_geometry_tables);
     impl->stats = WarmEditPreviewGpuStats{
         .resident = true,
-        .source_upload_count = adopting ? 0U : 1U,
         .gpu_buffer_allocation_count = (adopting ? 0U : 1U) + 1U + warm_slot_count * 4U,
         .resident_bytes = resident_bytes,
     };
 
+    RetainedMetalBuffer retained_source;
     @autoreleasepool {
-        impl->source = adopting ? [adopted_source retain]
-                                : [device newBufferWithBytes:source.samples.data()
-                                                      length:source_bytes
-                                                     options:MTLResourceStorageModeShared];
-        if (impl->source == nil) {
+        id<MTLBuffer> buffer =
+            adopting ? adopted_source
+                     : [[device newBufferWithBytes:source.samples.data()
+                                            length:source_bytes
+                                           options:MTLResourceStorageModeShared] autorelease];
+        if (buffer == nil) {
             return WarmGpuResidentPreparation{
                 .resources = nullptr,
                 .diagnostic =
@@ -1349,6 +1390,7 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
                              : "Metal could not upload the immutable warm-preview source",
             };
         }
+        retained_source = RetainedMetalBuffer(buffer);
         if (sensor_clipping_mask != nullptr || highlight_chroma_risk_map != nullptr) {
             const auto pixel_count = static_cast<std::size_t>(source.dimensions.pixel_count());
             std::vector<std::uint8_t> encoded_evidence(highlight_evidence_bytes, 0U);
@@ -1410,9 +1452,12 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
     }
 
     return WarmGpuResidentPreparation{
-        .resources = std::unique_ptr<WarmGpuResidentResources>(
-            new WarmGpuResidentResources(std::move(impl))
-        ),
+        .resources = std::unique_ptr<WarmGpuResidentResources>(new WarmGpuResidentResources(
+            std::move(impl),
+            std::move(retained_source),
+            source_bytes,
+            !adopting
+        )),
         .diagnostic = {},
     };
 }

@@ -281,6 +281,44 @@ void ordinary_raw_rebind_uses_the_retained_metal_source() {
             "forced Metal composite preview remains a typed fail-closed route"
         );
     }
+
+    const auto before = rebound.render_jpeg_with_analysis({});
+    const auto stats = rebound.gpu_stats();
+    auto cooler_plan = manual_white_balance_plan();
+    cooler_plan.white_balance.temperature_kelvin = 4'200U;
+    cooler_plan.white_balance.tint = -12;
+    {
+        const auto cooler = rebound.rebind_raw_development_plan(cooler_plan);
+        const auto simultaneous = cooler.gpu_stats();
+        const auto source_bytes = cooler.dimensions().pixel_count() * 3U * sizeof(float);
+        expect(
+            simultaneous.source_upload_count == 0U
+                && simultaneous.gpu_buffer_allocation_count == stats.gpu_buffer_allocation_count
+                && rebound.gpu_stats().resident_bytes == stats.resident_bytes + source_bytes,
+            "a second white balance retains a new input and shares both Metal execution slots"
+        );
+        SyntheticRawSession fresh_decoder(synthetic_bayer_frame());
+        const auto fresh = image::prepare_warm_edit_preview(
+                               fresh_decoder,
+                               4U,
+                               image::preview_raw_development_plan()
+        )
+                               .rebind_raw_development_plan(cooler_plan);
+        const auto actual = cooler.render_jpeg_with_analysis({});
+        const auto control = fresh.render_jpeg_with_analysis({});
+        const auto old_revision = rebound.render_jpeg_with_analysis({});
+        expect(
+            actual.proxy.bytes == control.proxy.bytes && actual.analysis == control.analysis
+                && actual.proxy.bytes != before.proxy.bytes
+                && old_revision.proxy.bytes == before.proxy.bytes
+                && old_revision.analysis == before.analysis,
+            "shared Metal execution preserves both WB snapshots and the fresh render's analysis"
+        );
+    }
+    expect(
+        rebound.gpu_stats().resident_bytes == stats.resident_bytes,
+        "releasing a white-balance snapshot releases its resident source charge"
+    );
 }
 
 void retained_metal_cfa_preview_matches_the_one_shot_kernel() {

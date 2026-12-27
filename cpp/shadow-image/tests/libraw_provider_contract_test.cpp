@@ -51,11 +51,11 @@ void provider_identity_versions_shadow_pixel_contracts() {
         "provider identity versions the RAW development plan contract"
     );
     expect(
-        version.find(";f=2026082201-n1-g2") != std::string_view::npos,
+        version.find(";f=2026082201-n1-g3") != std::string_view::npos,
         "provider identity versions the owned RAW frame and active-area contracts"
     );
     expect(
-        version.find("-n1-g2;v=") != std::string_view::npos,
+        version.find("-n1-g3;v=") != std::string_view::npos,
         "provider identity versions embedded DNG sensor-noise calibration"
     );
     expect(
@@ -113,6 +113,24 @@ void invalid_libraw_standard_raw_inset_falls_back_to_legacy_margins() {
         geometry.active_dimensions == image::Dimensions{8'256U, 5'504U}
             && geometry.active_margins == image::Margins{12U, 8U, 12U, 8U},
         "invalid standard raw inset cannot replace valid legacy active geometry"
+    );
+}
+
+void libraw_height_limited_nikon_loader_excludes_unwritten_rows() {
+    image::detail::LibRawRawFrameGeometryInput input{
+        5'248U, 3'504U, 5'248U, 3'502U, 0U, 0U, {},
+    };
+    const auto geometry = image::detail::raw_frame_geometry_for_nikon_height_limited_loader(input);
+    expect(
+        geometry && geometry->storage_dimensions == image::Dimensions{5'248U, 3'502U}
+            && geometry->active_dimensions == image::Dimensions{5'248U, 3'502U}
+            && geometry->active_margins == image::Margins{},
+        "height-limited Nikon RAW keeps the active image and excludes the unwritten storage tail"
+    );
+    input.standard_inset = {0U, 2U, 5'248U, 3'502U};
+    expect(
+        !image::detail::raw_frame_geometry_for_nikon_height_limited_loader(input),
+        "a declared active rectangle crossing the initialized rows cannot enter RAW development"
     );
 }
 
@@ -388,6 +406,7 @@ int main() {
     provider_identity_versions_shadow_pixel_contracts();
     libraw_standard_raw_inset_overrides_legacy_margins();
     invalid_libraw_standard_raw_inset_falls_back_to_legacy_margins();
+    libraw_height_limited_nikon_loader_excludes_unwritten_rows();
     libraw_development_settings_are_explicit_and_cache_visible();
     real_libraw_boundary_and_neutral_preview_when_configured();
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

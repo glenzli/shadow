@@ -498,7 +498,10 @@ raw_frame_geometry_input(const libraw_image_sizes_t& sizes) noexcept {
     return coordinate;
 }
 
-[[nodiscard]] AssetMetadata read_metadata(LibRaw& decoder) {
+[[nodiscard]] AssetMetadata read_metadata(
+    LibRaw& decoder,
+    const detail::LibRawRawFrameGeometry& raw_geometry
+) {
     const auto& identity = decoder.imgdata.idata;
     const auto& sizes = decoder.imgdata.sizes;
     const auto& color = decoder.imgdata.color;
@@ -513,8 +516,7 @@ raw_frame_geometry_input(const libraw_image_sizes_t& sizes) noexcept {
     metadata.normalized_model = identity.normalized_model;
     metadata.dng_version = dng_version_string(identity.dng_version);
     metadata.raw_count = identity.raw_count;
-    metadata.raw_dimensions = Dimensions{sizes.raw_width, sizes.raw_height};
-    const auto raw_geometry = detail::raw_frame_geometry(raw_frame_geometry_input(sizes));
+    metadata.raw_dimensions = raw_geometry.storage_dimensions;
     metadata.image_dimensions = raw_geometry.active_dimensions;
     metadata.margins = raw_geometry.active_margins;
     metadata.orientation = sizes.flip;
@@ -649,11 +651,19 @@ class LibRawSession final : public DecodeSession {
         require_libraw_success(libraw_open_path(decoder_, path_), "open_file");
         dng_host_.attach(decoder_);
 
-        metadata_ = read_metadata(decoder_);
-        dng_noise_profile_ = read_dng_noise_profile(path_);
-        previews_ = read_previews(decoder_.imgdata);
         libraw_decoder_info_t decoder_info{};
         const bool decoder_info_available = decoder_.get_decoder_info(&decoder_info) == LIBRAW_SUCCESS;
+        legacy_nikon_loader_ = decoder_info_available && decoder_info.decoder_name != nullptr
+                               && std::string_view(decoder_info.decoder_name) == "nikon_load_raw()";
+        const auto geometry_input = raw_frame_geometry_input(decoder_.imgdata.sizes);
+        const auto nominal_geometry = detail::raw_frame_geometry(geometry_input);
+        const auto decoded_geometry =
+            legacy_nikon_loader_
+                ? detail::raw_frame_geometry_for_nikon_height_limited_loader(geometry_input)
+                : std::optional{nominal_geometry};
+        metadata_ = read_metadata(decoder_, decoded_geometry.value_or(nominal_geometry));
+        dng_noise_profile_ = read_dng_noise_profile(path_);
+        previews_ = read_previews(decoder_.imgdata);
         const bool dng_sdk_can_unpack_jxl =
             decoder_info_available && dng_host_.available()
             && decoder_info.decoder_name != nullptr
@@ -674,6 +684,7 @@ class LibRawSession final : public DecodeSession {
         capabilities_.embedded_previews = !previews_.empty();
         capabilities_.raw_frame =
             decoder_can_unpack
+            && decoded_geometry.has_value()
             && (decoder_.imgdata.idata.filters != 0U || decoder_.imgdata.idata.colors == 1);
         capabilities_.reference_rgb = decoder_can_unpack;
         capabilities_.pending_corrections = libraw_pending_corrections(decoder_.imgdata);
@@ -770,8 +781,16 @@ class LibRawSession final : public DecodeSession {
             );
         }
 
-        const std::size_t width = sizes.raw_width;
-        const std::size_t height = sizes.raw_height;
+        const std::size_t width = metadata_.raw_dimensions.width;
+        const std::size_t height = metadata_.raw_dimensions.height;
+        if (width != sizes.raw_width || height > sizes.raw_height
+            || (legacy_nikon_loader_ && height > sizes.height)) {
+            throw DecodeError(
+                DecodeErrorCode::unsupported_layout,
+                LIBRAW_DATA_ERROR,
+                "RAW frame geometry exceeds the decoded sample plane"
+            );
+        }
         if (height != 0U && width > std::numeric_limits<std::size_t>::max() / height) {
             throw DecodeError(
                 DecodeErrorCode::resource_limit,
@@ -932,6 +951,7 @@ class LibRawSession final : public DecodeSession {
     ProviderInfo provider_info_;
     LibRawDngHost dng_host_;
     LibRaw decoder_;
+    bool legacy_nikon_loader_ = false;
     AssetMetadata metadata_;
     DecodeCapabilities capabilities_;
     DngNoiseProfileReceipt dng_noise_profile_;

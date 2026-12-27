@@ -1,5 +1,8 @@
 #include "export_task_runner.hpp"
 
+#include "backend/export_output_file.hpp"
+
+#include <QDebug>
 #include <QFileInfo>
 
 #include <algorithm>
@@ -49,6 +52,19 @@ void apply_durable_progress(
     );
 }
 
+void refresh_paused_outputs(ExportTaskResult& result, const ExportBackend& backend) {
+    try {
+        result.paused_outputs = backend.pausedExportOutputs();
+    } catch (const std::exception& error) {
+        qWarning("Could not read pending exports: %s", error.what());
+    }
+}
+
+void add_receipt(ExportTaskResult& result, const BackendExportReceipt& receipt) {
+    result.receipts.push_back(receipt);
+    result.destination_paths.push_back(receipt.destination_path);
+}
+
 } // namespace
 
 ExportTaskResult ExportTaskRunner::runDurableExport(
@@ -66,10 +82,12 @@ ExportTaskResult ExportTaskRunner::runDurableExport(
     try {
         if (recover_existing) {
             const BackendDurableExportRecovery recovery = backend->recoverDurableExportQueue();
-            result.requested = checked_export_count(recovery.queued_items);
-            if (result.requested == 0) {
-                return result;
-            }
+            result.completed = checked_export_count(recovery.reconciled_items);
+            result.paused_conflicts = checked_export_count(recovery.publication_conflicts);
+            result.failed = result.paused_conflicts;
+            result.requested = checked_export_count(
+                static_cast<qsizetype>(recovery.queued_items) + result.completed + result.failed
+            );
         } else {
             result.requested = checked_export_count(targets.size());
             if (cancellation_token->load(std::memory_order_relaxed)) {
@@ -145,9 +163,10 @@ ExportTaskResult ExportTaskRunner::runDurableExport(
                 const auto receipt = backend->executeDurableExportItem(*item, *raster_run);
                 item_succeeded = true;
                 if (selected_job_id.isEmpty() || item->job_id == selected_job_id) {
-                    result.receipts.push_back(receipt);
-                    result.destination_paths.push_back(receipt.destination_path);
+                    add_receipt(result, receipt);
                 }
+            } catch (const ExportOutputConflict&) {
+                // The pending-output list presents the destination and its Retry action.
             } catch (const std::exception& error) {
                 result.errors.push_back(
                     QStringLiteral("%1 · %2").arg(title, QString::fromUtf8(error.what()))
@@ -195,5 +214,47 @@ ExportTaskResult ExportTaskRunner::runDurableExport(
         }
         result.failed = std::max(1, result.failed);
     }
+    refresh_paused_outputs(result, *backend);
+    return result;
+}
+
+ExportTaskResult ExportTaskRunner::retryPausedExport(
+    const std::shared_ptr<ExportBackend>& backend,
+    const QString& item_id,
+    const std::shared_ptr<std::atomic_bool>& cancellation_token,
+    const ExportProgressReporter& report_progress,
+    const std::shared_ptr<std::atomic_bool>& pause_token
+) {
+    ExportTaskResult result;
+    result.requested = 1;
+    result.cancelled = cancellation_token->load(std::memory_order_relaxed);
+    result.paused = pause_token->load(std::memory_order_acquire);
+    if (result.cancelled || result.paused) {
+        return result;
+    }
+    QString title;
+    try {
+        const auto raster_run = backend->beginRasterRun();
+        const auto item = backend->retryPausedExportOutput(item_id);
+        if (item) {
+            title = output_title(*item);
+            report_progress(0, 0, 1, 1, title);
+            add_receipt(result, backend->executeDurableExportItem(*item, *raster_run));
+            result.completed = 1;
+        } else {
+            result.retry_destination_occupied = true;
+            result.paused_conflicts = 1;
+            result.failed = 1;
+        }
+    } catch (const ExportOutputConflict&) {
+        result.retry_destination_occupied = true;
+        result.paused_conflicts = 1;
+        result.failed = 1;
+    } catch (const std::exception& error) {
+        const auto message = QString::fromUtf8(error.what());
+        result.errors.push_back(title.isEmpty() ? message : QStringLiteral("%1 · %2").arg(title, message));
+        result.failed = 1;
+    }
+    refresh_paused_outputs(result, *backend);
     return result;
 }

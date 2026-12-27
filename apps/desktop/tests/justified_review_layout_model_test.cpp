@@ -167,8 +167,17 @@ void warmup_visits_both_sides_using_only_browsing_roles() {
     const auto behind_first = layout.browsingWindow(middle, middle, 30, false);
     require(ahead_first.size() <= 96 && behind_first.size() <= 96, "warmup uses an exact bound");
     require(ahead_first.first() == visible.first(), "onscreen rows win before lookahead");
-    require(ahead_first.at(visible.size()) == after.first(), "forward travel favors the next row");
-    require(behind_first.at(visible.size()) == before.first(), "reversal favors the preceding row");
+    const auto as_lookahead = [](const QVariant& target) {
+        auto entry = target.toMap();
+        entry[QStringLiteral("inViewport")] = false;
+        return entry;
+    };
+    require(visible.first().toMap().value(QStringLiteral("inViewport")).toBool(),
+            "the prefix identifies foreground rows to the preview scheduler");
+    require(ahead_first.at(visible.size()) == as_lookahead(after.first()),
+            "forward lookahead favors the next row");
+    require(behind_first.at(visible.size()) == as_lookahead(before.first()),
+            "reversed lookahead favors the preceding row");
     require(projection.title_reads == 0 && projection.reads < 1200,
             "warmup does not materialize cards or walk the full catalog");
     const auto target = visible.first().toMap();

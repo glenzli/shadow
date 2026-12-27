@@ -2532,6 +2532,13 @@ mod ffi {
         recipe_commit_id: String,
         representation_id: String,
         recipe_snapshot_digest: String,
+        attempt_count: u32,
+    }
+
+    #[derive(Debug)]
+    struct FfiPausedExportOutput {
+        item_id: String,
+        output_path: FfiNativePath,
     }
 
     /// Product RAW DNG is encoded and atomically published in Rust so the
@@ -2570,6 +2577,8 @@ mod ffi {
         interrupted_items: u32,
         requeued_items: u32,
         queued_items: u32,
+        reconciled_items: u32,
+        publication_conflicts: u32,
     }
 
     /// A job-local task-center projection. It is safe to refresh while a
@@ -3558,14 +3567,27 @@ mod ffi {
         fn begin_durable_export_encoding(self: &DesktopSession, item_id: &str) -> Result<()>;
         fn begin_durable_export_write(self: &DesktopSession, item_id: &str) -> Result<()>;
         fn pause_durable_export_conflict(self: &DesktopSession, item_id: &str) -> Result<()>;
-        fn complete_durable_export_item(
+        fn record_durable_export_publication(
             self: &DesktopSession,
             item_id: &str,
-            job_id: &str,
+            attempt_count: u32,
             output_format: &str,
             byte_len: u64,
+            sha256: &[u8],
             receipt_json: &str,
         ) -> Result<()>;
+        fn finish_durable_export_publication(
+            self: &DesktopSession,
+            item_id: &str,
+            attempt_count: u32,
+        ) -> Result<()>;
+        fn paused_durable_export_outputs(
+            self: &DesktopSession,
+        ) -> Result<Vec<FfiPausedExportOutput>>;
+        fn retry_paused_durable_export_output(
+            self: &DesktopSession,
+            item_id: &str,
+        ) -> Result<FfiDurableExportItem>;
         fn fail_durable_export_item(
             self: &DesktopSession,
             item_id: &str,

@@ -52,7 +52,7 @@ pub(super) fn parse_item_state(value: &str) -> rusqlite::Result<ExportItemState>
     }
 }
 
-fn parse_platform(value: &str, index: usize) -> rusqlite::Result<Platform> {
+pub(super) fn parse_platform(value: &str, index: usize) -> rusqlite::Result<Platform> {
     match value {
         "macos" => Ok(Platform::MacOs),
         "windows" => Ok(Platform::Windows),

@@ -967,6 +967,8 @@ const SCHEMA_COMPONENTS: &[&str] = &[
 
 pub(crate) fn initialize(connection: &mut Connection) -> Result<(), CatalogError> {
     initialize_catalog(connection)?;
+    // This additive handoff table needs no rewrite of existing jobs or receipts.
+    connection.execute_batch(export_queue::SCHEMA_EXPORT_PUBLICATIONS)?;
     // This derived index can be added to an existing compatible Catalog without changing the
     // stored schema identity or any authored rows. Older builds can still open the Catalog.
     connection.execute_batch(

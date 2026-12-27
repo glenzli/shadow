@@ -1470,6 +1470,7 @@ dependencies = [
  "cxx",
  "cxx-build",
  "image",
+ "libc",
  "png",
  "rusqlite",
  "serde",

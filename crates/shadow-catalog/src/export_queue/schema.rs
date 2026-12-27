@@ -161,3 +161,26 @@ BEGIN
     SELECT RAISE(ABORT, 'export output receipts are immutable');
 END;
 ";
+
+// Additive to the Catalog schema. Pending evidence is scoped to a write
+// attempt and consumed in the same transaction as its state transition.
+pub(crate) const SCHEMA_EXPORT_PUBLICATIONS: &str = r"
+CREATE TABLE IF NOT EXISTS export_publications (
+    item_id        BLOB PRIMARY KEY NOT NULL REFERENCES export_items(id) ON DELETE CASCADE,
+    attempt_count  INTEGER NOT NULL CHECK (attempt_count > 0),
+    output_format  TEXT NOT NULL CHECK (length(trim(output_format)) BETWEEN 1 AND 64),
+    byte_len       INTEGER NOT NULL CHECK (byte_len > 0),
+    sha256         BLOB NOT NULL CHECK (length(sha256) = 32),
+    receipt_json   TEXT NOT NULL CHECK (json_valid(receipt_json))
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS export_publications_clear_finished_attempt
+AFTER UPDATE OF state ON export_items
+WHEN OLD.state = 'writing_temp' AND NEW.state <> 'writing_temp'
+BEGIN
+    DELETE FROM export_publications WHERE item_id = OLD.id;
+END;
+
+CREATE INDEX IF NOT EXISTS export_items_paused_conflict_idx
+    ON export_items(updated_at_ms DESC, id) WHERE state = 'paused_conflict';
+";

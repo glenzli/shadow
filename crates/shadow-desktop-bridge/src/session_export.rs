@@ -18,26 +18,7 @@ impl DesktopSession {
     }
 
     pub(crate) fn claim_next_durable_export_item(&self) -> AnyResult<ffi::FfiDurableExportItem> {
-        Ok(self
-            .export_queue
-            .claim_next()?
-            .unwrap_or_else(|| ffi::FfiDurableExportItem {
-                has_item: false,
-                item_id: String::new(),
-                job_id: String::new(),
-                photo_id: String::new(),
-                source_path: String::new(),
-                output_path: ffi::FfiNativePath {
-                    platform: ffi::FfiNativePathPlatform::MacOs,
-                    unix_bytes: Vec::new(),
-                    windows_units: Vec::new(),
-                    display_path: String::new(),
-                },
-                settings_json: String::new(),
-                recipe_commit_id: String::new(),
-                representation_id: String::new(),
-                recipe_snapshot_digest: String::new(),
-            }))
+        Ok(claimed_item_or_empty(self.export_queue.claim_next()?))
     }
 
     pub(crate) fn begin_durable_export_render(&self, item_id: &str) -> AnyResult<()> {
@@ -63,16 +44,46 @@ impl DesktopSession {
         self.export_queue.pause_for_conflict(item_id)
     }
 
-    pub(crate) fn complete_durable_export_item(
+    pub(crate) fn record_durable_export_publication(
         &self,
         item_id: &str,
-        job_id: &str,
+        attempt_count: u32,
         output_format: &str,
         byte_len: u64,
+        sha256: &[u8],
         receipt_json: &str,
     ) -> AnyResult<()> {
-        self.export_queue
-            .complete(item_id, job_id, output_format, byte_len, receipt_json)
+        self.export_queue.record_publication(
+            item_id,
+            attempt_count,
+            output_format,
+            byte_len,
+            sha256,
+            receipt_json,
+        )
+    }
+
+    pub(crate) fn finish_durable_export_publication(
+        &self,
+        item_id: &str,
+        attempt_count: u32,
+    ) -> AnyResult<()> {
+        self.export_queue.finish_publication(item_id, attempt_count)
+    }
+
+    pub(crate) fn paused_durable_export_outputs(
+        &self,
+    ) -> AnyResult<Vec<ffi::FfiPausedExportOutput>> {
+        self.export_queue.paused_outputs()
+    }
+
+    pub(crate) fn retry_paused_durable_export_output(
+        &self,
+        item_id: &str,
+    ) -> AnyResult<ffi::FfiDurableExportItem> {
+        Ok(claimed_item_or_empty(
+            self.export_queue.retry_paused_output(item_id)?,
+        ))
     }
 
     pub(crate) fn fail_durable_export_item(
@@ -97,4 +108,25 @@ impl DesktopSession {
     ) -> AnyResult<ffi::FfiDurableExportProgress> {
         self.export_queue.progress(job_id)
     }
+}
+
+fn claimed_item_or_empty(item: Option<ffi::FfiDurableExportItem>) -> ffi::FfiDurableExportItem {
+    item.unwrap_or_else(|| ffi::FfiDurableExportItem {
+        has_item: false,
+        item_id: String::new(),
+        job_id: String::new(),
+        photo_id: String::new(),
+        source_path: String::new(),
+        output_path: ffi::FfiNativePath {
+            platform: ffi::FfiNativePathPlatform::MacOs,
+            unix_bytes: Vec::new(),
+            windows_units: Vec::new(),
+            display_path: String::new(),
+        },
+        settings_json: String::new(),
+        recipe_commit_id: String::new(),
+        representation_id: String::new(),
+        recipe_snapshot_digest: String::new(),
+        attempt_count: 0,
+    })
 }

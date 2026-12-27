@@ -75,7 +75,13 @@ export_receipt_json(const BackendExportOptions& options, const QImage& image) {
     );
 }
 
-[[nodiscard]] BackendExportReceipt encode_export_raster(
+struct StagedRasterOutput final {
+    BackendExportReceipt receipt;
+    std::unique_ptr<ExportOutputFile> temporary;
+    QByteArray sha256;
+};
+
+[[nodiscard]] StagedRasterOutput stage_export_raster(
     const shadow::desktop::FfiEditedExportRaster& raster,
     const QString& destination_path,
     const BackendExportOptions& options
@@ -215,25 +221,33 @@ export_receipt_json(const BackendExportOptions& options, const QImage& image) {
     const int dots_per_meter = qRound(static_cast<double>(options.resolution_dpi) / 0.0254);
     image.setDotsPerMeterX(dots_per_meter);
     image.setDotsPerMeterY(dots_per_meter);
-    ExportOutputFile destination(destination_path);
-    writeEncodedOutputRaster(destination.device(), image, options);
+    auto destination = std::make_unique<ExportOutputFile>(destination_path);
+    writeEncodedOutputRaster(destination->device(), image, options);
     // Hash the same open staging file before exclusive publication. A later
     // replacement of the public path cannot rewrite the renderer's receipt.
     QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!destination.device().seek(0) || !hash.addData(&destination.device()))
+    if (!destination->device().seek(0) || !hash.addData(&destination->device()))
         throw std::runtime_error("could not hash the staged export artifact");
+    const auto byte_length = destination->device().size();
+    if (byte_length <= 0) {
+        throw std::runtime_error("the staged export artifact is empty");
+    }
+    const auto sha256 = hash.result();
     auto receipt_json =
         QJsonDocument::fromJson(export_receipt_json(options, image).toUtf8()).object();
-    receipt_json.insert("sha256", QString::fromLatin1(hash.result().toHex()));
-    const std::uint64_t byte_length = destination.commit();
+    receipt_json.insert("sha256", QString::fromLatin1(sha256.toHex()));
     return {
-        .destination_path = destination_path,
-        .width = static_cast<std::uint32_t>(image.width()),
-        .height = static_cast<std::uint32_t>(image.height()),
-        .byte_length = byte_length,
-        .output_format = options.format,
-        .receipt_json =
-            QString::fromUtf8(QJsonDocument(receipt_json).toJson(QJsonDocument::Compact)),
+        .receipt = {
+            .destination_path = destination_path,
+            .width = static_cast<std::uint32_t>(image.width()),
+            .height = static_cast<std::uint32_t>(image.height()),
+            .byte_length = static_cast<std::uint64_t>(byte_length),
+            .output_format = options.format,
+            .receipt_json =
+                QString::fromUtf8(QJsonDocument(receipt_json).toJson(QJsonDocument::Compact)),
+        },
+        .temporary = std::move(destination),
+        .sha256 = sha256,
     };
 }
 
@@ -271,11 +285,24 @@ BackendDurableExportRecovery ExportBackend::recoverDurableExportQueue() const {
         .interrupted_items = recovery.interrupted_items,
         .requeued_items = recovery.requeued_items,
         .queued_items = recovery.queued_items,
+        .reconciled_items = recovery.reconciled_items,
+        .publication_conflicts = recovery.publication_conflicts,
     };
 }
 
-std::optional<BackendDurableExportItem> ExportBackend::claimNextDurableExportItem() const {
-    const auto item = session_->claim_next_durable_export_item();
+QVariantList ExportBackend::pausedExportOutputs() const {
+    QVariantList result;
+    for (const auto& item : session_->paused_durable_export_outputs()) {
+        result.push_back(QVariantMap{
+            {QStringLiteral("itemId"), qstring(item.item_id)},
+            {QStringLiteral("path"), native_path_input::qstring(item.output_path)},
+        });
+    }
+    return result;
+}
+
+static std::optional<BackendDurableExportItem>
+backend_claim(const shadow::desktop::FfiDurableExportItem& item) {
     if (!item.has_item) {
         return std::nullopt;
     }
@@ -289,7 +316,17 @@ std::optional<BackendDurableExportItem> ExportBackend::claimNextDurableExportIte
         .recipe_commit_id = qstring(item.recipe_commit_id),
         .representation_id = qstring(item.representation_id),
         .recipe_snapshot_digest = qstring(item.recipe_snapshot_digest),
+        .attempt_count = item.attempt_count,
     };
+}
+
+std::optional<BackendDurableExportItem>
+ExportBackend::retryPausedExportOutput(const QString& item_id) const {
+    return backend_claim(session_->retry_paused_durable_export_output(item_id.toStdString()));
+}
+
+std::optional<BackendDurableExportItem> ExportBackend::claimNextDurableExportItem() const {
+    return backend_claim(session_->claim_next_durable_export_item());
 }
 
 class ExportBackend::RasterRun final {
@@ -307,6 +344,8 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
 ) const {
     auto& bridge = *raster_run.bridge;
     std::uint8_t stage = 0;
+    bool publication_recorded = false;
+    bool rust_owns_item = false;
     try {
         // Decode the persisted settings before spending time on RAW render.
         // A malformed snapshot is a terminal item error, not a reason to
@@ -324,8 +363,10 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
         ffi_item.recipe_commit_id = item.recipe_commit_id.toStdString();
         ffi_item.representation_id = item.representation_id.toStdString();
         ffi_item.recipe_snapshot_digest = item.recipe_snapshot_digest.toStdString();
+        ffi_item.attempt_count = item.attempt_count;
         if (options.format == QStringLiteral("dng")) {
             bridge.clear();
+            rust_owns_item = true;
             const auto receipt = session_->execute_durable_raw_dng_item(ffi_item);
             if (receipt.status == shadow::desktop::FfiRawDngExportStatus::OutputConflict) {
                 throw ExportOutputConflict(item.output_path);
@@ -349,7 +390,8 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
 
         session_->begin_durable_export_write(item.item_id.toStdString());
         stage = 3;
-        auto receipt = encode_export_raster(raster->pixels(), item.output_path, options);
+        auto staged = stage_export_raster(raster->pixels(), item.output_path, options);
+        auto& receipt = staged.receipt;
         auto frozen = QJsonDocument::fromJson(receipt.receipt_json.toUtf8()).object();
         frozen.insert("photoId", item.photo_id);
         frozen.insert("representationId", item.representation_id);
@@ -357,19 +399,31 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
         frozen.insert("recipeSnapshotDigest", item.recipe_snapshot_digest);
         receipt.receipt_json =
             QString::fromUtf8(QJsonDocument(frozen).toJson(QJsonDocument::Compact));
-        session_->complete_durable_export_item(
+        const auto sha256 = rust::Slice<const std::uint8_t>{
+            reinterpret_cast<const std::uint8_t*>(staged.sha256.constData()),
+            static_cast<std::size_t>(staged.sha256.size())
+        };
+        session_->record_durable_export_publication(
             item.item_id.toStdString(),
-            item.job_id.toStdString(),
+            item.attempt_count,
             receipt.output_format.toStdString(),
             receipt.byte_length,
+            sha256,
             receipt.receipt_json.toStdString()
         );
-        return receipt;
+        publication_recorded = true;
+        if (staged.temporary->commit() != receipt.byte_length) {
+            throw std::runtime_error("the export size changed after staging");
+        }
+        session_->finish_durable_export_publication(item.item_id.toStdString(), item.attempt_count);
+        return std::move(staged.receipt);
     } catch (const ExportOutputConflict&) {
         bridge.clear();
-        // We do not overwrite a path that appeared after the immutable job
-        // was created. Preserve the queue item so a future conflict UI can
-        // offer rename, replace, or skip without rerendering by accident.
+        if (rust_owns_item) {
+            throw;
+        }
+        // Preserve the immutable item for an explicit retry once its
+        // destination becomes available.
         try {
             session_->pause_durable_export_conflict(item.item_id.toStdString());
         } catch (...) {
@@ -380,7 +434,14 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
         throw;
     } catch (const std::exception& error) {
         bridge.clear();
+        if (publication_recorded) {
+            // A recorded attempt may already have published its bytes.
+            // Startup must compare the destination before changing its state.
+            throw;
+        }
         try {
+            // The Preparing compare-and-swap also handles DNG errors before
+            // Rust enters its first transition. Later DNG states stay owned by Rust.
             session_->fail_durable_export_item(
                 item.item_id.toStdString(),
                 ffi_durable_export_stage(stage),

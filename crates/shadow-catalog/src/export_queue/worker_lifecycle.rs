@@ -125,11 +125,10 @@ impl Catalog {
     /// Atomically makes all safely retryable export work available after an
     /// unclean process exit.
     ///
-    /// Active worker states cannot have published a durable output without an
-    /// immutable receipt. They may therefore return directly to `Queued`.
-    /// Existing `Interrupted` rows from an older recovery pass are included as
-    /// well. Frozen Recipe, source, render-plan, and output snapshots are never
-    /// updated; only transient worker state and timings are cleared.
+    /// Callers first reconcile recorded publications with their destinations.
+    /// The remaining active states and older `Interrupted` rows may return to
+    /// `Queued`. Frozen Recipe, source, render-plan, and destination snapshots
+    /// are preserved.
     ///
     /// This deliberately operates on the full durable queue. It does not use
     /// the task-center page limit, so a startup does not strand work after the
@@ -208,7 +207,7 @@ impl Catalog {
     }
 }
 
-fn transition_export_item_in_transaction(
+pub(super) fn transition_export_item_in_transaction(
     transaction: &Transaction<'_>,
     request: &AdvanceExportItem,
 ) -> Result<ExportItemRecord, CatalogError> {
@@ -451,7 +450,7 @@ fn derive_job_state(
     Ok(ExportJobState::Cancelled)
 }
 
-fn export_item_in_transaction(
+pub(super) fn export_item_in_transaction(
     transaction: &Transaction<'_>,
     item_id: ExportItemId,
 ) -> Result<Option<ExportItemRecord>, CatalogError> {

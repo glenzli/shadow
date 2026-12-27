@@ -33,6 +33,22 @@ pub(super) fn run_export_queue_message(catalog: &mut Catalog, message: ExportQue
         ExportQueueMessage::OutputReceipt(item_id, response) => {
             let _ = response.send(catalog.export_output_receipt(item_id));
         }
+        ExportQueueMessage::RecordPublication(publication, response) => {
+            let _ = response.send(catalog.record_export_publication(&publication));
+        }
+        ExportQueueMessage::PendingPublications(response) => {
+            let _ = response.send(catalog.pending_export_publications());
+        }
+        ExportQueueMessage::ResolvePublication(item_id, attempt, outcome, now_ms, response) => {
+            let _ = response
+                .send(catalog.resolve_export_publication(item_id, attempt, outcome, now_ms));
+        }
+        ExportQueueMessage::PausedOutputs(response) => {
+            let _ = response.send(catalog.paused_export_outputs());
+        }
+        ExportQueueMessage::ClaimConflict(item_id, now_ms, response) => {
+            let _ = response.send(catalog.claim_conflicted_export_item(item_id, now_ms));
+        }
         ExportQueueMessage::Cancel(job_id, now_ms, response) => {
             let _ = response.send(catalog.cancel_export_job(job_id, now_ms));
         }

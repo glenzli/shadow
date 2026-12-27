@@ -3,11 +3,13 @@
 #include "backend/export_backend.hpp"
 
 #include <QStringList>
+#include <QVariantList>
 #include <QVector>
 
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 struct ExportTaskResult final {
     int requested = 0;
@@ -16,12 +18,14 @@ struct ExportTaskResult final {
     bool cancelled = false;
     bool paused = false;
     bool recovered_on_startup = false;
+    bool retry_destination_occupied = false;
     int paused_conflicts = 0;
     int cancelled_items = 0;
     QString job_id;
     QStringList destination_paths;
     QVector<BackendExportReceipt> receipts;
     QStringList errors;
+    std::optional<QVariantList> paused_outputs;
 };
 
 using ExportProgressReporter = std::function<
@@ -37,6 +41,14 @@ namespace ExportTaskRunner {
     const std::shared_ptr<std::atomic_bool>& cancellation_token,
     const ExportProgressReporter& report_progress,
     const std::shared_ptr<std::atomic_bool>& pause_token = {}
+);
+
+[[nodiscard]] ExportTaskResult retryPausedExport(
+    const std::shared_ptr<ExportBackend>& backend,
+    const QString& item_id,
+    const std::shared_ptr<std::atomic_bool>& cancellation_token,
+    const ExportProgressReporter& report_progress,
+    const std::shared_ptr<std::atomic_bool>& pause_token
 );
 
 } // namespace ExportTaskRunner

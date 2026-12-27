@@ -232,7 +232,17 @@ fn raster_run_shares_compatible_outputs_and_checks_the_source_on_reuse() {
             .unwrap();
         session.begin_durable_export_write(&item.item_id).unwrap();
         session
-            .complete_durable_export_item(&item.item_id, &item.job_id, format, 1, "{}")
+            .record_durable_export_publication(
+                &item.item_id,
+                item.attempt_count,
+                format,
+                1,
+                &[1; 32],
+                "{}",
+            )
+            .unwrap();
+        session
+            .finish_durable_export_publication(&item.item_id, item.attempt_count)
             .unwrap();
     };
 

@@ -10,6 +10,8 @@ Item {
 
     required property var workspace
     required property var entry
+    required property int quickThumbnailEdge
+    required property bool inViewport
     property bool upgradePreview: false
     readonly property int captionHeight: 48
     readonly property int surfaceRadius: 9
@@ -158,7 +160,7 @@ Item {
             anchors.top: parent.top
             anchors.bottom: caption.top
             anchors.bottomMargin: -card.surfaceRadius
-            source: card.visualSource
+            source: card.inViewport || card.isRemote ? card.visualSource : ""
             autoTransform: card.visualAutoTransform
             radius: card.surfaceRadius
             // During import a new visual can arrive in a card with provisional
@@ -170,7 +172,7 @@ Item {
             smooth: true
             mipmap: true
             requestedSourceSize: card.isRemote ? Qt.size(640, 640)
-                : Qt.size(Theme.reviewThumbnailEdge, Theme.reviewThumbnailEdge)
+                : Qt.size(card.quickThumbnailEdge, card.quickThumbnailEdge)
             opacity: card.sourceAvailable ? 1.0 : 0.46
 
             Behavior on opacity {

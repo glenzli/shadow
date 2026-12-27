@@ -2,7 +2,8 @@
 
 use crate::{
     AdvanceExportItem, CatalogError, EnqueueExportJob, ExportItemId, ExportItemRecord, ExportJobId,
-    ExportJobProgress, ExportJobRecord, ExportOutputReceiptRecord, ExportQueueRecovery,
+    ExportJobProgress, ExportJobRecord, ExportOutputReceiptRecord, ExportPublication,
+    ExportPublicationOutcome, ExportQueueRecovery, PausedExportOutput,
 };
 
 use super::super::{
@@ -11,6 +12,52 @@ use super::super::{
 };
 
 impl CatalogHandle {
+    pub fn record_export_publication(
+        &self,
+        publication: ExportPublication,
+    ) -> Result<(), CatalogError> {
+        self.request(|response| {
+            Message::ExportQueue(ExportQueueMessage::RecordPublication(
+                Box::new(publication),
+                response,
+            ))
+        })
+    }
+
+    pub fn pending_export_publications(&self) -> Result<Vec<ExportPublication>, CatalogError> {
+        self.request(|response| {
+            Message::ExportQueue(ExportQueueMessage::PendingPublications(response))
+        })
+    }
+
+    pub fn resolve_export_publication(
+        &self,
+        item_id: ExportItemId,
+        attempt: u32,
+        outcome: ExportPublicationOutcome,
+        now_ms: i64,
+    ) -> Result<bool, CatalogError> {
+        self.request(|response| {
+            Message::ExportQueue(ExportQueueMessage::ResolvePublication(
+                item_id, attempt, outcome, now_ms, response,
+            ))
+        })
+    }
+
+    pub fn paused_export_outputs(&self) -> Result<Vec<PausedExportOutput>, CatalogError> {
+        self.request(|response| Message::ExportQueue(ExportQueueMessage::PausedOutputs(response)))
+    }
+
+    pub fn claim_conflicted_export_item(
+        &self,
+        item_id: ExportItemId,
+        now_ms: i64,
+    ) -> Result<ExportItemRecord, CatalogError> {
+        self.request(|response| {
+            Message::ExportQueue(ExportQueueMessage::ClaimConflict(item_id, now_ms, response))
+        })
+    }
+
     /// Atomically freezes one durable export job and all of its item snapshots.
     ///
     /// # Errors

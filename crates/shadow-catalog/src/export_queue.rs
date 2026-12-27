@@ -7,12 +7,14 @@
 //!
 //! Navigate to `presets` for immutable settings history, `job_queue` for
 //! enqueue and read projections, and `worker_lifecycle` for resumable execution.
-//! Persisted shapes live in `schema`, public contracts in `model`, and stored
+//! The file-to-receipt handoff is owned by `publication`. Persisted shapes live
+//! in `schema`, public contracts in `model`, and stored
 //! row integrity in `row_codec`.
 
 mod job_queue;
 mod model;
 mod presets;
+mod publication;
 mod row_codec;
 mod schema;
 mod validation;
@@ -22,10 +24,11 @@ pub use model::{
     AdvanceExportItem, EnqueueExportJob, ExportFailure, ExportItemId, ExportItemRecord,
     ExportItemState, ExportJobId, ExportJobProgress, ExportJobRecord, ExportJobState,
     ExportOutputReceiptId, ExportOutputReceiptRecord, ExportPresetId, ExportPresetRecord,
-    ExportPresetRevisionId, ExportPresetRevisionRecord, ExportQueueRecovery, ExportSettingsSource,
-    MAX_EXPORT_JOB_PAGE_SIZE, NewExportItem, NewExportOutputReceipt,
+    ExportPresetRevisionId, ExportPresetRevisionRecord, ExportPublication,
+    ExportPublicationOutcome, ExportQueueRecovery, ExportSettingsSource, MAX_EXPORT_JOB_PAGE_SIZE,
+    NewExportItem, NewExportOutputReceipt, PausedExportOutput,
 };
-pub(crate) use schema::SCHEMA_EXPORT_QUEUE;
+pub(crate) use schema::{SCHEMA_EXPORT_PUBLICATIONS, SCHEMA_EXPORT_QUEUE};
 
 #[cfg(test)]
 mod tests;

@@ -765,6 +765,39 @@ WarmEditPreviewSession WarmEditPreviewSession::rebind_raw_development_plan(
     }
     const bool timing_enabled = interactive_timing_enabled();
     const auto timing_started = std::chrono::steady_clock::now();
+    const auto compatible_execution =
+        [this](
+            const raw_pipeline_detail::ResidentRawPreviewRebinding& rebound
+        ) -> const detail::WarmEditGpuSession* {
+        if (!warm_gpu_session_ || !sensor_clipping_mask_ || !rebound.sensor_clipping_mask
+            || !highlight_chroma_risk_map_ || !rebound.highlight_chroma_risk_map) {
+            return nullptr;
+        }
+        // The original session validated and packed these planes. Exact equality also
+        // guards against reusing evidence from a preceding host or optics fallback.
+        const auto& clipping = *sensor_clipping_mask_;
+        const auto& next_clipping = *rebound.sensor_clipping_mask;
+        const auto& risk = *highlight_chroma_risk_map_;
+        const auto& next_risk = *rebound.highlight_chroma_risk_map;
+        const bool same_clipping =
+            clipping.dimensions == next_clipping.dimensions
+            && clipping.schema_version == next_clipping.schema_version
+            && clipping.highlight_pixel_count == next_clipping.highlight_pixel_count
+            && clipping.shadow_pixel_count == next_clipping.shadow_pixel_count
+            && clipping.samples == next_clipping.samples;
+        const bool same_risk =
+            risk.dimensions == next_risk.dimensions
+            && risk.schema_version == next_risk.schema_version
+            && risk.source_surface_reconstructed == next_risk.source_surface_reconstructed
+            && risk.samples == next_risk.samples;
+        return same_clipping && same_risk ? warm_gpu_session_.get() : nullptr;
+    };
+    const auto log_preparation = [&](const detail::WarmEditGpuPreparation& preparation) {
+        if (preparation.reused_execution_resources) {
+            log_warm_rebind_timing(timing_enabled, "resident-execution-reused", timing_started);
+        }
+        log_warm_rebind_timing(timing_enabled, "resident-warm-session-ready", timing_started);
+    };
     // Ordinary RAW rebinds retain the same denoised CFA plane. Keep the reconstructed fp32
     // preview resident through any device-eligible optics evidence and the canonical source
     // rendering stage. Unsupported optics remain on the exact materialized route below.
@@ -819,14 +852,11 @@ WarmEditPreviewSession WarmEditPreviewSession::rebind_raw_development_plan(
                                 resident->highlight_chroma_risk_map.has_value()
                                     ? &*resident->highlight_chroma_risk_map
                                     : nullptr,
+                            .compatible_execution = compatible_execution(*resident),
                         }
                     );
                     if (warm.session) {
-                        log_warm_rebind_timing(
-                            timing_enabled,
-                            "resident-warm-session-ready",
-                            timing_started
-                        );
+                        log_preparation(warm);
                         return WarmEditPreviewSession(
                             layout,
                             max_edge_,
@@ -903,14 +933,11 @@ WarmEditPreviewSession WarmEditPreviewSession::rebind_raw_development_plan(
                         .highlight_chroma_risk_map = resident->highlight_chroma_risk_map.has_value()
                                                          ? &*resident->highlight_chroma_risk_map
                                                          : nullptr,
+                        .compatible_execution = compatible_execution(*resident),
                     }
                 );
                 if (warm.session) {
-                    log_warm_rebind_timing(
-                        timing_enabled,
-                        "resident-warm-session-ready",
-                        timing_started
-                    );
+                    log_preparation(warm);
                     return WarmEditPreviewSession(
                         layout,
                         max_edge_,

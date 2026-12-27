@@ -72,6 +72,8 @@ int main(int argc, char* argv[]) {
                 property int currentCount: 0
                 property string statusText: "Ready"
                 property var errors: []
+                property var pausedOutputs: []
+                property string retryItem: ""
                 property var presets: [
                     {"id": "camera", "name": "Camera", "format": "dng"},
                     {"id": "proof", "name": "Proof", "format": "png"},
@@ -84,6 +86,7 @@ int main(int argc, char* argv[]) {
                     submitted = JSON.stringify(options)
                 }
                 function cancelExport() { ++cancelCalls; cancellationRequested = true }
+                function retryPausedOutput(itemId) { retryItem = itemId }
                 signal exportFinished(int completed, int failed, bool cancelled, var paths, var errors)
             }
             ExportDialog {
@@ -256,6 +259,24 @@ int main(int argc, char* argv[]) {
             mixed.size() == 2 && mixed[0].toObject()["format"] == "dng"
                 && mixed[1].toObject()["quality"].toInt() == 80,
             "a fresh selection resets temporary drafts and preserves preset order"
+        ))
+        return EXIT_FAILURE;
+    QTest::keyClick(window, Qt::Key_Escape);
+    exporter->setProperty("totalCount", 0);
+    exporter->setProperty("pausedOutputs", QVariantList{QVariantMap{
+        {"itemId", "older-frozen-item"}, {"path", "/exports/previous.jpg"}
+    }});
+    QTest::qWait(90);
+    if (!require(
+            activity->property("visible").toBool() && click(window, "exportActivityButton"),
+            "a conflict from a prior session is reachable with an otherwise empty queue"
+        ))
+        return EXIT_FAILURE;
+    QTest::qWait(120);
+    if (!require(
+            click(window, "retryPausedExportButton")
+                && exporter->property("retryItem") == QStringLiteral("older-frozen-item"),
+            "the actual Retry button dispatches the selected frozen item"
         ))
         return EXIT_FAILURE;
     return EXIT_SUCCESS;

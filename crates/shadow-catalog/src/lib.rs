@@ -60,8 +60,9 @@ pub use export_queue::{
     AdvanceExportItem, EnqueueExportJob, ExportFailure, ExportItemId, ExportItemRecord,
     ExportItemState, ExportJobId, ExportJobProgress, ExportJobRecord, ExportJobState,
     ExportOutputReceiptId, ExportOutputReceiptRecord, ExportPresetId, ExportPresetRecord,
-    ExportPresetRevisionId, ExportPresetRevisionRecord, ExportQueueRecovery, ExportSettingsSource,
-    MAX_EXPORT_JOB_PAGE_SIZE, NewExportItem, NewExportOutputReceipt,
+    ExportPresetRevisionId, ExportPresetRevisionRecord, ExportPublication,
+    ExportPublicationOutcome, ExportQueueRecovery, ExportSettingsSource, MAX_EXPORT_JOB_PAGE_SIZE,
+    NewExportItem, NewExportOutputReceipt, PausedExportOutput,
 };
 pub use feedback::{FeedbackPage, LearningEvidencePage, MAX_FEEDBACK_PAGE_SIZE};
 pub use import_journal::{

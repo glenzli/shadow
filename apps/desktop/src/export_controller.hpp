@@ -31,6 +31,7 @@ class ExportController final : public QObject {
         bool cancellationRequested READ cancellationRequested NOTIFY cancellationRequestedChanged
     )
     Q_PROPERTY(QStringList errors READ errors NOTIFY errorsChanged)
+    Q_PROPERTY(QVariantList pausedOutputs READ pausedOutputs NOTIFY pausedOutputsChanged)
     Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
     Q_PROPERTY(QVariantList watermarks READ watermarks NOTIFY watermarksChanged)
 
@@ -51,6 +52,7 @@ class ExportController final : public QObject {
     [[nodiscard]] int totalCount() const noexcept;
     [[nodiscard]] bool cancellationRequested() const noexcept;
     [[nodiscard]] QStringList errors() const;
+    [[nodiscard]] QVariantList pausedOutputs() const;
     [[nodiscard]] QVariantList presets() const;
     [[nodiscard]] QVariantList watermarks() const;
 
@@ -59,6 +61,7 @@ class ExportController final : public QObject {
         const QUrl& destination_folder,
         const QVariantMap& options
     );
+    Q_INVOKABLE void retryPausedOutput(const QString& item_id);
     Q_INVOKABLE void cancelExport();
     Q_INVOKABLE QString savePreset(const QString& name, const QVariantMap& options);
     Q_INVOKABLE QString
@@ -78,6 +81,7 @@ class ExportController final : public QObject {
     void progressChanged();
     void cancellationRequestedChanged();
     void errorsChanged();
+    void pausedOutputsChanged();
     void presetsChanged();
     void watermarksChanged();
     void exportFinished(
@@ -93,6 +97,7 @@ class ExportController final : public QObject {
 
   private:
     void startRecoveryDrain();
+    [[nodiscard]] ExportProgressReporter beginTask(LocalizedUiMessage status, int total);
     void finishExport();
     void applyProgress(
         quint64 generation,
@@ -116,6 +121,7 @@ class ExportController final : public QObject {
     int total_count_ = 0;
     bool cancellation_requested_ = false;
     QStringList errors_;
+    QVariantList paused_outputs_;
     std::shared_ptr<std::atomic_bool> cancellation_token_;
     quint64 export_generation_ = 0;
     QFutureWatcher<ExportTaskResult> watcher_;

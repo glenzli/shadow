@@ -42,6 +42,8 @@ struct WarmGpuResidentLayout final {
     WorkingRgbSpace working_space;
     double level_zero_to_raster_scale_x = 1.0;
     double level_zero_to_raster_scale_y = 1.0;
+
+    bool operator==(const WarmGpuResidentLayout&) const = default;
 };
 
 class RetainedMetalBuffer final {
@@ -183,7 +185,12 @@ class WarmGpuResidentResources final {
 
   private:
     struct Impl;
-    explicit WarmGpuResidentResources(std::unique_ptr<Impl> impl);
+    WarmGpuResidentResources(
+        std::shared_ptr<Impl> impl,
+        RetainedMetalBuffer source,
+        std::size_t source_bytes,
+        bool uploaded_source
+    ) noexcept;
 
     [[nodiscard]] WarmGpuSlotBuffers slot_buffers(std::size_t index) const noexcept;
     [[nodiscard]] std::string ensure_denoise_resources(std::size_t index);
@@ -196,7 +203,12 @@ class WarmGpuResidentResources final {
     [[nodiscard]] std::string ensure_retouch_resources(std::size_t index);
     void release_slot(std::size_t index, bool completed) noexcept;
 
-    std::unique_ptr<Impl> impl_;
+    // Compatible source revisions share scratch slots, side tables and their device
+    // budget. Each wrapper retains its own immutable scene-linear input separately.
+    std::shared_ptr<Impl> impl_;
+    RetainedMetalBuffer source_;
+    std::size_t source_bytes_;
+    bool uploaded_source_;
 
     friend class WarmGpuSlotLease;
     friend WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
@@ -212,13 +224,15 @@ class WarmGpuResidentResources final {
         std::uint64_t external_resident_bytes,
         std::uint64_t resident_allowance_bytes,
         const SensorClippingMask* sensor_clipping_mask,
-        const HighlightChromaRiskMap* highlight_chroma_risk_map
+        const HighlightChromaRiskMap* highlight_chroma_risk_map,
+        const WarmGpuResidentResources* compatible_execution
     );
 };
 
 struct WarmGpuResidentPreparation final {
     std::unique_ptr<WarmGpuResidentResources> resources;
     std::string diagnostic;
+    bool reused_execution_resources = false;
 };
 
 [[nodiscard]] WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
@@ -234,7 +248,8 @@ struct WarmGpuResidentPreparation final {
     std::uint64_t external_resident_bytes,
     std::uint64_t resident_allowance_bytes,
     const SensorClippingMask* sensor_clipping_mask,
-    const HighlightChromaRiskMap* highlight_chroma_risk_map
+    const HighlightChromaRiskMap* highlight_chroma_risk_map,
+    const WarmGpuResidentResources* compatible_execution = nullptr
 );
 
 } // namespace shadow::image::detail
