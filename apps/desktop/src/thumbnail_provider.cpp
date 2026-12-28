@@ -28,6 +28,19 @@ constexpr int compact_preview_edge = 384;
 constexpr int gallery_preview_edge = 768;
 constexpr int prefetch_limit = 96;
 
+[[nodiscard]] bool trace_compact_import_phase(
+    const ReviewVisualRequest& request, const int edge, std::atomic_uint& samples
+) {
+    static const bool enabled = qEnvironmentVariableIsSet("SHADOW_DESKTOP_IMPORT_PHASE_TIMING");
+    return enabled && request.lifetime == ReviewVisualLifetime::Grid
+        && edge > 0 && edge <= compact_preview_edge
+        && samples.fetch_add(1, std::memory_order_relaxed) < 96;
+}
+
+[[nodiscard]] QString import_phase_key(const ReviewVisualRequest& request) {
+    return QString::number(static_cast<qulonglong>(qHash(request.ticket)), 16);
+}
+
 class ThumbnailResponse final : public QQuickImageResponse {
   public:
     void cancel() override {
@@ -229,6 +242,14 @@ QQuickImageResponse* ThumbnailProvider::requestImageResponse(
 ) {
     auto* response = new ThumbnailResponse();
     const auto request = parseReviewVisualRequest(id);
+    const int edge = std::max(requested_size.width(), requested_size.height());
+    static std::atomic_uint traced_requests{0};
+    if (request && trace_compact_import_phase(*request, edge, traced_requests)) {
+        QElapsedTimer clock;
+        clock.start();
+        qInfo().noquote() << "Import thumbnail admitted" << import_phase_key(*request)
+                          << clock.msecsSinceReference();
+    }
     if (request && request->lifetime == ReviewVisualLifetime::Grid) {
         QImage cached = cachedImage(*request, requested_size);
         if (!cached.isNull()) {
@@ -240,7 +261,6 @@ QQuickImageResponse* ThumbnailProvider::requestImageResponse(
             return response;
         }
     }
-    const int edge = std::max(requested_size.width(), requested_size.height());
     const bool compact = edge > 0 && edge <= compact_preview_edge;
     auto& pool = compact ? thumbnail_workers_ : large_preview_worker_;
     // A user opening a full preview should jump ahead of pending grid upgrades.
@@ -294,10 +314,6 @@ QImage ThumbnailProvider::loadImage(
 ) {
     auto& diagnostics = ReviewDiagnostics::instance();
     const bool diagnose = diagnostics.enabled();
-    QElapsedTimer clock;
-    if (diagnose) {
-        clock.start();
-    }
     if (size != nullptr) {
         *size = {};
     }
@@ -305,6 +321,12 @@ QImage ThumbnailProvider::loadImage(
     if (!request) {
         return {};
     }
+    const int requested_edge = std::max(requested_size.width(), requested_size.height());
+    static std::atomic_uint traced_loads{0};
+    const bool trace_phase = trace_compact_import_phase(*request, requested_edge, traced_loads);
+    QElapsedTimer clock;
+    if (diagnose || trace_phase)
+        clock.start();
     const auto generation_is_current = [this, &request, cancelled]() {
         return (cancelled == nullptr || !cancelled->load(std::memory_order_relaxed))
             && (!request->requiresCurrentGeneration() || model_->isGenerationCurrent(request->generation));
@@ -341,7 +363,7 @@ QImage ThumbnailProvider::loadImage(
         return {};
     }
 
-    const qint64 load_ms = diagnose ? clock.elapsed() : 0;
+    const qint64 load_ms = diagnose || trace_phase ? clock.elapsed() : 0;
     diagnostics.record(ReviewDiagnostics::Stage::ThumbnailLoad, load_ms);
     QBuffer buffer;
     buffer.setData(payload.bytes);
@@ -350,7 +372,6 @@ QImage ThumbnailProvider::loadImage(
     reader.setAutoTransform(true);
     const QSize original_size = reader.size();
     const QSize target_size = thumbnail_target_size(original_size, requested_size);
-    const int requested_edge = std::max(requested_size.width(), requested_size.height());
     const bool browsing = request->lifetime == ReviewVisualLifetime::Grid
         && requested_edge > 0 && requested_edge <= gallery_preview_edge;
     const QSize decode_size = browsing ? target_size : thumbnail_decode_size(original_size, target_size);
@@ -377,11 +398,11 @@ QImage ThumbnailProvider::loadImage(
     if (!generation_is_current()) {
         return {};
     }
-    diagnostics.record(
-        ReviewDiagnostics::Stage::ThumbnailDecode,
-        diagnose ? clock.elapsed() - load_ms : 0,
-        requested_edge
-    );
+    const qint64 decode_ms = diagnose || trace_phase ? clock.elapsed() - load_ms : 0;
+    diagnostics.record(ReviewDiagnostics::Stage::ThumbnailDecode, decode_ms, requested_edge);
+    if (trace_phase)
+        qInfo().noquote() << "Import thumbnail decoded" << import_phase_key(*request)
+                          << clock.msecsSinceReference() << load_ms << decode_ms;
 
     if (payload.requires_frame_receipt) {
         image = image.convertToFormat(QImage::Format_RGBA8888);

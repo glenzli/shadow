@@ -13,6 +13,7 @@ Item {
     property int fillMode: Image.PreserveAspectFit
     property bool asynchronous: true
     property bool cache: true
+    property bool retainWhileLoading: false
     property bool mipmap: true
     property bool autoTransform: false
     property real radius: 0
@@ -29,6 +30,7 @@ Item {
         fillMode: roundedImage.fillMode
         asynchronous: roundedImage.asynchronous
         cache: roundedImage.cache
+        retainWhileLoading: roundedImage.retainWhileLoading
         smooth: roundedImage.smooth
         mipmap: roundedImage.mipmap
         // Remote previews explicitly declare whether their encoded pixels

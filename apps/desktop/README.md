@@ -131,8 +131,10 @@ QML never opens SQLite, calls LibRaw, or interprets blob paths. The global local
 During import, [`JustifiedReviewLayoutModel`](src/justified_review_layout_model.hpp) keeps the
 geometry of existing rows in the ungrouped gallery as previews fill their cards. New photos can
 extend the grid, and the cards fit each complete image inside its provisional slot. A local card
-with an available original shows its first preview as pending while the scan prepares it. At
-completion, the gallery applies the final aspect ratios and restores the current scroll anchor.
+with an available original shows a pending state while the scan prepares its first preview. The
+same card keeps its displayed raster as a newer preview loads and clears it if the source
+becomes unavailable. At completion, the gallery applies the final aspect ratios and restores
+the current scroll anchor.
 The empty Gallery and its secondary actions offer the same folder picker used in Library Management.
 Gallery card lifetime follows the row's ordered photo and representation identities. Preview and
 decision updates change card properties within the existing delegates and preserve pending image work.
@@ -152,6 +154,10 @@ Precision, comparison receipts, and export use their dedicated source routes.
 during import. With `SHADOW_DESKTOP_EXISTING_LIBRARY_CULLING_SMOKE` it also samples first visits
 and returns in an already populated test Catalog, with the embedded and generated preview counts
 reported separately.
+The [bulk-import smoke](src/desktop_smoke/bulk_import.cpp) records import progress, visible card
+sources, compact readiness, and the next synchronized frame queued for presentation. Opt in to
+`SHADOW_DESKTOP_IMPORT_PHASE_TIMING` to correlate a bounded set of compact requests with
+their provider read and decode timings.
 
 ## Copying adjustments between photos
 

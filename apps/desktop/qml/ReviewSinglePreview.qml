@@ -386,7 +386,6 @@ FocusScope {
                 required property bool remoteOriginalCached
                 required property string remotePreviewUnavailableReason
                 required property string visualRole
-                required property string visualError
                 required property int visualWidth
                 required property int visualHeight
                 required property string visualSource

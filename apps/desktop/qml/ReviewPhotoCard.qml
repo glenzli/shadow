@@ -40,7 +40,6 @@ Item {
     readonly property string remotePreviewUnavailableReason:
         String(entry.remotePreviewUnavailableReason || "")
     readonly property string visualRole: String(entry.visualRole || "")
-    readonly property string visualError: String(entry.visualError || "")
     readonly property int visualWidth: Number(entry.visualWidth || 0)
     readonly property int visualHeight: Number(entry.visualHeight || 0)
     readonly property string visualSource: String(entry.visualSource || "")
@@ -170,6 +169,9 @@ Item {
                 ? Image.PreserveAspectFit : Image.PreserveAspectCrop
             asynchronous: true
             cache: true
+            // This delegate belongs to one photo and representation. Keep its
+            // current pixels while a newer preview for the same card loads.
+            retainWhileLoading: true
             smooth: true
             mipmap: true
             requestedSourceSize: card.isRemote ? Qt.size(640, 640)
@@ -267,7 +269,7 @@ Item {
                         && (card.remotePreviewUnavailableReason.length > 0
                             || card.visualLoadFailed)
                         ? card.remotePreviewStatusText()
-                        : card.awaitingImportPreview || card.visualError.length > 0
+                        : card.awaitingImportPreview
                             ? qsTr("PREVIEW PENDING") : qsTr("NO VISUAL")
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontCaption

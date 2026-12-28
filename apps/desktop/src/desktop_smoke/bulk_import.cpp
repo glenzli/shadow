@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -15,11 +16,13 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTimer>
+#include <QUrlQuery>
 #include <QVector>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -46,10 +49,17 @@ struct ImportObservation {
     QJsonArray steps;
     QElapsedTimer clock;
     qint64 previous_tick = 0;
+    qint64 first_files_seen_ms = -1;
     qint64 first_catalogued_ms = -1;
     qint64 first_preview_artifact_ms = -1;
     qint64 first_rows_ms = -1;
-    qint64 first_thumbnail_ms = -1;
+    qint64 first_visible_source_ms = -1;
+    qint64 first_ready_image_source_ms = -1;
+    std::size_t first_ready_thumbnail_key = 0;
+    QHash<QUrl, qint64> visible_source_times;
+    std::atomic<qint64> first_thumbnail_ms{-1};
+    std::atomic<qint64> first_preview_synced_ms{-1};
+    std::atomic<qint64> first_preview_swap_ms{-1};
     qint64 first_embedded_ms = -1;
     qint64 first_generated_ms = -1;
     qint64 first_pick_requested_ms = -1;
@@ -73,6 +83,7 @@ struct ImportObservation {
 constexpr std::array<qint64, 8> gap_limits{20, 32, 64, 128, 256, 512, 1024, 2048};
 constexpr std::array<int, 4> fixed_target_rows{288, 192, 96, 0};
 constexpr qint64 culling_report_deadline_ms = 90'000;
+constexpr qsizetype maximum_observed_preview_sources = 128;
 
 QQuickItem* visible_grid(QQuickItem* root) {
     if (!root || !root->isVisible())
@@ -242,11 +253,27 @@ void observe_thumbnails(
         auto* const item = pending.takeLast();
         pending.append(item->childItems());
         if (item->objectName() != QStringLiteral("reviewPhotoThumbnail") || !item->isVisible()
-            || item->property("status").toInt() != 1
             || !root->boundingRect().intersects(item->mapRectToItem(root, item->boundingRect()))) {
             continue;
         }
+        const auto source = item->property("source").toUrl();
+        if (state.first_thumbnail_ms < 0 && !source.isEmpty()) {
+            if (state.first_visible_source_ms < 0)
+                state.first_visible_source_ms = elapsed;
+            if (state.visible_source_times.size() < maximum_observed_preview_sources
+                && !state.visible_source_times.contains(source))
+                state.visible_source_times.insert(source, elapsed);
+        }
+        if (item->property("status").toInt() != 1)
+            continue;
         if (state.first_thumbnail_ms < 0) {
+            state.first_ready_image_source_ms = state.visible_source_times.value(source, -1);
+            const auto ticket = QUrlQuery(source).queryItemValue(
+                QStringLiteral("ticket"), QUrl::FullyDecoded
+            );
+            if (!ticket.isEmpty())
+                state.first_ready_thumbnail_key = qHash(ticket);
+            state.visible_source_times.clear();
             state.first_thumbnail_ms = elapsed;
         }
         auto* card = item->parentItem();
@@ -299,13 +326,28 @@ void startBulkImportLifecycle(
     auto* const timer = new QTimer(&application);
     timer->setInterval(20);
     timer->setTimerType(Qt::PreciseTimer);
+    if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
+        QObject::connect(window, &QQuickWindow::afterSynchronizing, timer, [state]() {
+            if (state->first_thumbnail_ms >= 0 && state->first_preview_synced_ms < 0)
+                state->first_preview_synced_ms = state->clock.elapsed();
+        }, Qt::DirectConnection);
+        QObject::connect(window, &QQuickWindow::frameSwapped, timer, [state]() {
+            if (state->first_preview_synced_ms >= 0 && state->first_preview_swap_ms < 0)
+                state->first_preview_swap_ms = state->clock.elapsed();
+        }, Qt::DirectConnection);
+    }
     QObject::connect(&controller, &ReviewController::scanProgressChanged, timer,
                      [state, &controller]() {
-        if (state->first_catalogued_ms >= 0 && state->first_preview_artifact_ms >= 0) {
+        if (state->first_files_seen_ms >= 0 && state->first_catalogued_ms >= 0
+            && state->first_preview_artifact_ms >= 0) {
             return;
         }
         const auto progress = controller.scanProgress();
         const auto elapsed = state->clock.elapsed();
+        if (state->first_files_seen_ms < 0
+            && progress.value(QStringLiteral("filesSeen")).toULongLong() > 0) {
+            state->first_files_seen_ms = elapsed;
+        }
         if (state->first_catalogued_ms < 0
             && progress.value(QStringLiteral("cataloguedFiles")).toULongLong() > 0) {
             state->first_catalogued_ms = elapsed;
@@ -492,10 +534,17 @@ void startBulkImportLifecycle(
                 {QStringLiteral("scan_phase"), progress.value(QStringLiteral("phase")).toString()},
                 {QStringLiteral("refreshing"), controller.refreshing()},
                 {QStringLiteral("loading_more"), controller.loadingMore()},
+                {QStringLiteral("observation_origin_ms"), state->clock.msecsSinceReference()},
+                {QStringLiteral("first_files_seen_ms"), state->first_files_seen_ms},
                 {QStringLiteral("first_catalogued_ms"), state->first_catalogued_ms},
                 {QStringLiteral("first_preview_artifact_ms"), state->first_preview_artifact_ms},
                 {QStringLiteral("first_rows_ms"), state->first_rows_ms},
-                {QStringLiteral("first_thumbnail_ready_ms"), state->first_thumbnail_ms},
+                {QStringLiteral("first_visible_source_ms"), state->first_visible_source_ms},
+                {QStringLiteral("first_ready_image_source_ms"), state->first_ready_image_source_ms},
+                {QStringLiteral("first_ready_thumbnail_key"),
+                 QString::number(static_cast<qulonglong>(state->first_ready_thumbnail_key), 16)},
+                {QStringLiteral("first_thumbnail_ready_ms"), state->first_thumbnail_ms.load()},
+                {QStringLiteral("first_preview_swap_ms"), state->first_preview_swap_ms.load()},
                 {QStringLiteral("first_embedded_ready_ms"), state->first_embedded_ms},
                 {QStringLiteral("first_generated_ready_ms"), state->first_generated_ms},
                 {QStringLiteral("first_pick_requested_ms"), state->first_pick_requested_ms},
