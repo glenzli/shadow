@@ -513,6 +513,8 @@ class ReviewController final : public QObject {
     void setSmartCategoryRepresentationKeys(const QStringList& member_keys);
     void setLibraryAlbumId(const QString& album_id);
     [[nodiscard]] PeopleScopeSnapshot peopleScopeSnapshot() const;
+    [[nodiscard]] BackendLibraryPhotoFilter currentLibraryFilter() const;
+    [[nodiscard]] BackendLibraryPhotoOrder currentLibraryOrder() const noexcept;
 
     Q_INVOKABLE void scanFolder(const QUrl& folder_url);
     Q_INVOKABLE void refreshSelectedPreviews(const QVariantList& targets);
@@ -753,8 +755,6 @@ class ReviewController final : public QObject {
     void clearLibraryFilterControls();
     void refreshRemoteLibraryPresentation();
     [[nodiscard]] bool remoteLibraryPresentationEligible() const;
-    [[nodiscard]] BackendLibraryPhotoFilter currentLibraryFilter() const;
-    [[nodiscard]] BackendLibraryPhotoOrder currentLibraryOrder() const noexcept;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void setStatusMessage(LocalizedUiMessage status);
     void updateReadyStatus();

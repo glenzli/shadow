@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QVector>
 
 #include <cstdint>
 
@@ -156,6 +157,17 @@ struct BackendReviewDecisionState final {
     std::uint8_t rating = 0;
 
     bool operator==(const BackendReviewDecisionState&) const = default;
+};
+
+struct BackendReviewBatchDecision final {
+    BackendReviewDecisionState before;
+    BackendReviewDecisionFlag flag;
+    std::uint8_t rating;
+};
+
+struct BackendReviewBatchReceipt final {
+    QVector<BackendReviewDecisionState> decisions;
+    QString album_id;
 };
 
 struct BackendReviewDecisionMutationReceipt final {

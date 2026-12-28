@@ -257,6 +257,11 @@ class DesktopBackend final {
         BackendReviewDecisionFlag desired_flag,
         std::uint8_t desired_rating
     ) const;
+    [[nodiscard]] BackendReviewBatchReceipt applyReviewBatch(
+        const QVector<BackendReviewBatchDecision>& decisions,
+        const QString& album_name,
+        const QStringList& album_photo_ids
+    ) const;
     [[nodiscard]] BackendPhotoEditState
     photoEditState(const QString& photo_id, const QString& source_path) const;
     [[nodiscard]] QByteArray exportShadowRecipe(

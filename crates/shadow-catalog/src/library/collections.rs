@@ -3,7 +3,7 @@
 //! Collection persistence and membership live together because they form one user-visible
 //! organization contract; photo-grid execution remains in `browse`.
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use shadow_domain::{CollectionId, EntityId, PhotoId};
 
 use crate::{Catalog, CatalogError};
@@ -86,27 +86,39 @@ impl Catalog {
         query_json: Option<&str>,
         now_ms: i64,
     ) -> Result<AlbumRecord, CatalogError> {
-        let (name, query_json) = validate_album(kind, name, query_json)?;
-        let id = CollectionId::new_v7();
-        self.connection.execute(
-            "INSERT INTO library_albums(id, kind, name, query_json, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![
-                id.as_bytes().as_slice(),
-                kind.as_str(),
-                name,
-                query_json.as_deref(),
-                now_ms,
-            ],
+        insert_library_album(&self.connection, kind, name, query_json, now_ms)
+    }
+
+    /// Inserts a named snapshot inside the caller's Library transaction.
+    pub(crate) fn insert_manual_album_snapshot(
+        connection: &Connection,
+        name: &str,
+        photo_ids: &[PhotoId],
+        now_ms: i64,
+    ) -> Result<AlbumRecord, CatalogError> {
+        if photo_ids.is_empty() {
+            return Err(CatalogError::InvalidAlbum(
+                "empty photo snapshot".to_owned(),
+            ));
+        }
+        let album = insert_library_album(connection, AlbumKind::Manual, name, None, now_ms)?;
+        let mut insert = connection.prepare_cached(
+            "INSERT INTO library_album_memberships(album_id, photo_id, added_at_ms, sort_key)
+             VALUES (?1, ?2, ?3, ?4)",
         )?;
-        Ok(AlbumRecord {
-            id,
-            kind,
-            name,
-            query_json,
-            created_at_ms: now_ms,
-            updated_at_ms: now_ms,
-        })
+        for (index, photo_id) in photo_ids.iter().enumerate() {
+            ensure_photo_exists_connection(connection, *photo_id)?;
+            let sort_key = i64::try_from(index).map_err(|_| {
+                CatalogError::InvalidAlbum("photo snapshot is too large".to_owned())
+            })?;
+            insert.execute(params![
+                album.id.as_bytes().as_slice(),
+                photo_id.as_bytes().as_slice(),
+                now_ms,
+                sort_key,
+            ])?;
+        }
+        Ok(album)
     }
 
     /// Creates a smart album from the current, strict v1 query contract.
@@ -316,4 +328,34 @@ impl Catalog {
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
     }
+}
+
+fn insert_library_album(
+    connection: &Connection,
+    kind: AlbumKind,
+    name: &str,
+    query_json: Option<&str>,
+    now_ms: i64,
+) -> Result<AlbumRecord, CatalogError> {
+    let (name, query_json) = validate_album(kind, name, query_json)?;
+    let id = CollectionId::new_v7();
+    connection.execute(
+        "INSERT INTO library_albums(id, kind, name, query_json, created_at_ms, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        params![
+            id.as_bytes().as_slice(),
+            kind.as_str(),
+            name,
+            query_json.as_deref(),
+            now_ms,
+        ],
+    )?;
+    Ok(AlbumRecord {
+        id,
+        kind,
+        name,
+        query_json,
+        created_at_ms: now_ms,
+        updated_at_ms: now_ms,
+    })
 }

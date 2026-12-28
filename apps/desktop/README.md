@@ -218,6 +218,24 @@ Linked grade updates reuse the existing warm source and recompute from the affec
 The existing renderer owns side-resource transfers and the final Gallery preview publication;
 the link queue adds no pixel transport or alternate preview/detail/export algorithm.
 
+## Codex photo sidebar
+
+Open **Codex** in the title bar. Prepare a virtual photo set from a selection, the current
+filtered library, an imported folder, or the current album. A new set saves as a Library
+album. Authorize its current local photos separately. Shadow uses the signed-in Codex CLI
+and shares small previews with metadata removed. The grant keeps the same membership as you
+browse. It expires after 15 minutes, when you close the sidebar, or when you withdraw access.
+
+In chat you can ask Codex to compare previews, propose flags and star ratings, or gather a
+shortlist into a result album. Review the photo-by-photo changes and apply the batch in one
+step. The flags, ratings, and album save together. You can also try an exposure, contrast,
+and saturation adjustment layer. An accepted grade saves a named Recipe version.
+
+[`codex_photo_workset.*`](src/codex_photo_workset.hpp) owns local set preparation and contact
+sheets. [`codex_photo_session.*`](src/codex_photo_session.hpp) owns process and protocol
+isolation. [`codex_photo_assistant.*`](src/codex_photo_assistant.hpp) coordinates consent,
+preview delivery, and confirmation. Shadow verifies session isolation before sharing previews.
+
 ## Single-photo external edit tools
 
 [`edit_tool_protocol.*`](src/edit_tool_protocol.hpp), [`edit_tool_stdio.*`](src/edit_tool_stdio.hpp),

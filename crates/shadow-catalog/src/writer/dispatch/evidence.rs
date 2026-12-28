@@ -12,6 +12,9 @@ pub(super) fn run_decision_message(catalog: &mut Catalog, message: DecisionMessa
         DecisionMessage::Append(request, response) => {
             let _ = response.send(catalog.append_photo_decision_event(request.as_ref()));
         }
+        DecisionMessage::ApplyBatch(decisions, album, now_ms, response) => {
+            let _ = response.send(catalog.apply_review_batch(&decisions, album.as_ref(), now_ms));
+        }
         DecisionMessage::EventsAfter(photo_id, after_sequence, limit, response) => {
             let _ =
                 response.send(catalog.photo_decision_events_after(photo_id, after_sequence, limit));

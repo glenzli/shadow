@@ -7,7 +7,9 @@ use shadow_ai::{
 };
 use shadow_domain::{NewPhotoDecisionEvent, PhotoDecisionEvent, PhotoDecisionState, PhotoId};
 
-use crate::{CatalogError, FeedbackPage, PhotoDecisionPage};
+use crate::{
+    CatalogError, FeedbackPage, PhotoDecisionPage, ReviewAlbumSnapshot, ReviewBatchReceipt,
+};
 
 use super::super::{
     CatalogHandle,
@@ -40,6 +42,20 @@ impl CatalogHandle {
     ) -> Result<PhotoDecisionEvent, CatalogError> {
         self.request(|response| {
             Message::Decision(DecisionMessage::Append(Box::new(request.clone()), response))
+        })
+    }
+
+    /// Applies the full reviewed batch as a single Catalog transaction.
+    pub fn apply_review_batch(
+        &self,
+        decisions: Vec<NewPhotoDecisionEvent>,
+        album: Option<ReviewAlbumSnapshot>,
+        now_ms: i64,
+    ) -> Result<ReviewBatchReceipt, CatalogError> {
+        self.request(|response| {
+            Message::Decision(DecisionMessage::ApplyBatch(
+                decisions, album, now_ms, response,
+            ))
         })
     }
 

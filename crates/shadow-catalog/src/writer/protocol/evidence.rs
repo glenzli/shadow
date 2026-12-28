@@ -7,7 +7,9 @@ use shadow_ai::{
 };
 use shadow_domain::{NewPhotoDecisionEvent, PhotoDecisionEvent, PhotoDecisionState, PhotoId};
 
-use crate::{CatalogError, FeedbackPage, PhotoDecisionPage};
+use crate::{
+    CatalogError, FeedbackPage, PhotoDecisionPage, ReviewAlbumSnapshot, ReviewBatchReceipt,
+};
 
 pub(in crate::writer) enum DecisionMessage {
     State(
@@ -17,6 +19,12 @@ pub(in crate::writer) enum DecisionMessage {
     Append(
         Box<NewPhotoDecisionEvent>,
         SyncSender<Result<PhotoDecisionEvent, CatalogError>>,
+    ),
+    ApplyBatch(
+        Vec<NewPhotoDecisionEvent>,
+        Option<ReviewAlbumSnapshot>,
+        i64,
+        SyncSender<Result<ReviewBatchReceipt, CatalogError>>,
     ),
     EventsAfter(
         PhotoId,

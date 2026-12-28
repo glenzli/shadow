@@ -43,7 +43,9 @@ pub use cache_artifact::{
     LiveCachedArtifactBlob, RecordCachedArtifact, RecordCachedArtifactStatus,
 };
 pub use catalog::{Catalog, CatalogStats};
-pub use decision::{MAX_PHOTO_DECISION_PAGE_SIZE, PhotoDecisionPage};
+pub use decision::{
+    MAX_PHOTO_DECISION_PAGE_SIZE, PhotoDecisionPage, ReviewAlbumSnapshot, ReviewBatchReceipt,
+};
 pub use decode_snapshot::{
     DecodeSnapshotRecord, RecordDecodeSnapshot, RecordDecodeSnapshotStatus,
     RepresentationFingerprint,

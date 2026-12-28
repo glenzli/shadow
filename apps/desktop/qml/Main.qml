@@ -15,6 +15,8 @@ ApplicationWindow {
     required property var editNeighborPreheater
     required property var editInterchangeController
     property var adjustmentTransferController: null
+    property var codexPhotoAssistant: null
+    property bool codexSidebarOpen: false
     property var sharedGradeLinkController: null
     property var lutExportController: null
     required property var editPreviewPresentation
@@ -48,8 +50,29 @@ ApplicationWindow {
     readonly property int peopleWorkspacePage: 3
     readonly property int mapWorkspacePage: 4
     property int workspaceIndex: reviewWorkspacePage
-    onWorkspaceIndexChanged:
+    readonly property bool codexAvailableHere: codexPhotoAssistant !== null
+        && (workspaceIndex === reviewWorkspacePage || workspaceIndex === precisionWorkspacePage)
+    onWorkspaceIndexChanged: {
         editNeighborPreheater.enabled = workspaceIndex === precisionWorkspacePage
+        if (workspaceIndex !== reviewWorkspacePage && workspaceIndex !== precisionWorkspacePage)
+            closeCodexSidebar()
+    }
+
+    function closeCodexSidebar() {
+        codexSidebarOpen = false
+        if (codexPhotoAssistant)
+            codexPhotoAssistant.revoke()
+    }
+
+    function codexTargets() {
+        if (workspaceIndex === precisionWorkspacePage && editor.active) {
+            return [{
+                photoId: editor.photoId, representationId: editor.representationId,
+                sourcePath: editor.sourcePath, title: editor.title, sourceAvailable: true
+            }]
+        }
+        return reviewWorkspace.batchSelectionTargets()
+    }
     // Precision keeps an edit-scoped snapshot. Review selection may move while
     // the editor remains open, especially after a remote photo is materialized
     // into a distinct local Catalog identity.
@@ -421,6 +444,14 @@ ApplicationWindow {
         onManageLibrariesRequested: storageProfilesDialog.open()
         canOpenSelectedPhoto: reviewWorkspace.canOpenSelectedPhoto
         historyOpen: historyDrawer.opened
+        codexAvailable: window.codexAvailableHere
+        codexOpen: window.codexSidebarOpen
+        onCodexRequested: {
+            if (window.codexSidebarOpen)
+                window.closeCodexSidebar()
+            else
+                window.codexSidebarOpen = true
+        }
         onReviewRequested: window.showReview()
         onPrecisionRequested: window.showPrecision()
         onMapRequested: window.showMap()
@@ -441,6 +472,7 @@ ApplicationWindow {
 
     StackLayout {
         anchors.fill: parent
+        anchors.rightMargin: codexSidebar.active ? codexSidebar.width : 0
         currentIndex: window.workspaceIndex
 
         ReviewWorkspace {
@@ -528,6 +560,24 @@ ApplicationWindow {
             Layout.fillHeight: true
             libraryContext: reviewWorkspace
             onOpenLibraryManagementRequested: window.showLibrary()
+        }
+    }
+
+    Loader {
+        id: codexSidebar
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: Math.min(380, parent.width * 0.45)
+        active: window.codexAvailableHere && window.codexSidebarOpen
+        visible: active
+        sourceComponent: Component {
+            CodexPhotoAssistant {
+                assistant: window.codexPhotoAssistant
+                targets: window.codexTargets()
+                hasAlbum: window.controller.libraryAlbumId.length > 0
+                onCloseRequested: window.closeCodexSidebar()
+            }
         }
     }
 

@@ -423,6 +423,12 @@ qt_add_executable(
     src/grade_node_display_label.hpp
     src/adjustment_transfer_controller.cpp
     src/adjustment_transfer_controller.hpp
+    src/codex_photo_assistant.cpp
+    src/codex_photo_assistant.hpp
+    src/codex_photo_session.cpp
+    src/codex_photo_session.hpp
+    src/codex_photo_workset.cpp
+    src/codex_photo_workset.hpp
     src/adjustment_transfer_operations.cpp
     src/adjustment_transfer_operations.hpp
     src/adjustment_reference_light.cpp
@@ -1017,6 +1023,7 @@ qt_add_qml_module(
         qml/DocumentHistoryDialog.qml
         qml/PipelineExportDialog.qml
         qml/MainTitleBar.qml
+        qml/CodexPhotoAssistant.qml
         qml/ShadowTitleBar.qml
         qml/MainLibraryFilterBar.qml
         qml/MainLibrarySortMenu.qml

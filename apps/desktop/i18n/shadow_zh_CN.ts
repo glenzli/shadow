@@ -6290,6 +6290,10 @@ R %2 · G %3 · B %4</translation>
 <context>
     <name>Main</name>
     <message>
+        <source>Codex</source>
+        <translation>Codex</translation>
+    </message>
+    <message>
         <location filename="../qml/Main.qml" line="98"/>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
@@ -17939,5 +17943,81 @@ Shadow 会立即显示内嵌预览，随后以本地生成的代理替换。</tr
         <source>All files (*)</source>
         <translation>所有文件 (*)</translation>
     </message>
+</context>
+<context>
+    <name>CodexPhotoAssistant</name>
+    <message><source>Picked</source><translation>已选</translation></message>
+    <message><source>Rejected</source><translation>已拒选</translation></message>
+    <message><source>Unflagged</source><translation>无旗标</translation></message>
+    <message><source>Codex</source><translation>Codex</translation></message>
+    <message><source>Close</source><translation>关闭</translation></message>
+    <message><source>%1 · 1 photo</source><translation>%1 · 1 张照片</translation></message>
+    <message><source>%1 · %2 photos</source><translation>%1 · %2 张照片</translation></message>
+    <message><source>%1 photos without local originals were skipped.</source><translation>已跳过 %1 张原片无法在本机访问的照片。</translation></message>
+    <message><source>Change photo set…</source><translation>更换照片集…</translation></message>
+    <message><source>Prepare photo set…</source><translation>准备照片集…</translation></message>
+    <message><source>Authorize…</source><translation>授权…</translation></message>
+    <message><source>Shared previews: %1 / %2</source><translation>已共享预览：%1 / %2</translation></message>
+    <message><source>Withdraw access</source><translation>撤回授权</translation></message>
+    <message><source>Requests outside authorization denied: %1</source><translation>已拒绝越界请求：%1</translation></message>
+    <message><source>Start with a selection, a filter, or an imported folder.</source><translation>从所选照片、筛选结果或已导入的目录开始。</translation></message>
+    <message><source>%1 · %2</source><translation>%1 · %2</translation></message>
+    <message><source>Current</source><translation>当前</translation></message>
+    <message><source>Draft</source><translation>草稿</translation></message>
+    <message><source>Apply grade</source><translation>采纳调色</translation></message>
+    <message><source>Marks: %1 · Album: %2</source><translation>标记 %1 张 · 相册 %2 张</translation></message>
+    <message><source>Review batch…</source><translation>查看批量草稿…</translation></message>
+    <message><source>Ask Codex to sort, mark, or try a grade…</source><translation>请 Codex 选片、打标记或试调…</translation></message>
+    <message><source>Send to Codex</source><translation>发送给 Codex</translation></message>
+    <message><source>Choose an imported photo folder</source><translation>选择已导入的照片目录</translation></message>
+    <message><source>Prepare a virtual photo set</source><translation>准备虚拟照片集</translation></message>
+    <message><source>Selected photos (%1)</source><translation>所选照片（%1 张）</translation></message>
+    <message><source>Current filtered library</source><translation>当前筛选结果</translation></message>
+    <message><source>Imported folder</source><translation>已导入的目录</translation></message>
+    <message><source>Current album</source><translation>当前相册</translation></message>
+    <message><source>Photo set name</source><translation>照片集名称</translation></message>
+    <message><source>Choose folder…</source><translation>选择目录…</translation></message>
+    <message><source>Use a snapshot of this album’s current local photos.</source><translation>使用此相册当前可在本机访问的照片。</translation></message>
+    <message><source>Save a Library album with the photos available locally. Your originals stay in their folders.</source><translation>将可在本机访问的照片加入图库相册。原片保留在所在目录。</translation></message>
+    <message><source>Cancel</source><translation>取消</translation></message>
+    <message><source>Use album</source><translation>使用此相册</translation></message>
+    <message><source>Create photo set</source><translation>建立照片集</translation></message>
+    <message><source>Allow Codex to see this photo set?</source><translation>允许 Codex 查看这个照片集？</translation></message>
+    <message><source>OpenAI Codex can receive small previews from “%1” (%2 in scope). Originals, file paths, and location metadata stay in Shadow.</source><translation>OpenAI Codex 可接收「%1」中 %2 张照片的小预览。原片、文件路径和位置元数据保留在 Shadow 内。</translation></message>
+    <message><source>Allow flag, star, and album drafts</source><translation>允许拟定旗标、星级和相册</translation></message>
+    <message><source>Allow draft adjustments</source><translation>允许试调</translation></message>
+    <message><source>Review drafts before saving. Access expires after 15 minutes or when you close the sidebar.</source><translation>由你确认草稿后再保存。授权在 15 分钟后或关闭侧栏时失效。</translation></message>
+    <message><source>Authorize previews</source><translation>授权共享预览</translation></message>
+    <message><source>Review Codex’s batch</source><translation>确认 Codex 的批量草稿</translation></message>
+    <message><source>Update the flag or stars on 1 photo.</source><translation>更新 1 张照片的旗标或星级。</translation></message>
+    <message><source>Update flags or stars on %1 photos.</source><translation>更新 %1 张照片的旗标或星级。</translation></message>
+    <message><source>Create “%1” with 1 photo.</source><translation>建立包含 1 张照片的「%1」相册。</translation></message>
+    <message><source>Create “%1” with %2 photos.</source><translation>建立包含 %2 张照片的「%1」相册。</translation></message>
+    <message><source>%1, %2 stars → %3, %4 stars</source><translation>%1，%2 星 → %3，%4 星</translation></message>
+    <message><source>In the result album</source><translation>加入结果相册</translation></message>
+    <message><source>Discard batch</source><translation>丢弃草稿</translation></message>
+    <message><source>Apply batch</source><translation>应用整批</translation></message>
+    <message><source>Codex is working on the authorized photos.</source><translation>Codex 正在处理已授权的照片。</translation></message>
+    <message><source>Codex finished. Review any drafts before applying them.</source><translation>Codex 已完成。请查看草稿后再采纳。</translation></message>
+    <message><source>Could not start Codex. Install the Codex CLI and try again.</source><translation>无法启动 Codex。请安装 Codex CLI 后重试。</translation></message>
+    <message><source>Sign in to the Codex CLI with your ChatGPT account and try again.</source><translation>请在 Codex CLI 中使用 ChatGPT 帐号登录后重试。</translation></message>
+    <message><source>Codex could not verify an isolated session. Authorize again after updating Codex.</source><translation>无法确认 Codex 会话已隔离。请更新 Codex 后重新授权。</translation></message>
+    <message><source>The Codex session stopped. Authorize again to retry.</source><translation>Codex 会话已停止。请重新授权后重试。</translation></message>
+    <message><source>Enter a shorter name for the photo set.</source><translation>请输入更短的照片集名称。</translation></message>
+    <message><source>Preparing the photo set…</source><translation>正在准备照片集…</translation></message>
+    <message><source>Could not prepare the photo set.</source><translation>无法准备照片集。</translation></message>
+    <message><source>This source has no photos with available local originals.</source><translation>此来源中没有原片可在本机访问的照片。</translation></message>
+    <message><source>Photo set ready. Authorize it to start chatting with Codex.</source><translation>照片集已准备好。授权后即可与 Codex 聊天。</translation></message>
+    <message><source>Photo set authorized. Tell Codex what to do.</source><translation>照片集已授权。请告诉 Codex 要做什么。</translation></message>
+    <message><source>Starting Codex…</source><translation>正在启动 Codex…</translation></message>
+    <message><source>Authorization withdrawn. Codex stopped.</source><translation>授权已撤回，Codex 已停止。</translation></message>
+    <message><source>Saving the reviewed batch…</source><translation>正在保存已确认的批量调整…</translation></message>
+    <message><source>Reviewed batch saved.</source><translation>已保存整批标记和相册调整。</translation></message>
+    <message><source>The batch was not saved. A photo may have changed. Reopen the album and prepare the photo set again.</source><translation>整批草稿未保存。照片可能已有变更，请重新打开相册并准备照片集。</translation></message>
+    <message><source>The editing state changed or is busy. Ask for a fresh draft after saving.</source><translation>编辑状态已更改或正忙。请保存后重新生成草稿。</translation></message>
+    <message><source>Saving the reviewed grade…</source><translation>正在保存已确认的调色…</translation></message>
+    <message><source>Codex adjustment</source><translation>Codex 调整</translation></message>
+    <message><source>Grade applied and saved as a version.</source><translation>已采纳调色并保存为版本。</translation></message>
+    <message><source>Could not save the grade. Ask for a fresh draft.</source><translation>无法保存调色。请重新生成草稿。</translation></message>
 </context>
 </TS>

@@ -213,6 +213,20 @@ mod ffi {
         after_rating: u8,
     }
 
+    struct FfiReviewBatchDecision {
+        photo_id: String,
+        expected_head_sequence: u64,
+        before_flag: FfiDecisionFlag,
+        before_rating: u8,
+        after_flag: FfiDecisionFlag,
+        after_rating: u8,
+    }
+
+    struct FfiReviewBatchReceipt {
+        decisions: Vec<FfiReviewDecisionMutationReceipt>,
+        album_id: String,
+    }
+
     /// Durable identity and ordering assigned to one comparison event.
     #[derive(Debug)]
     struct FfiFeedbackReceipt {
@@ -3193,6 +3207,12 @@ mod ffi {
             flag: FfiDecisionFlag,
             rating: u8,
         ) -> Result<FfiReviewDecisionMutationReceipt>;
+        fn apply_review_photo_batch(
+            self: &DesktopSession,
+            decisions: &[FfiReviewBatchDecision],
+            album_name: &str,
+            album_photo_ids: Vec<String>,
+        ) -> Result<FfiReviewBatchReceipt>;
         fn photo_edit_state(
             self: &DesktopSession,
             photo_id: &str,

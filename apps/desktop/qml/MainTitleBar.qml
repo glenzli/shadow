@@ -23,6 +23,8 @@ ShadowTitleBar {
     property string storageProfileLabel: ""
     required property bool canOpenSelectedPhoto
     required property bool historyOpen
+    property bool codexAvailable: false
+    property bool codexOpen: false
 
     signal reviewRequested()
     signal precisionRequested()
@@ -31,6 +33,7 @@ ShadowTitleBar {
     signal historyRequested()
     signal exportActivityRequested()
     signal manageLibrariesRequested()
+    signal codexRequested()
 
     Accessible.name: descriptiveTitle
 
@@ -255,6 +258,15 @@ ShadowTitleBar {
                 anchors.verticalCenter: parent.verticalCenter
                 exportController: titleBar.exportController
                 onClicked: titleBar.exportActivityRequested()
+            }
+
+            ToolButton {
+                objectName: "codexPhotoSidebarButton"
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Codex")
+                visible: titleBar.codexAvailable
+                highlighted: titleBar.codexOpen
+                onClicked: titleBar.codexRequested()
             }
 
             ShadowIconButton {

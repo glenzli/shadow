@@ -1,7 +1,7 @@
 //! Durable human Review decision mutations and ABI projection.
 
 use anyhow::{Context, Result as AnyResult, bail};
-use shadow_catalog::CatalogError;
+use shadow_catalog::{CatalogError, ReviewAlbumSnapshot};
 use shadow_domain::{
     MAX_PHOTO_RATING, NewPhotoDecisionEvent, PhotoDecisionEvent, PhotoDecisionOrigin,
     PhotoDecisionState, PhotoFlag, PhotoId,
@@ -35,6 +35,57 @@ impl ReviewService {
     ) -> AnyResult<ffi::FfiReviewDecisionMutationReceipt> {
         self.set_photo_decision_event(photo_id, expected_head_sequence, photo_flag(flag)?, rating)
             .map(ffi_photo_decision_receipt)
+    }
+
+    pub(crate) fn apply_photo_batch(
+        &self,
+        decisions: &[ffi::FfiReviewBatchDecision],
+        album_name: &str,
+        album_photo_ids: Vec<String>,
+    ) -> AnyResult<ffi::FfiReviewBatchReceipt> {
+        let now_ms = current_time_ms()?;
+        let events = decisions
+            .iter()
+            .map(|decision| {
+                Ok(NewPhotoDecisionEvent {
+                    event_id: Uuid::now_v7().to_string(),
+                    photo_id: decision
+                        .photo_id
+                        .parse()
+                        .context("parse batch decision photo id")?,
+                    occurred_at_unix_ms: now_ms,
+                    origin: PhotoDecisionOrigin::Human,
+                    expected_head_sequence: decision.expected_head_sequence,
+                    before_flag: photo_flag(decision.before_flag)?,
+                    before_rating: decision.before_rating,
+                    after_flag: photo_flag(decision.after_flag)?,
+                    after_rating: decision.after_rating,
+                })
+            })
+            .collect::<AnyResult<Vec<_>>>()?;
+        let album = if album_name.is_empty() && album_photo_ids.is_empty() {
+            None
+        } else {
+            Some(ReviewAlbumSnapshot {
+                name: album_name.to_owned(),
+                photo_ids: album_photo_ids
+                    .iter()
+                    .map(|id| id.parse().context("parse batch album photo id"))
+                    .collect::<AnyResult<Vec<_>>>()?,
+            })
+        };
+        let receipt = self.catalog.apply_review_batch(events, album, now_ms)?;
+        Ok(ffi::FfiReviewBatchReceipt {
+            decisions: receipt
+                .decisions
+                .into_iter()
+                .map(ffi_photo_decision_receipt)
+                .collect(),
+            album_id: receipt
+                .album
+                .map(|album| album.id.to_string())
+                .unwrap_or_default(),
+        })
     }
 
     /// The same authoritative user-directed mutation for non-CXX consumers.

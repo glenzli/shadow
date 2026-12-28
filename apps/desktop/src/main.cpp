@@ -4,6 +4,7 @@
 #include "cache_maintenance_controller.hpp"
 #include "cache_preferences.hpp"
 #include "catalog_startup_recovery.hpp"
+#include "codex_photo_assistant.hpp"
 #include "composition_controller.hpp"
 #include "desktop_backend.hpp"
 #include "desktop_smoke/storage_profiles.hpp"
@@ -692,6 +693,13 @@ int main(int argc, char* argv[]) {
         editor(backend, edit_preview_store, edit_preview_presentation_context, &ai_preferences);
     EditNeighborPreheater edit_neighbor_preheater(backend, editor, justified_review_layout);
     EditInterchangeController edit_interchange_controller(*backend, editor);
+    CodexPhotoAssistant codex_photo_assistant(backend, controller, editor);
+    QObject::connect(
+        &codex_photo_assistant,
+        &CodexPhotoAssistant::photosChanged,
+        &controller,
+        &ReviewController::refreshVisibleLibrary
+    );
     AdjustmentTransferController adjustment_transfer_controller(
         adjustmentTransferOperations(*backend),
         adjustmentTransferEditor(editor)
@@ -945,6 +953,7 @@ int main(int argc, char* argv[]) {
         )
     );
     engine.setInitialProperties({
+        {QStringLiteral("codexPhotoAssistant"), QVariant::fromValue(&codex_photo_assistant)},
         {QStringLiteral("adjustmentTransferController"),
          QVariant::fromValue(&adjustment_transfer_controller)},
         {QStringLiteral("sharedGradeLinkController"),

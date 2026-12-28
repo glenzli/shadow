@@ -4,7 +4,7 @@ use shadow_domain::{
     PhotoFlag, PhotoId,
 };
 
-use crate::{Catalog, CatalogError, cache_artifact::digest, row_codec::read_id};
+use crate::{AlbumRecord, Catalog, CatalogError, cache_artifact::digest, row_codec::read_id};
 
 /// Hard upper bound for one photo's immutable decision-history query.
 pub const MAX_PHOTO_DECISION_PAGE_SIZE: usize = 512;
@@ -14,6 +14,18 @@ pub const MAX_PHOTO_DECISION_PAGE_SIZE: usize = 512;
 pub struct PhotoDecisionPage {
     pub events: Vec<PhotoDecisionEvent>,
     pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct ReviewAlbumSnapshot {
+    pub name: String,
+    pub photo_ids: Vec<PhotoId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReviewBatchReceipt {
+    pub decisions: Vec<PhotoDecisionEvent>,
+    pub album: Option<AlbumRecord>,
 }
 
 struct StoredDecisionRow {
@@ -57,15 +69,55 @@ impl Catalog {
         &mut self,
         request: &NewPhotoDecisionEvent,
     ) -> Result<PhotoDecisionEvent, CatalogError> {
-        request
-            .validate()
-            .map_err(|error| CatalogError::InvalidPhotoDecision(error.to_string()))?;
-
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        ensure_event_id_absent(&transaction, &request.event_id)?;
-        let current = photo_decision_state_in_connection(&transaction, request.photo_id)?;
+        let event = Self::append_photo_decision_in(&transaction, request)?;
+        transaction.commit()?;
+        Ok(event)
+    }
+
+    /// Applies a reviewed set of decisions and optional virtual album together.
+    /// Any stale decision or invalid membership aborts the whole operation.
+    pub fn apply_review_batch(
+        &mut self,
+        decisions: &[NewPhotoDecisionEvent],
+        album: Option<&ReviewAlbumSnapshot>,
+        now_ms: i64,
+    ) -> Result<ReviewBatchReceipt, CatalogError> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let created = album
+            .map(|album| {
+                Self::insert_manual_album_snapshot(
+                    &transaction,
+                    &album.name,
+                    &album.photo_ids,
+                    now_ms,
+                )
+            })
+            .transpose()?;
+        let applied = decisions
+            .iter()
+            .map(|decision| Self::append_photo_decision_in(&transaction, decision))
+            .collect::<Result<_, _>>()?;
+        transaction.commit()?;
+        Ok(ReviewBatchReceipt {
+            decisions: applied,
+            album: created,
+        })
+    }
+
+    fn append_photo_decision_in(
+        transaction: &Transaction<'_>,
+        request: &NewPhotoDecisionEvent,
+    ) -> Result<PhotoDecisionEvent, CatalogError> {
+        request
+            .validate()
+            .map_err(|error| CatalogError::InvalidPhotoDecision(error.to_string()))?;
+        ensure_event_id_absent(transaction, &request.event_id)?;
+        let current = photo_decision_state_in_connection(transaction, request.photo_id)?;
         if current.head_sequence != request.expected_head_sequence {
             return Err(CatalogError::PhotoDecisionHeadMismatch {
                 photo_id: request.photo_id,
@@ -84,7 +136,7 @@ impl Catalog {
             });
         }
 
-        let sequence = next_decision_sequence(&transaction)?;
+        let sequence = next_decision_sequence(transaction)?;
         let event = request
             .clone()
             .with_sequence(sequence)
@@ -126,14 +178,13 @@ impl Catalog {
             ],
         )?;
         if moved != 1 {
-            let actual = photo_decision_state_in_connection(&transaction, event.photo_id)?;
+            let actual = photo_decision_state_in_connection(transaction, event.photo_id)?;
             return Err(CatalogError::PhotoDecisionHeadMismatch {
                 photo_id: event.photo_id,
                 expected: event.before_head_sequence,
                 actual: actual.head_sequence,
             });
         }
-        transaction.commit()?;
         Ok(event)
     }
 

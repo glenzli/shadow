@@ -103,4 +103,14 @@ impl DesktopSession {
         self.review
             .set_photo_decision(photo_id, expected_head_sequence, flag, rating)
     }
+
+    pub(crate) fn apply_review_photo_batch(
+        &self,
+        decisions: &[ffi::FfiReviewBatchDecision],
+        album_name: &str,
+        album_photo_ids: Vec<String>,
+    ) -> AnyResult<ffi::FfiReviewBatchReceipt> {
+        self.review
+            .apply_photo_batch(decisions, album_name, album_photo_ids)
+    }
 }

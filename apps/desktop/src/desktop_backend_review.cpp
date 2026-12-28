@@ -2,6 +2,8 @@
 #include "backend/review_projection.hpp"
 #include "backend/rust_qt_projection.hpp"
 
+#include <vector>
+
 namespace {
 
 using desktop_backend_projection::decision_flag;
@@ -147,4 +149,43 @@ BackendReviewDecisionMutationReceipt DesktopBackend::setReviewPhotoDecision(
             .rating = receipt.after_rating,
         },
     };
+}
+
+BackendReviewBatchReceipt DesktopBackend::applyReviewBatch(
+    const QVector<BackendReviewBatchDecision>& decisions,
+    const QString& album_name,
+    const QStringList& album_photo_ids
+) const {
+    std::vector<shadow::desktop::FfiReviewBatchDecision> changes;
+    changes.reserve(static_cast<std::size_t>(decisions.size()));
+    for (const auto& decision : decisions) {
+        changes.push_back({
+            .photo_id = decision.before.photo_id.toStdString(),
+            .expected_head_sequence = decision.before.head_sequence,
+            .before_flag = ffi_decision_flag(decision.before.flag),
+            .before_rating = decision.before.rating,
+            .after_flag = ffi_decision_flag(decision.flag),
+            .after_rating = decision.rating,
+        });
+    }
+    rust::Vec<rust::String> members;
+    members.reserve(static_cast<std::size_t>(album_photo_ids.size()));
+    for (const auto& id : album_photo_ids)
+        members.emplace_back(id.toStdString());
+    const auto receipt = impl_->session->apply_review_photo_batch(
+        {changes.data(), changes.size()},
+        album_name.toStdString(),
+        std::move(members)
+    );
+    QVector<BackendReviewDecisionState> updated;
+    updated.reserve(static_cast<qsizetype>(receipt.decisions.size()));
+    for (const auto& decision : receipt.decisions) {
+        updated.append({
+            .photo_id = qstring(decision.photo_id),
+            .head_sequence = decision.sequence,
+            .flag = decision_flag(decision.after_flag),
+            .rating = decision.after_rating,
+        });
+    }
+    return {std::move(updated), qstring(receipt.album_id)};
 }

@@ -57,6 +57,70 @@ fn catalog_with_decision(event_id: &str) -> (Catalog, PhotoId) {
 }
 
 #[test]
+fn reviewed_batch_rolls_back_album_and_every_decision_on_conflict() {
+    let (mut catalog, second) = catalog_with_decision("second-existing");
+    let first = register_photo(&mut catalog, 2);
+    let before = catalog.photo_decision_state(second).expect("read second");
+    let first_patch = request(
+        "batch-first",
+        first,
+        PhotoDecisionState::default(),
+        PhotoFlag::Picked,
+        5,
+    );
+    let stale = request(
+        "batch-second",
+        second,
+        PhotoDecisionState::default(),
+        PhotoFlag::Rejected,
+        0,
+    );
+    let album = ReviewAlbumSnapshot {
+        name: "Shortlist".into(),
+        photo_ids: vec![first, second],
+    };
+    assert!(matches!(
+        catalog.apply_review_batch(&[first_patch.clone(), stale], Some(&album), 100),
+        Err(CatalogError::PhotoDecisionHeadMismatch { .. })
+    ));
+    assert!(catalog.library_albums().expect("list albums").is_empty());
+    assert_eq!(
+        catalog.photo_decision_state(first).expect("read first"),
+        PhotoDecisionState::default()
+    );
+    assert_eq!(
+        catalog.photo_decision_state(second).expect("read second"),
+        before
+    );
+
+    let fixed = request("batch-second", second, before, PhotoFlag::Rejected, 0);
+    let receipt = catalog
+        .apply_review_batch(&[first_patch, fixed], Some(&album), 100)
+        .expect("apply reviewed batch");
+    assert_eq!(receipt.decisions.len(), 2);
+    let album_id = receipt.album.expect("created album").id;
+    assert_eq!(
+        catalog
+            .photo_decision_state(first)
+            .expect("read first")
+            .rating,
+        5
+    );
+    assert_eq!(
+        catalog
+            .photo_decision_state(second)
+            .expect("read second")
+            .flag,
+        PhotoFlag::Rejected
+    );
+    for photo in [first, second] {
+        let albums = catalog.albums_for_photo(photo).expect("read memberships");
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].id, album_id);
+    }
+}
+
+#[test]
 fn initial_state_is_implicit_and_flag_rating_transitions_preserve_each_other() {
     let mut catalog = Catalog::open_in_memory().expect("open catalog");
     let photo_id = register_photo(&mut catalog, 1);
