@@ -215,6 +215,14 @@ Item {
     property bool locationCompletionActive: false
     property string precisionOpenStatus: ""
 
+    // The controller also notifies refreshing during streaming page work.
+    // Reconcile on the settled transition and on actual projection changes.
+    readonly property bool libraryProjectionRefreshing: controller.refreshing
+    onLibraryProjectionRefreshingChanged: {
+        if (!libraryProjectionRefreshing)
+            Qt.callLater(selectionState.reconcileSelection)
+    }
+
     readonly property bool selectedPhotoLoaded: selectedPhotoId.length > 0
         && controller.filteredItemCount > 0
         && controller.model.indexOfPhoto(selectedPhotoId, selectedRepresentationId) >= 0
@@ -940,11 +948,9 @@ Item {
         function onFiltersChanged() {
             Qt.callLater(selectionState.reconcileSelection)
         }
-        function onRefreshingChanged() {
-            Qt.callLater(selectionState.reconcileSelection)
-        }
-        function onScanningChanged() {
-            Qt.callLater(selectionState.reconcileSelection)
+        function onHasMoreChanged() {
+            if (!review.controller.hasMore)
+                Qt.callLater(selectionState.reconcileSelection)
         }
         function onItemCountChanged() {
             if (review.controller.itemCount === 0)

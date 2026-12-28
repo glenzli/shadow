@@ -113,6 +113,11 @@ void run_projection_pagination_contracts() {
             );
         }
         reorder.setScanRunning(true);
+        reorder.clearForImportStart();
+        require(
+            !reorder.hasMore() && reorder.keepsUnloadedSelection(),
+            "temporarily closing pagination at import start does not discard off-page selection"
+        );
         reorder.finishImport();
         reorder.setScanRunning(false);
         wait_until(

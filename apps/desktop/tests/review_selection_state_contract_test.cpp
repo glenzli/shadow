@@ -364,6 +364,7 @@ int main(int argc, char* argv[]) {
     }
 
     controller.scanning_ = true;
+    controller.refreshing_ = true;
     QMetaObject::invokeMethod(selection.get(), "reconcileSelection");
     const auto refresh_visual = [&selection](const QVariantMap& visual) {
         return QMetaObject::invokeMethod(
@@ -410,16 +411,6 @@ int main(int argc, char* argv[]) {
         )) {
         return EXIT_FAILURE;
     }
-    controller.scanning_ = false;
-    controller.refreshing_ = true;
-    QMetaObject::invokeMethod(selection.get(), "reconcileSelection");
-    if (!require(
-            selection->property("selectedPhotoCount").toInt() == 2
-                && controller.last_selection_query_.isEmpty(),
-            "an in-flight query must not discard selection from a temporary page"
-        )) {
-        return EXIT_FAILURE;
-    }
     controller.refreshing_ = false;
     controller.current_targets_ = {QVariantMap{
         {QStringLiteral("photoId"), first.photo_id},
@@ -440,8 +431,9 @@ int main(int argc, char* argv[]) {
                        == QStringLiteral("/relinked/selected.nef")
                 && selection->property("selectedVisualHandle").toString()
                        == QStringLiteral("fresh-visual")
-                && selection->property("selectedDecisionRating").toInt() == 4,
-            "settled filtering removes hidden batch targets and refreshes the survivor"
+                && selection->property("selectedDecisionRating").toInt() == 4
+                && selection->property("selectionAnchorPhotoId").toString() == first.photo_id,
+            "a settled filter drops hidden targets and moves the primary and range anchor during import"
         )) {
         return EXIT_FAILURE;
     }
@@ -451,10 +443,11 @@ int main(int argc, char* argv[]) {
             selection->property("selectedPhotoCount").toInt() == 0
                 && selection->property("selectedPhotoId").toString().isEmpty()
                 && selection->property("selectionAnchorPhotoId").toString().isEmpty(),
-            "removing the selected source clears inspector, batch targets and range anchor"
+            "an empty filtered projection clears inspector, batch targets and anchor during import"
         )) {
         return EXIT_FAILURE;
     }
+    controller.scanning_ = false;
     controller.inspection_requests_.clear();
     if (!require(
             invoke(selection.get(), "selectAdjacentPhoto", &first)

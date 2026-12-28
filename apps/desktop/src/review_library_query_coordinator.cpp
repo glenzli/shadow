@@ -97,7 +97,7 @@ bool ReviewLibraryQueryCoordinator::hasMore() const noexcept {
 }
 
 bool ReviewLibraryQueryCoordinator::keepsUnloadedSelection() const noexcept {
-    return keep_unloaded_selection_ && has_more_;
+    return keep_unloaded_selection_;
 }
 
 void ReviewLibraryQueryCoordinator::stopKeepingUnloadedSelection() noexcept {
@@ -601,6 +601,10 @@ void ReviewLibraryQueryCoordinator::finishPage() {
         }
     }
     next_cursor_ = std::move(result.page.next_cursor);
+    // Closing pagination while starting work says nothing about membership.
+    // Only a complete accepted projection can rule out an unloaded selection.
+    if (!result.page.has_more)
+        stopKeepingUnloadedSelection();
     setHasMore(result.page.has_more);
     if (result.kind == PageKind::InitialReset && !scan_running_) {
         terminal_refresh_active_ = false;

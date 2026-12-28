@@ -540,9 +540,9 @@ QtObject {
     }
 
     function reconcileSelection() {
-        // A reset keeps the previous page until its replacement arrives. Do
-        // not interpret the intermediate page as the settled query result.
-        if (controller.refreshing || controller.scanning || selectedPhotoCount === 0)
+        // A query can retain its old page while a replacement is pending.
+        // A settled filter can constrain selection while import continues.
+        if (controller.refreshing || selectedPhotoCount === 0)
             return
         const current = controller.currentSelectionTargets(batchSelectionTargets())
         const updated = ({})
