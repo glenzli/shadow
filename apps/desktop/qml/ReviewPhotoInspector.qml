@@ -61,6 +61,7 @@ Rectangle {
 
             ReviewExifSection {
                 Layout.fillWidth: true
+                availableWidth: inspectorScroll.availableWidth
                 review: photoInspector.review
                 metadataPresentation: photoInspector.metadataPresentation
                 onOpenMetadataRequested:

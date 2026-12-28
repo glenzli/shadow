@@ -10,12 +10,13 @@ ColumnLayout {
 
     required property var review
     required property var metadataPresentation
+    required property real availableWidth
 
     signal openMetadataRequested()
 
-    // Keep long translated field names within the inspector instead of
-    // letting right-aligned text overflow its fixed column to the left.
-    readonly property real fieldLabelWidth: Math.min(108, Math.max(76, width * 0.4))
+    // Size labels from the inspector viewport so their size hints cannot
+    // change the width they depend on during a layout pass.
+    readonly property real fieldLabelWidth: Math.min(108, Math.max(76, availableWidth * 0.4))
 
     readonly property bool remoteServerOffline:
         exifSection.review.selectedIsRemote
