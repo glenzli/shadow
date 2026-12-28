@@ -3,6 +3,7 @@
 #include "adjustment_transfer_controller.hpp"
 #include "edit_controller.hpp"
 #include "review_controller.hpp"
+#include "review_decision_coordinator.hpp"
 #include "review_visual_request.hpp"
 
 #include <QtConcurrent/QtConcurrentRun>
@@ -185,6 +186,21 @@ CodexPhotoAssistant::CodexPhotoAssistant(
         &CodexPhotoAssistant::finishOrganization
     );
     connect(&save_, &QFutureWatcherBase::finished, this, &CodexPhotoAssistant::finishSave);
+    connect(
+        &review_,
+        &ReviewController::decisionChanged,
+        this,
+        [this](const QString& photo_id, qulonglong head, const QString& flag, int rating) {
+            const auto parsed_flag = review_decision_flag_from_name(flag);
+            if (!parsed_flag)
+                return;
+            const BackendReviewDecisionState current{
+                photo_id, head, *parsed_flag, static_cast<std::uint8_t>(rating)
+            };
+            if (updateObservedDecision(current))
+                emit organizationChanged();
+        }
+    );
     connect(&session_, &CodexPhotoSession::toolRequested, this, &CodexPhotoAssistant::handleTool);
     connect(&session_, &CodexPhotoSession::modelReady, this, [this](const QString& model) {
         model_ = model;
@@ -275,6 +291,14 @@ int CodexPhotoAssistant::deniedRequests() const noexcept {
 }
 int CodexPhotoAssistant::markCount() const noexcept {
     return static_cast<int>(marks_.size());
+}
+int CodexPhotoAssistant::outdatedMarkCount() const noexcept {
+    int count = 0;
+    for (auto it = marks_.cbegin(); it != marks_.cend(); ++it) {
+        if (isOutdatedMark(it.key(), *it))
+            ++count;
+    }
+    return count;
 }
 int CodexPhotoAssistant::albumCount() const noexcept {
     return static_cast<int>(album_members_.size());
@@ -425,6 +449,7 @@ bool CodexPhotoAssistant::continueReview(bool retry_unavailable) {
 }
 
 void CodexPhotoAssistant::beginTurn(const QString& prompt) {
+    decisions_changed_this_turn_.clear();
     reply_.clear();
     busy_ = true;
     status_ = model_.isEmpty() ? tr("Connecting to the AI service…")
@@ -452,6 +477,7 @@ void CodexPhotoAssistant::invalidateGrant() {
     coverage_.reset();
     has_review_context_ = false;
     drafts_.clear();
+    decisions_changed_this_turn_.clear();
     result_album_id_.clear();
     resetOrganization();
     reply_.clear();
@@ -557,7 +583,7 @@ void CodexPhotoAssistant::listPhotos(const CodexPhotoSession::Call& call) {
     }
     QJsonArray rows;
     for (const int index : indices) {
-        const auto& decision = workset_.photos[index].decision;
+        const auto& decision = turnDecision(index);
         rows.append(
             QJsonObject{
                 {"photo", alias(index)},
@@ -639,7 +665,7 @@ void CodexPhotoAssistant::stageOrganization(const CodexPhotoSession::Call& call)
             return;
         }
         for (const int index : selected) {
-            const auto& before = workset_.photos[index].decision;
+            const auto& before = turnDecision(index);
             auto change =
                 marks_.value(index, BackendReviewBatchDecision{before, before.flag, before.rating});
             if (flag == "picked")
@@ -650,7 +676,7 @@ void CodexPhotoAssistant::stageOrganization(const CodexPhotoSession::Call& call)
                 change.flag = BackendReviewDecisionFlag::Unflagged;
             if (rating >= 0)
                 change.rating = static_cast<std::uint8_t>(rating);
-            if (change.flag != before.flag || change.rating != before.rating)
+            if (change.flag != change.before.flag || change.rating != change.before.rating)
                 marks_.insert(index, change);
             else
                 marks_.remove(index);
@@ -663,6 +689,7 @@ void CodexPhotoAssistant::stageOrganization(const CodexPhotoSession::Call& call)
         call,
         {{"marks", markCount()}, {"album_members", albumCount()}, {"applied", false}}
     );
+    emit organizationChanged();
     emit changed();
 }
 
@@ -869,6 +896,29 @@ void CodexPhotoAssistant::finishRender() {
     startRender();
 }
 
+bool CodexPhotoAssistant::updateObservedDecision(const BackendReviewDecisionState& state) {
+    const int index = workset_.index_by_photo.value(state.photo_id, -1);
+    if (index < 0 || state.head_sequence <= workset_.photos.at(index).decision.head_sequence)
+        return false;
+    auto& observed = workset_.photos[index].decision;
+    // A turn may have already used the older decision to make its recommendation.
+    if (busy_ && !decisions_changed_this_turn_.contains(index))
+        decisions_changed_this_turn_.insert(index, observed);
+    observed = state;
+    return marks_.contains(index);
+}
+
+const BackendReviewDecisionState& CodexPhotoAssistant::turnDecision(int index) const {
+    const auto previous = decisions_changed_this_turn_.constFind(index);
+    if (previous != decisions_changed_this_turn_.cend())
+        return *previous;
+    return workset_.photos.at(index).decision;
+}
+
+bool CodexPhotoAssistant::isOutdatedMark(int index, const BackendReviewBatchDecision& mark) const {
+    return mark.before != workset_.photos.at(index).decision;
+}
+
 QVariantList CodexPhotoAssistant::organizationRows() const {
     auto members = album_members_;
     for (auto it = marks_.cbegin(); it != marks_.cend(); ++it)
@@ -887,6 +937,7 @@ QVariantList CodexPhotoAssistant::organizationRows() const {
                 {"thumbnail",
                  reviewVisualSource(entry.visual_handle, 0, ReviewVisualLifetime::Grid)},
                 {"hasMark", patch != marks_.cend()},
+                {"outdatedMark", patch != marks_.cend() && isOutdatedMark(index, *patch)},
                 {"beforeFlag", flagName(entry.decision.flag)},
                 {"beforeRating", entry.decision.rating},
                 {"afterFlag", patch == marks_.cend() ? QString{} : flagName(patch->flag)},
@@ -902,6 +953,7 @@ void CodexPhotoAssistant::resetOrganization() {
     marks_.clear();
     album_members_.clear();
     album_name_.clear();
+    emit organizationChanged();
 }
 
 void CodexPhotoAssistant::clearOrganization() {
@@ -911,9 +963,23 @@ void CodexPhotoAssistant::clearOrganization() {
     emit changed();
 }
 
+void CodexPhotoAssistant::removeOutdatedMarks() {
+    if (!authorized_ || busy_ || applying())
+        return;
+    for (auto it = marks_.begin(); it != marks_.end();) {
+        if (isOutdatedMark(it.key(), *it))
+            it = marks_.erase(it);
+        else
+            ++it;
+    }
+    status_.clear();
+    emit organizationChanged();
+    emit changed();
+}
+
 void CodexPhotoAssistant::acceptOrganization() {
     if (!authorized_ || busy_ || applying() || !allow_organization_
-        || (marks_.isEmpty() && album_members_.isEmpty()))
+        || (marks_.isEmpty() && album_members_.isEmpty()) || outdatedMarkCount() != 0)
         return;
     auto members = album_members_.values();
     std::ranges::sort(members);
@@ -940,13 +1006,26 @@ void CodexPhotoAssistant::acceptOrganization() {
              decisions = std::move(decisions),
              name = album_name_,
              members = std::move(album_photo_ids),
-             sources = std::move(sources)]() -> std::optional<BackendReviewBatchReceipt> {
+             sources = std::move(sources)]() -> OrganizationResult {
                 try {
                     if (!std::ranges::all_of(sources, sameSource))
-                        return std::nullopt;
-                    return backend->applyReviewBatch(decisions, name, members);
+                        return {};
+                    return {.receipt = backend->applyReviewBatch(decisions, name, members)};
                 } catch (const std::exception&) {
-                    return std::nullopt;
+                    // The catalog checks expected heads atomically, including edits from another
+                    // window and changes that arrive while this worker is starting.
+                    OrganizationResult result;
+                    for (const auto& decision : decisions) {
+                        try {
+                            const auto current =
+                                backend->reviewPhotoDecisionState(decision.before.photo_id);
+                            if (current != decision.before)
+                                result.conflicting_decisions.append(current);
+                        } catch (const std::exception&) {
+                            // A missing photo is reported as a general save failure.
+                        }
+                    }
+                    return result;
                 }
             }
         )
@@ -957,29 +1036,30 @@ void CodexPhotoAssistant::acceptOrganization() {
 void CodexPhotoAssistant::finishOrganization() {
     applying_batch_ = false;
     const auto result = organization_.result();
-    if (result) {
-        QHash<QString, BackendReviewDecisionState> states;
-        for (const auto& decision : result->decisions)
-            states.insert(decision.photo_id, decision);
-        for (auto& entry : workset_.photos) {
-            const auto changed = states.constFind(entry.decision.photo_id);
-            if (changed != states.cend())
-                entry.decision = *changed;
-        }
-        if (!result->album_id.isEmpty())
+    if (result.receipt) {
+        for (const auto& decision : result.receipt->decisions)
+            updateObservedDecision(decision);
+        if (!result.receipt->album_id.isEmpty())
             review_.refreshLibraryAlbums();
-        if (!result->decisions.isEmpty())
+        if (!result.receipt->decisions.isEmpty())
             emit photosChanged();
     }
     if (save_grant_ == grant_) {
-        if (result) {
+        if (result.receipt) {
             resetOrganization();
-            result_album_id_ = result->album_id;
+            result_album_id_ = result.receipt->album_id;
             status_ = tr("Reviewed batch saved.");
         } else {
-            status_ =
-                tr("The batch was not saved. A photo may have changed. Reopen the album and "
-                   "prepare the photo set again.");
+            for (const auto& decision : result.conflicting_decisions)
+                updateObservedDecision(decision);
+            if (outdatedMarkCount() > 0) {
+                status_ =
+                    tr("Flags or stars changed. Reopen the batch to review the outdated marks.");
+                emit organizationChanged();
+            } else {
+                status_ =
+                    tr("The batch could not be saved. Check the source photos and the album name.");
+            }
         }
     }
     emit changed();

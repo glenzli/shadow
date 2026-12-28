@@ -167,6 +167,9 @@ Prepared prepare(DesktopBackend& backend, Request request) {
             addSelection(backend, request.selection, result);
         else
             addLibraryRows(backend, request, folder_prefix, result);
+        result.index_by_photo.reserve(result.photos.size());
+        for (int index = 0; index < result.photos.size(); ++index)
+            result.index_by_photo.insert(result.photos.at(index).decision.photo_id, index);
         if (!result.photos.isEmpty() && request.source != Source::Album) {
             QStringList members;
             members.reserve(result.photos.size());

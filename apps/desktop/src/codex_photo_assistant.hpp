@@ -29,6 +29,7 @@ class CodexPhotoAssistant final : public QObject {
     Q_PROPERTY(int unviewedPhotoCount READ unviewedPhotoCount NOTIFY changed)
     Q_PROPERTY(int deniedRequests READ deniedRequests NOTIFY changed)
     Q_PROPERTY(int markCount READ markCount NOTIFY changed)
+    Q_PROPERTY(int outdatedMarkCount READ outdatedMarkCount NOTIFY organizationChanged)
     Q_PROPERTY(int albumCount READ albumCount NOTIFY changed)
     Q_PROPERTY(QString albumName READ albumName NOTIFY changed)
     Q_PROPERTY(QString resultAlbumId READ resultAlbumId NOTIFY changed)
@@ -58,6 +59,7 @@ class CodexPhotoAssistant final : public QObject {
     int unviewedPhotoCount() const noexcept;
     int deniedRequests() const noexcept;
     int markCount() const noexcept;
+    int outdatedMarkCount() const noexcept;
     int albumCount() const noexcept;
     QString albumName() const;
     QString resultAlbumId() const;
@@ -80,6 +82,7 @@ class CodexPhotoAssistant final : public QObject {
     Q_INVOKABLE void revoke();
     Q_INVOKABLE QVariantList organizationRows() const;
     Q_INVOKABLE void clearOrganization();
+    Q_INVOKABLE void removeOutdatedMarks();
     Q_INVOKABLE void acceptOrganization();
     Q_INVOKABLE void acceptGrade(const QString& key);
 
@@ -87,6 +90,7 @@ class CodexPhotoAssistant final : public QObject {
     void changed();
     void replyChanged();
     void gradesChanged();
+    void organizationChanged();
     void photosChanged();
 
   private:
@@ -122,6 +126,10 @@ class CodexPhotoAssistant final : public QObject {
     struct SaveResult final {
         std::optional<BackendPhotoEditState> saved;
     };
+    struct OrganizationResult final {
+        std::optional<BackendReviewBatchReceipt> receipt;
+        QVector<BackendReviewDecisionState> conflicting_decisions;
+    };
 
     int photoIndex(const QString& key) const;
     void beginTurn(const QString& prompt);
@@ -137,6 +145,9 @@ class CodexPhotoAssistant final : public QObject {
     void replyError(const CodexPhotoSession::Call& call, const QString& code);
     void invalidateGrant();
     void resetOrganization();
+    bool updateObservedDecision(const BackendReviewDecisionState& state);
+    const BackendReviewDecisionState& turnDecision(int index) const;
+    bool isOutdatedMark(int index, const BackendReviewBatchDecision& mark) const;
     static RenderResult render(
         DesktopBackend& backend,
         const codex_workset::Entry& photo,
@@ -153,7 +164,7 @@ class CodexPhotoAssistant final : public QObject {
     QThreadPool workers_;
     QFutureWatcher<codex_workset::Prepared> prepare_;
     QFutureWatcher<RenderResult> preview_;
-    QFutureWatcher<std::optional<BackendReviewBatchReceipt>> organization_;
+    QFutureWatcher<OrganizationResult> organization_;
     QFutureWatcher<SaveResult> save_;
     QQueue<RenderJob> render_queue_;
     std::optional<RenderJob> rendering_;
@@ -163,6 +174,7 @@ class CodexPhotoAssistant final : public QObject {
     codex_workset::PreviewCoverage coverage_;
     QHash<int, EditDraft> drafts_;
     QHash<int, BackendReviewBatchDecision> marks_;
+    QHash<int, BackendReviewDecisionState> decisions_changed_this_turn_;
     QSet<int> album_members_;
     QTimer expiry_;
     QString album_name_, status_, reply_, model_;

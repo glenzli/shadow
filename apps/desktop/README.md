@@ -247,7 +247,10 @@ browse. It expires after 15 minutes, when you close the conversation, or when yo
 In chat you can ask the AI to compare previews, propose flags and star ratings, or gather a
 shortlist into a result album. The review dialog shows the result album, other marks, and the
 full draft. Applying the batch saves the flags, ratings, and album together and offers a direct
-link to the result album in Review. The composer counts unviewed photos and unavailable previews
+link to the result album in Review. If you change a flag or rating after the AI drafts a mark,
+the review shows your current decision and the outdated proposal. Remove the outdated marks,
+then confirm any remaining changes and the result album. The draft's album membership stays
+available for review. The composer counts unviewed photos and unavailable previews
 separately. **Review remaining** and **Retry previews** continue the same chat with just the
 corresponding photos from its grant. Photo aliases stay stable, and earlier proposed marks and
 album members remain in the combined draft for review. You can also try an exposure, contrast,

@@ -17974,7 +17974,8 @@ Already catalogued files remain safely stored.</source>
     <message><source>AI adjustment</source><translation>AI 调色</translation></message>
     <message><source>Saving the reviewed batch…</source><translation>正在保存已确认的批量调整…</translation></message>
     <message><source>Reviewed batch saved.</source><translation>已保存整批标记和相册调整。</translation></message>
-    <message><source>The batch was not saved. A photo may have changed. Reopen the album and prepare the photo set again.</source><translation>整批草稿未保存。照片可能已有变更，请重新打开相册并准备照片集。</translation></message>
+    <message><source>Flags or stars changed. Reopen the batch to review the outdated marks.</source><translation>标记或星级已有变动。请重新打开批量审阅，检查过时的建议。</translation></message>
+    <message><source>The batch could not be saved. Check the source photos and the album name.</source><translation>未能保存整批草稿。请检查原片和相册名称。</translation></message>
     <message><source>The editing state changed or is busy. Ask for a fresh draft after saving.</source><translation>编辑状态已更改或正忙。请保存后重新生成草稿。</translation></message>
     <message><source>Saving the reviewed grade…</source><translation>正在保存已确认的调色…</translation></message>
     <message><source>Grade applied and saved as a version.</source><translation>已采纳调色并保存为版本。</translation></message>
@@ -18023,8 +18024,12 @@ Already catalogued files remain safely stored.</source>
     <message><source>All (%1)</source><translation>全部（%1）</translation></message>
     <message><source>Result album (%1)</source><translation>结果相册（%1）</translation></message>
     <message><source>Other marks (%1)</source><translation>其他标记（%1）</translation></message>
+    <message><source>Outdated marks (%1)</source><translation>过时的标记（%1）</translation></message>
+    <message><source>Flags or stars changed after this draft. Remove the outdated marks to review the rest.</source><translation>这批建议生成后，部分照片的标记或星级已变动。移除过时的建议后，可继续审阅其余内容。</translation></message>
+    <message><source>Remove outdated marks</source><translation>移除过时的建议标记</translation></message>
     <message><source>Proposed photo changes</source><translation>拟议照片变更</translation></message>
     <message><source>%1, %2 stars → %3, %4 stars</source><translation>%1，%2 星 → %3，%4 星</translation></message>
+    <message><source>Current %1, %2 stars · Draft %3, %4 stars</source><translation>当前为%1、%2 星 · 草稿为%3、%4 星</translation></message>
     <message><source>In the result album</source><translation>加入结果相册</translation></message>
     <message><source>Discard batch</source><translation>丢弃草稿</translation></message>
     <message><source>Cancel</source><translation>取消</translation></message>

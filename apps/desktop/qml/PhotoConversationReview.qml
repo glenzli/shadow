@@ -9,12 +9,21 @@ ShadowDialog {
     id: review
     objectName: "codexOrganizationReview"
     required property var assistant
+    enum BatchFilter { All, Album, OtherMarks, Outdated }
     property var rows: []
-    property int currentFilter: 0
+    property int currentFilter: PhotoConversationReview.All
     readonly property var albumRows: rows.filter(row => row.albumMember)
     readonly property var otherRows: rows.filter(row => !row.albumMember)
-    readonly property var visibleRows: currentFilter === 1 ? albumRows
-        : currentFilter === 2 ? otherRows : rows
+    readonly property var outdatedRows: rows.filter(row => row.outdatedMark)
+    readonly property bool canFilterMembership: albumRows.length > 0 && otherRows.length > 0
+    readonly property var visibleRows: {
+        switch (currentFilter) {
+        case PhotoConversationReview.Album: return albumRows
+        case PhotoConversationReview.OtherMarks: return otherRows
+        case PhotoConversationReview.Outdated: return outdatedRows
+        default: return rows
+        }
+    }
 
     anchors.centerIn: parent
     width: Math.min(656, parent.width - 40)
@@ -22,7 +31,8 @@ ShadowDialog {
 
     function present() {
         rows = assistant.organizationRows()
-        currentFilter = albumRows.length > 0 && otherRows.length > 0 ? 1 : 0
+        currentFilter = outdatedRows.length > 0 ? PhotoConversationReview.Outdated
+            : canFilterMembership ? PhotoConversationReview.Album : PhotoConversationReview.All
         open()
         photos.positionViewAtBeginning()
     }
@@ -41,6 +51,14 @@ ShadowDialog {
             photos.positionViewAtBeginning()
     }
     onAccepted: assistant.acceptOrganization()
+
+    Connections {
+        target: review.assistant
+        function onOrganizationChanged() {
+            if (review.visible)
+                review.rows = review.assistant.organizationRows()
+        }
+    }
 
     contentItem: ColumnLayout {
         spacing: 9
@@ -67,7 +85,34 @@ ShadowDialog {
         }
 
         RowLayout {
-            visible: review.albumRows.length > 0 && review.otherRows.length > 0
+            visible: review.outdatedRows.length > 0
+            Layout.fillWidth: true
+            spacing: 8
+
+            Label {
+                text: qsTr("Flags or stars changed after this draft. Remove the outdated marks to review the rest.")
+                color: Theme.warningText
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            ShadowButton {
+                objectName: "codexRemoveOutdatedMarks"
+                variant: ShadowButton.Tinted
+                text: qsTr("Remove outdated marks")
+                enabled: review.assistant.authorized && !review.assistant.busy && !review.assistant.applying
+                onClicked: {
+                    review.assistant.removeOutdatedMarks()
+                    if (review.rows.length === 0)
+                        review.reject()
+                    else
+                        review.currentFilter = PhotoConversationReview.All
+                }
+            }
+        }
+
+        RowLayout {
+            visible: review.canFilterMembership || review.outdatedRows.length > 0
             Layout.fillWidth: true
             spacing: 5
 
@@ -76,30 +121,43 @@ ShadowDialog {
                 variant: ShadowButton.Ghost
                 compact: true
                 text: qsTr("All (%1)").arg(review.rows.length)
-                selected: review.currentFilter === 0
+                selected: review.currentFilter === PhotoConversationReview.All
                 Accessible.checkable: true
                 Accessible.checked: selected
-                onClicked: review.currentFilter = 0
+                onClicked: review.currentFilter = PhotoConversationReview.All
             }
             ShadowButton {
                 objectName: "photoReviewAlbum"
+                visible: review.canFilterMembership
                 variant: ShadowButton.Ghost
                 compact: true
                 text: qsTr("Result album (%1)").arg(review.albumRows.length)
-                selected: review.currentFilter === 1
+                selected: review.currentFilter === PhotoConversationReview.Album
                 Accessible.checkable: true
                 Accessible.checked: selected
-                onClicked: review.currentFilter = 1
+                onClicked: review.currentFilter = PhotoConversationReview.Album
             }
             ShadowButton {
                 objectName: "photoReviewOtherMarks"
+                visible: review.canFilterMembership
                 variant: ShadowButton.Ghost
                 compact: true
                 text: qsTr("Other marks (%1)").arg(review.otherRows.length)
-                selected: review.currentFilter === 2
+                selected: review.currentFilter === PhotoConversationReview.OtherMarks
                 Accessible.checkable: true
                 Accessible.checked: selected
-                onClicked: review.currentFilter = 2
+                onClicked: review.currentFilter = PhotoConversationReview.OtherMarks
+            }
+            ShadowButton {
+                objectName: "photoReviewOutdatedMarks"
+                visible: review.outdatedRows.length > 0
+                variant: ShadowButton.Ghost
+                compact: true
+                text: qsTr("Outdated marks (%1)").arg(review.outdatedRows.length)
+                selected: review.currentFilter === PhotoConversationReview.Outdated
+                Accessible.checkable: true
+                Accessible.checked: selected
+                onClicked: review.currentFilter = PhotoConversationReview.Outdated
             }
         }
 
@@ -146,10 +204,12 @@ ShadowDialog {
                     Label {
                         Layout.fillWidth: true
                         visible: change.modelData.hasMark
-                        text: qsTr("%1, %2 stars → %3, %4 stars")
+                        text: (change.modelData.outdatedMark
+                            ? qsTr("Current %1, %2 stars · Draft %3, %4 stars")
+                            : qsTr("%1, %2 stars → %3, %4 stars"))
                             .arg(review.flagLabel(change.modelData.beforeFlag)).arg(change.modelData.beforeRating)
                             .arg(review.flagLabel(change.modelData.afterFlag)).arg(change.modelData.afterRating)
-                        color: Theme.textMuted
+                        color: change.modelData.outdatedMark ? Theme.warningText : Theme.textMuted
                         wrapMode: Text.WordWrap
                     }
 
@@ -197,6 +257,7 @@ ShadowDialog {
                 variant: ShadowButton.Primary
                 text: qsTr("Apply batch")
                 enabled: review.assistant.authorized && !review.assistant.busy && !review.assistant.applying
+                    && review.assistant.outdatedMarkCount === 0 && review.rows.length > 0
                 onClicked: review.accept()
             }
         }

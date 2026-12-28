@@ -3,6 +3,7 @@
 #include "desktop_backend.hpp"
 #include "people_scope_controller.hpp"
 
+#include <QHash>
 #include <QImage>
 #include <QVariantList>
 
@@ -37,6 +38,7 @@ struct Prepared final {
     bool failed = false;
     int unavailable = 0;
     QVector<Entry> photos;
+    QHash<QString, int> index_by_photo;
 };
 
 struct Sheet final {
