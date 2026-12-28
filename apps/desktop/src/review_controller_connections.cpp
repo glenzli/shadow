@@ -349,8 +349,9 @@ void ReviewController::initializeCoordinatorWiring() {
         this,
         &ReviewController::folderPathChanged
     );
-    connect(&import_coordinator_, &ReviewImportCoordinator::progressChanged, this, [this]() {
-        emit scanProgressChanged();
+    connect(&import_coordinator_, &ReviewImportCoordinator::progressChanged,
+            this, &ReviewController::scanProgressChanged);
+    connect(&import_coordinator_, &ReviewImportCoordinator::streamRefreshOpportunity, this, [this]() {
         if (!decision_coordinator_.busy()
             && import_coordinator_.takeStreamRefreshRequest(
                 model_.rowCount(), query_coordinator_.pageRunning())) {

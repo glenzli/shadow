@@ -72,6 +72,7 @@ signals:
     void folderPathChanged();
     void progressChanged();
     void statusMessageChanged();
+    void streamRefreshOpportunity();
     void terminalRefreshRequested();
 
 private:

@@ -124,6 +124,38 @@ void run_import_progress_contracts() {
         "the first camera preview refresh is admitted once while normal page work is paced"
     );
 
+    bool page_running = true;
+    int deferred_refreshes = 0;
+    QObject::connect(&coordinator, &ReviewImportCoordinator::streamRefreshOpportunity,
+                     [&]() {
+                         if (coordinator.takeStreamRefreshRequest(4, page_running)) {
+                             ++deferred_refreshes;
+                         }
+                     });
+    set_progress(state, {
+        .scan_id = 1,
+        .update_sequence = 5,
+        .files_seen = 7,
+        .supported_files = 6,
+        .inserted = 2,
+        .unchanged = 1,
+        .needs_revalidation = 1,
+        .decode_queued = 4,
+        .preview_artifacts_ready = 3,
+        .decode_completed = 3,
+        .phase = BackendScanPhase::Discovering,
+        .valid = true,
+    });
+    wait_until([&coordinator]() {
+        return coordinator.progress().value(QStringLiteral("updateSequence")).toULongLong() == 5;
+    }, "a preview can arrive while a Library page is still running");
+    require(deferred_refreshes == 0, "the in-flight page retains its admission");
+    page_running = false;
+    wait_until([&deferred_refreshes]() { return deferred_refreshes == 1; },
+               "the pending preview is published without a newer backend snapshot");
+    require(!coordinator.takeStreamRefreshRequest(4, false),
+            "one deferred publication consumes that snapshot's refresh opportunity");
+
     release_scan(state);
     wait_until(
         [&coordinator]() { return !coordinator.scanning(); },

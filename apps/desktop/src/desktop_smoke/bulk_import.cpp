@@ -44,6 +44,8 @@ struct ImportObservation {
     QJsonArray steps;
     QElapsedTimer clock;
     qint64 previous_tick = 0;
+    qint64 first_catalogued_ms = -1;
+    qint64 first_preview_artifact_ms = -1;
     qint64 first_rows_ms = -1;
     qint64 first_thumbnail_ms = -1;
     qint64 first_embedded_ms = -1;
@@ -294,6 +296,22 @@ void startBulkImportLifecycle(
     auto* const timer = new QTimer(&application);
     timer->setInterval(20);
     timer->setTimerType(Qt::PreciseTimer);
+    QObject::connect(&controller, &ReviewController::scanProgressChanged, timer,
+                     [state, &controller]() {
+        if (state->first_catalogued_ms >= 0 && state->first_preview_artifact_ms >= 0) {
+            return;
+        }
+        const auto progress = controller.scanProgress();
+        const auto elapsed = state->clock.elapsed();
+        if (state->first_catalogued_ms < 0
+            && progress.value(QStringLiteral("cataloguedFiles")).toULongLong() > 0) {
+            state->first_catalogued_ms = elapsed;
+        }
+        if (state->first_preview_artifact_ms < 0
+            && progress.value(QStringLiteral("previewArtifactsReady")).toULongLong() > 0) {
+            state->first_preview_artifact_ms = elapsed;
+        }
+    });
     QObject::connect(
         &controller,
         &ReviewController::loadingMoreChanged,
@@ -466,6 +484,8 @@ void startBulkImportLifecycle(
                 {QStringLiteral("scan_phase"), progress.value(QStringLiteral("phase")).toString()},
                 {QStringLiteral("refreshing"), controller.refreshing()},
                 {QStringLiteral("loading_more"), controller.loadingMore()},
+                {QStringLiteral("first_catalogued_ms"), state->first_catalogued_ms},
+                {QStringLiteral("first_preview_artifact_ms"), state->first_preview_artifact_ms},
                 {QStringLiteral("first_rows_ms"), state->first_rows_ms},
                 {QStringLiteral("first_thumbnail_ready_ms"), state->first_thumbnail_ms},
                 {QStringLiteral("first_embedded_ready_ms"), state->first_embedded_ms},

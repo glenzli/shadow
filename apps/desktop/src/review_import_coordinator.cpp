@@ -52,7 +52,14 @@ ReviewImportCoordinator::ReviewImportCoordinator(Operations operations, QObject*
     }
     progress_timer_.setInterval(SCAN_PROGRESS_POLL_MS);
     progress_timer_.setTimerType(Qt::CoarseTimer);
-    connect(&progress_timer_, &QTimer::timeout, this, &ReviewImportCoordinator::pollProgress);
+    connect(&progress_timer_, &QTimer::timeout, this, [this] {
+        pollProgress();
+        // A page or the minimum refresh interval can defer an already published
+        // preview. Recheck on the timer even when the backend snapshot stays still.
+        if (running_) {
+            emit streamRefreshOpportunity();
+        }
+    });
     connect(
         &watcher_,
         &QFutureWatcher<TaskResult>::finished,

@@ -1568,6 +1568,9 @@ decode jobs. Registered assets remain durable, queued jobs skip provider work, a
 provider call can finish. The filesystem journal may already be completed if the user cancels
 during preview preparation.
 
+When a page or the minimum refresh interval delays a ready preview, the import coordinator
+rechecks publication on the next polling ticks. The progress indicators observe only new snapshots.
+
 When the preferred cached visual is JPEG, the core also queues a maximum-512-edge
 display-luma observation on a separate bounded single-worker actor. Catalog commits
 it only against the exact current source/artifact and algorithm/preprocessing
