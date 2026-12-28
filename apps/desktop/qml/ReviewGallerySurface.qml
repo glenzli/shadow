@@ -677,7 +677,7 @@ Rectangle {
             spacing: 14
             BusyIndicator {
                 anchors.horizontalCenter: parent.horizontalCenter
-                running: true
+                running: visible
             }
             Label {
                 text: gallery.workspace.controller.scanning

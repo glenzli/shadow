@@ -24,15 +24,17 @@ class CodexPhotoAssistant final : public QObject {
     Q_PROPERTY(int photoCount READ photoCount NOTIFY changed)
     Q_PROPERTY(int unavailableCount READ unavailableCount NOTIFY changed)
     Q_PROPERTY(int sharedPhotoCount READ sharedPhotoCount NOTIFY changed)
+    Q_PROPERTY(int unavailablePreviewCount READ unavailablePreviewCount NOTIFY changed)
     Q_PROPERTY(int deniedRequests READ deniedRequests NOTIFY changed)
     Q_PROPERTY(int markCount READ markCount NOTIFY changed)
     Q_PROPERTY(int albumCount READ albumCount NOTIFY changed)
     Q_PROPERTY(QString albumName READ albumName NOTIFY changed)
+    Q_PROPERTY(QString resultAlbumId READ resultAlbumId NOTIFY changed)
     Q_PROPERTY(QString worksetName READ worksetName NOTIFY changed)
     Q_PROPERTY(QString modelName READ modelName NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString reply READ reply NOTIFY replyChanged)
-    Q_PROPERTY(QVariantList grades READ grades NOTIFY changed)
+    Q_PROPERTY(QVariantList grades READ grades NOTIFY gradesChanged)
 
   public:
     CodexPhotoAssistant(
@@ -50,10 +52,12 @@ class CodexPhotoAssistant final : public QObject {
     int photoCount() const noexcept;
     int unavailableCount() const noexcept;
     int sharedPhotoCount() const noexcept;
+    int unavailablePreviewCount() const noexcept;
     int deniedRequests() const noexcept;
     int markCount() const noexcept;
     int albumCount() const noexcept;
     QString albumName() const;
+    QString resultAlbumId() const;
     QString worksetName() const;
     QString modelName() const;
     QString status() const;
@@ -78,6 +82,7 @@ class CodexPhotoAssistant final : public QObject {
   signals:
     void changed();
     void replyChanged();
+    void gradesChanged();
     void photosChanged();
 
   private:
@@ -151,11 +156,13 @@ class CodexPhotoAssistant final : public QObject {
     std::shared_ptr<std::atomic_bool> render_cancelled_;
     codex_workset::Prepared workset_;
     QSet<int> shared_;
+    QSet<int> unavailable_previews_;
     QHash<int, EditDraft> drafts_;
     QHash<int, BackendReviewBatchDecision> marks_;
     QSet<int> album_members_;
     QTimer expiry_;
     QString album_name_, status_, reply_, model_;
+    QString result_album_id_;
     std::uint64_t grant_ = 0, render_grant_ = 0, save_grant_ = 0, render_token_ = 0;
     int denied_ = 0, grade_index_ = -1;
     bool authorized_ = false, busy_ = false, preparing_ = false, applying_batch_ = false;

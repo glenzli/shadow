@@ -32,6 +32,50 @@ QByteArray read(const QString& path) {
     return f.readAll();
 }
 
+void destination_plan_contract(const QDir& folder, const QString& source) {
+    for (const auto* name : {"Shared.png", "Shared-4.png"}) {
+        QFile existing(folder.filePath(QString::fromLatin1(name)));
+        require(existing.open(QIODevice::WriteOnly | QIODevice::NewOnly), "seed occupied output");
+    }
+    QVariantList selection;
+    for (const auto* title : {"Shared", "Shared-2", "Shared", "Shared"}) {
+        selection.append(QVariantMap{
+            {"photoId", QString::number(selection.size())},
+            {"sourcePath", source},
+            {"title", QString::fromLatin1(title)},
+        });
+    }
+    const auto png = ExportSettingsCodec::fromVariantMap({{"format", "png"}});
+    const auto plan = ExportTargetPlan::prepareOutputs(selection, folder, {png});
+    QStringList names;
+    for (const auto& target : plan.targets)
+        names.append(QFileInfo(target.output_path).fileName());
+    require(
+        names == QStringList{"Shared-2.png", "Shared-2-2.png", "Shared-3.png", "Shared-5.png"},
+        "repeated names retain the first free destination in selection order"
+    );
+    const auto stop = std::make_shared<std::atomic_bool>(true);
+    require(
+        ExportTargetPlan::prepareOutputs(selection, folder, {png}, stop.get()).targets.isEmpty(),
+        "cancelled planning must return no partial targets"
+    );
+    const auto settings = ExportSettingsCodec::toDurableJson(png);
+    const auto no_progress = [](int, int, int, int, const QString&) {};
+    const auto cancelled = ExportTaskRunner::runNewExport(
+        {}, selection, folder.absolutePath(), {png}, settings, stop, no_progress, {}
+    );
+    require(cancelled.cancelled && cancelled.job_id.isEmpty(), "cancel before queue admission");
+    stop->store(false);
+    const auto unavailable = ExportTaskRunner::runNewExport(
+        {}, selection, folder.filePath("missing"), {png}, settings, stop, no_progress, {}
+    );
+    require(
+        unavailable.plan_error == ExportTargetPlan::Error::FolderUnavailable
+            && unavailable.job_id.isEmpty(),
+        "unavailable destination fails in planning before a job is created"
+    );
+}
+
 void version_contract(
     shadow::desktop::DesktopSession& session,
     const shadow::desktop::FfiPipelineInput& input,
@@ -448,6 +492,7 @@ void contracts() {
     QImage image(32, 24, QImage::Format_RGB32);
     image.fill(QColor(50, 110, 150));
     require(image.save(source), "write bounded synthetic original");
+    destination_plan_contract(QDir(fixture.path()), source);
     const auto original_bytes = read(source);
     const auto open = [&](const QString& name) {
         const QString root = fixture.filePath(name);

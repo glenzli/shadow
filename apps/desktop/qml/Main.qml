@@ -16,7 +16,7 @@ ApplicationWindow {
     required property var editInterchangeController
     property var adjustmentTransferController: null
     property var codexPhotoAssistant: null
-    property bool codexSidebarOpen: false
+    property bool photoConversationOpen: false
     property var sharedGradeLinkController: null
     property var lutExportController: null
     required property var editPreviewPresentation
@@ -50,21 +50,21 @@ ApplicationWindow {
     readonly property int peopleWorkspacePage: 3
     readonly property int mapWorkspacePage: 4
     property int workspaceIndex: reviewWorkspacePage
-    readonly property bool codexAvailableHere: codexPhotoAssistant !== null
+    readonly property bool photoConversationAvailable: codexPhotoAssistant !== null
         && (workspaceIndex === reviewWorkspacePage || workspaceIndex === precisionWorkspacePage)
     onWorkspaceIndexChanged: {
         editNeighborPreheater.enabled = workspaceIndex === precisionWorkspacePage
         if (workspaceIndex !== reviewWorkspacePage && workspaceIndex !== precisionWorkspacePage)
-            closeCodexSidebar()
+            closePhotoConversation()
     }
 
-    function closeCodexSidebar() {
-        codexSidebarOpen = false
+    function closePhotoConversation() {
+        photoConversationOpen = false
         if (codexPhotoAssistant)
             codexPhotoAssistant.revoke()
     }
 
-    function codexTargets() {
+    function photoConversationTargets() {
         if (workspaceIndex === precisionWorkspacePage && editor.active) {
             return [{
                 photoId: editor.photoId, representationId: editor.representationId,
@@ -444,13 +444,13 @@ ApplicationWindow {
         onManageLibrariesRequested: storageProfilesDialog.open()
         canOpenSelectedPhoto: reviewWorkspace.canOpenSelectedPhoto
         historyOpen: historyDrawer.opened
-        codexAvailable: window.codexAvailableHere
-        codexOpen: window.codexSidebarOpen
-        onCodexRequested: {
-            if (window.codexSidebarOpen)
-                window.closeCodexSidebar()
+        conversationAvailable: window.photoConversationAvailable
+        conversationOpen: window.photoConversationOpen
+        onConversationRequested: {
+            if (window.photoConversationOpen)
+                window.closePhotoConversation()
             else
-                window.codexSidebarOpen = true
+                window.photoConversationOpen = true
         }
         onReviewRequested: window.showReview()
         onPrecisionRequested: window.showPrecision()
@@ -472,7 +472,7 @@ ApplicationWindow {
 
     StackLayout {
         anchors.fill: parent
-        anchors.rightMargin: codexSidebar.active ? codexSidebar.width : 0
+        anchors.rightMargin: conversationDock.active ? conversationDock.width : 0
         currentIndex: window.workspaceIndex
 
         ReviewWorkspace {
@@ -564,19 +564,26 @@ ApplicationWindow {
     }
 
     Loader {
-        id: codexSidebar
+        id: conversationDock
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        width: Math.min(380, parent.width * 0.45)
-        active: window.codexAvailableHere && window.codexSidebarOpen
+        width: Math.min(420, Math.round(parent.width * 0.29))
+        active: window.photoConversationAvailable && window.photoConversationOpen
         visible: active
         sourceComponent: Component {
-            CodexPhotoAssistant {
+            PhotoConversation {
                 assistant: window.codexPhotoAssistant
-                targets: window.codexTargets()
+                targets: window.photoConversationTargets()
                 hasAlbum: window.controller.libraryAlbumId.length > 0
-                onCloseRequested: window.closeCodexSidebar()
+                onCloseRequested: window.closePhotoConversation()
+                onResultAlbumRequested: albumId => {
+                    window.showReview()
+                    reviewWorkspace.clearSelection()
+                    window.controller.clearFilters()
+                    window.controller.libraryAlbumId = albumId
+                    reviewWorkspace.commitLibraryScopeSelection()
+                }
             }
         }
     }

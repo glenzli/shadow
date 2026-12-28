@@ -8,7 +8,6 @@
 #include "export_watermark_store.hpp"
 
 #include <QCoreApplication>
-#include <QDir>
 #include <QEvent>
 #include <QMetaObject>
 #include <QTimer>
@@ -42,6 +41,29 @@ shared_export_backend(const std::shared_ptr<DesktopBackend>& backend) {
     const std::initializer_list<LocalizedUiArgument> arguments = {}
 ) {
     return {"ExportController", source, arguments};
+}
+
+[[nodiscard]] LocalizedUiMessage export_plan_error_message(ExportTargetPlan::Error error) {
+    using Error = ExportTargetPlan::Error;
+    switch (error) {
+    case Error::FolderUnavailable:
+        return export_message(QT_TRANSLATE_NOOP("ExportController", "Choose an export folder"));
+    case Error::NoPhotos:
+        return export_message(QT_TRANSLATE_NOOP("ExportController", "Select at least one photo to export"));
+    case Error::InvalidSettings:
+        return export_message(QT_TRANSLATE_NOOP("ExportController", "Check the settings for each export preset."));
+    case Error::InvalidVersion:
+        return export_message(QT_TRANSLATE_NOOP(
+            "ExportController", "This version is missing its photo or source. Reopen History and try again."
+        ));
+    case Error::VersionRequiresRaster:
+        return export_message(QT_TRANSLATE_NOOP(
+            "ExportController", "Choose JPEG, PNG, or TIFF to export a saved version."
+        ));
+    case Error::None:
+        return {};
+    }
+    return {};
 }
 
 } // namespace
@@ -212,60 +234,35 @@ void ExportController::startExport(
         return;
     }
     const QString folder_path = destination_folder.toLocalFile();
-    if (folder_path.isEmpty() || !QDir(folder_path).exists()) {
-        setStatusMessage(
-            export_message(QT_TRANSLATE_NOOP("ExportController", "Choose an export folder"))
-        );
+    if (folder_path.isEmpty()) {
+        setStatusMessage(export_plan_error_message(ExportTargetPlan::Error::FolderUnavailable));
         return;
     }
-    ExportTargetPlan plan;
+    if (targets.isEmpty()) {
+        setStatusMessage(export_plan_error_message(ExportTargetPlan::Error::NoPhotos));
+        return;
+    }
+    QVector<BackendExportOptions> outputs;
     QString settings_json;
     try {
-        const auto outputs = ExportSettingsCodec::selectedOutputs(options);
+        outputs = ExportSettingsCodec::selectedOutputs(options);
         settings_json = ExportSettingsCodec::toJobJson(outputs);
-        plan = ExportTargetPlan::prepareOutputs(
-            targets,
-            QDir(QDir(folder_path).absolutePath()),
-            outputs
-        );
     } catch (const std::exception&) {
-        setStatusMessage(export_message(
-            QT_TRANSLATE_NOOP("ExportController", "Check the settings for each export preset.")
-        ));
+        setStatusMessage(export_plan_error_message(ExportTargetPlan::Error::InvalidSettings));
         return;
     }
-    if (plan.error == ExportTargetPlan::Error::InvalidVersion) {
-        setStatusMessage(export_message(QT_TRANSLATE_NOOP(
-            "ExportController",
-            "This version is missing its photo or source. Reopen History and try again."
-        )));
-        return;
-    }
-    if (plan.error == ExportTargetPlan::Error::VersionRequiresRaster) {
-        setStatusMessage(export_message(QT_TRANSLATE_NOOP(
-            "ExportController",
-            "Choose JPEG, PNG, or TIFF to export a saved version."
-        )));
-        return;
-    }
-    if (plan.targets.isEmpty()) {
-        setStatusMessage(export_message(
-            QT_TRANSLATE_NOOP("ExportController", "Select at least one photo to export")
-        ));
-        return;
-    }
-    const int total = checked_export_count(plan.targets.size());
     const auto report_progress = beginTask(
-        export_message(QT_TRANSLATE_NOOP("ExportController", "Queueing %1 files…"), {total}),
-        total
+        export_message(QT_TRANSLATE_NOOP("ExportController", "Preparing export…")),
+        0
     );
     watcher_.setFuture(
         QtConcurrent::run(
-            ExportTaskRunner::runDurableExport,
+            ExportTaskRunner::runNewExport,
             export_backend_,
-            plan.targets,
+            targets,
+            folder_path,
+            std::move(outputs),
             settings_json,
-            false,
             cancellation_token_,
             report_progress,
             pause_token_
@@ -397,7 +394,9 @@ void ExportController::finishExport() {
     cancellation_requested_ = false;
     cancellation_token_.reset();
     pause_token_.reset();
-    if (result.paused) {
+    if (result.plan_error != ExportTargetPlan::Error::None) {
+        setStatusMessage(export_plan_error_message(result.plan_error));
+    } else if (result.paused) {
         setStatusMessage(export_message(QT_TRANSLATE_NOOP(
             "ExportController",
             "Exports paused · remaining files will resume when this library reopens"
@@ -456,7 +455,8 @@ void ExportController::finishExport() {
     }
     emit errorsChanged();
     emit busyChanged();
-    if (!result.recovered_on_startup && !result.paused) {
+    if (result.plan_error == ExportTargetPlan::Error::None
+        && !result.recovered_on_startup && !result.paused) {
         emit exportFinished(
             result.completed,
             result.failed,

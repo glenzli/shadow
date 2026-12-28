@@ -193,20 +193,15 @@ Popup {
             font.letterSpacing: 0.7
         }
 
-        Button {
+        ShadowButton {
             id: editCurrentMaskButton
+            variant: ShadowButton.Ghost
             Layout.fillWidth: true
             implicitHeight: visible ? 40 : 0
             visible: menu.currentMaskComponentCount > 0
             leftPadding: 9
             rightPadding: 9
-            hoverEnabled: enabled
             text: qsTr("Edit current node mask")
-            Accessible.name: text
-            background: Rectangle {
-                radius: 6
-                color: editCurrentMaskButton.down ? Theme.buttonGhostPressed : editCurrentMaskButton.hovered ? Theme.buttonGhostHover : Theme.transparent
-            }
             contentItem: RowLayout {
                 spacing: 10
                 ShadowIcon {

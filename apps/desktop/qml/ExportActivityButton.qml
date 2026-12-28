@@ -15,7 +15,7 @@ ShadowButton {
     compact: true
     implicitWidth: Math.min(180, Math.max(68, contentItem.implicitWidth + 24))
     variant: ShadowButton.Secondary
-    text: exportController.busy
+    text: exportController.busy && exportController.totalCount > 0
         ? qsTr("Exporting %1/%2").arg(exportController.currentCount)
             .arg(exportController.totalCount)
         : exportController.statusText

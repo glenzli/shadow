@@ -218,19 +218,23 @@ Linked grade updates reuse the existing warm source and recompute from the affec
 The existing renderer owns side-resource transfers and the final Gallery preview publication;
 the link queue adds no pixel transport or alternate preview/detail/export algorithm.
 
-## Codex photo sidebar
+## AI conversation
 
-Open **Codex** in the title bar. Prepare a virtual photo set from a selection, the current
+Open the **AI conversation** icon in the title bar. Prepare a virtual photo set from a selection, the current
 filtered library, an imported folder, or the current album. A new set saves as a Library
 album. Authorize its current local photos separately. Shadow uses the signed-in Codex CLI
 and shares small previews with metadata removed. The grant keeps the same membership as you
-browse. It expires after 15 minutes, when you close the sidebar, or when you withdraw access.
+browse. It expires after 15 minutes, when you close the conversation, or when you withdraw access.
 
-In chat you can ask Codex to compare previews, propose flags and star ratings, or gather a
-shortlist into a result album. Review the photo-by-photo changes and apply the batch in one
-step. The flags, ratings, and album save together. You can also try an exposure, contrast,
-and saturation adjustment layer. An accepted grade saves a named Recipe version.
+In chat you can ask the AI to compare previews, propose flags and star ratings, or gather a
+shortlist into a result album. The review dialog shows the result album, other marks, and the
+full draft. Applying the batch saves the flags, ratings, and album together and offers a direct
+link to the result album in Review. The composer reports how many requested previews are still
+unavailable. You can also try an exposure, contrast, and saturation adjustment layer. An accepted
+grade saves a named Recipe version.
 
+[`PhotoConversation.qml`](qml/PhotoConversation.qml) owns the transcript and composer. Its
+scope and review dialogs own their respective confirmation steps.
 [`codex_photo_workset.*`](src/codex_photo_workset.hpp) owns local set preparation and contact
 sheets. [`codex_photo_session.*`](src/codex_photo_session.hpp) owns process and protocol
 isolation. [`codex_photo_assistant.*`](src/codex_photo_assistant.hpp) coordinates consent,
@@ -1132,8 +1136,9 @@ Review presentation keeps the workspace focused on selection and orchestration:
   geometry. Filmstrip selection resolves against `ReviewFilterModel` identities, independently of
   delegate residency, and restores visibility after view, filter, or ordering changes while keeping
   pointer-selected cards stationary. Near the loaded end it requests one more Catalog page;
-  a forward arrow pressed at the boundary advances when that page appears, while a scope change
-  or different selection drops the pending move. [`qml/ReviewPreviewViewport.qml`](qml/ReviewPreviewViewport.qml) owns the filmstrip
+  forward arrows at the boundary accumulate until photos arrive, and reversing cancels pending
+  steps. Changing scope or selecting another photo clears that intent.
+  [`qml/ReviewPreviewViewport.qml`](qml/ReviewPreviewViewport.qml) owns the filmstrip
   and ordinary comparison's display-only zoom, pan, and selection reset, reusing the Precision
   view transform and gesture components. Comparison optionally links magnification and normalized
   image centers; a loading peer retains only the latest transform. Gestures reuse the same bounded
@@ -1207,11 +1212,11 @@ admission, background execution, preset persistence, and backend publication:
   management section and current watermark snapshot: reusable named PNG definitions, placement,
   opacity, scale, and inset.
 
-- [`src/export_controller.cpp`](src/export_controller.cpp) owns selection-to-destination planning,
+- [`src/export_controller.cpp`](src/export_controller.cpp) owns submission of the selected photos and presets,
   task-center presentation, cancellation requests, and the stable QML facade. Its localized status
   projection retranslates in place when the application language changes.
-- [`src/export_task_runner.cpp`](src/export_task_runner.cpp) owns the durable background drain:
-  recovery, queue claims, cancellation, item execution, progress receipts, and terminal results.
+- [`src/export_task_runner.cpp`](src/export_task_runner.cpp) plans destination filenames on the
+  worker before queue admission and owns recovery, queue claims, cancellation, execution, and receipts.
   [`qml/ExportActivityButton.qml`](qml/ExportActivityButton.qml) keeps progress and the terminal
   result reachable from every workspace. Closing [`qml/ExportDialog.qml`](qml/ExportDialog.qml)
   returns to editing without cancelling the job; reopening a running job preserves its targets
@@ -1652,8 +1657,8 @@ or page the current Manual Album. It checks at most 240 photos per run and links
 similarity candidates into temporary stacks of up to twelve. A Qt worker reports completed/total
 progress; pause waits for the current inference request, resume uses the same in-memory scope,
 and cancel invalidates the current provider token. The result is session-only. Album members not
-yet loaded in the gallery need to be loaded before they can enter the comparison view. The Recent
-Imports collection remains unavailable because import-session filtering is not implemented.
+yet loaded in the gallery need to be loaded before they can enter the comparison view. Recent
+Imports opens the last completed import that added photos.
 
 Culling is a separate temporary workflow. A user explicitly gathers candidates, enters a focused
 1:1 duel, and repeatedly chooses the better photo, declares a tie, skips a pair, or undoes the last

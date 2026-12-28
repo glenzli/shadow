@@ -67,6 +67,39 @@ void add_receipt(ExportTaskResult& result, const BackendExportReceipt& receipt) 
 
 } // namespace
 
+ExportTaskResult ExportTaskRunner::runNewExport(
+    const std::shared_ptr<ExportBackend>& backend,
+    const QVariantList& selection,
+    const QString& folder_path,
+    const QVector<BackendExportOptions>& outputs,
+    const QString& settings_json,
+    const std::shared_ptr<std::atomic_bool>& cancellation_token,
+    const ExportProgressReporter& report_progress,
+    const std::shared_ptr<std::atomic_bool>& pause_token
+) {
+    if (cancellation_token->load(std::memory_order_relaxed))
+        return {.cancelled = true};
+    const QDir folder(QDir(folder_path).absolutePath());
+    if (folder_path.isEmpty() || !folder.exists())
+        return {.plan_error = ExportTargetPlan::Error::FolderUnavailable};
+
+    ExportTargetPlan plan;
+    try {
+        plan = ExportTargetPlan::prepareOutputs(selection, folder, outputs, cancellation_token.get());
+    } catch (const std::exception&) {
+        return {.plan_error = ExportTargetPlan::Error::InvalidSettings};
+    }
+    if (cancellation_token->load(std::memory_order_relaxed))
+        return {.cancelled = true};
+    if (plan.error != ExportTargetPlan::Error::None)
+        return {.plan_error = plan.error};
+    if (plan.targets.isEmpty())
+        return {.plan_error = ExportTargetPlan::Error::NoPhotos};
+    return runDurableExport(
+        backend, plan.targets, settings_json, false, cancellation_token, report_progress, pause_token
+    );
+}
+
 ExportTaskResult ExportTaskRunner::runDurableExport(
     const std::shared_ptr<ExportBackend>& backend,
     const QVector<BackendDurableExportTarget>& targets,

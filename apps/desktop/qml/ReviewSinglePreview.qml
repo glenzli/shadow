@@ -17,6 +17,7 @@ Item {
     property int lastPageRequestCount: -1
     property string pendingForwardPhotoId: ""
     property string pendingForwardRepresentationId: ""
+    property int pendingForwardSteps: 0
     property bool measureNavigation: false
     property var navigationTiming: null
     signal browsingAnchorChanged()
@@ -27,6 +28,7 @@ Item {
     }
 
     function clearPendingForward() {
+        pendingForwardSteps = 0
         pendingForwardPhotoId = ""
         pendingForwardRepresentationId = ""
     }
@@ -50,7 +52,7 @@ Item {
     }
 
     function resumePendingForward() {
-        if (pendingForwardPhotoId.length === 0)
+        if (pendingForwardSteps === 0)
             return
         if (!visible || review.selectedPhotoId !== pendingForwardPhotoId
                 || review.selectedRepresentationId !== pendingForwardRepresentationId) {
@@ -62,12 +64,38 @@ Item {
         if (model.indexOfPhoto(pendingForwardPhotoId,
                 pendingForwardRepresentationId) < 0)
             return
-        const target = review.justifiedReviewLayout.navigationTarget(
-            pendingForwardPhotoId, pendingForwardRepresentationId, 1, 0)
-        if (target && String(target.photoId || "").length > 0) {
-            clearPendingForward()
-            review.selectAdjacentPhoto(target)
+        const layout = review.justifiedReviewLayout
+        let photoId = pendingForwardPhotoId
+        let representationId = pendingForwardRepresentationId
+        const anchor = layout.navigationTarget(photoId, representationId, 0, 0)
+        if (!anchor || String(anchor.photoId || "") !== photoId
+                || String(anchor.representationId || "") !== representationId)
+            return
+        let steps = pendingForwardSteps
+        let lastTarget = null
+        while (steps > 0) {
+            const target = layout.navigationTarget(photoId, representationId, 1, 0)
+            if (!target || !target.photoId)
+                break
+            lastTarget = target
+            photoId = String(target.photoId)
+            representationId = String(target.representationId)
+            --steps
         }
+        if (lastTarget) {
+            // Publish just the final reachable selection, even when several photos arrived together.
+            const controller = review.controller
+            if (steps === 0 || (!controller.hasMore && !controller.loadingMore && !controller.scanning)) {
+                clearPendingForward()
+            } else {
+                pendingForwardSteps = steps
+                pendingForwardPhotoId = photoId
+                pendingForwardRepresentationId = representationId
+            }
+            review.selectAdjacentPhoto(lastTarget)
+        }
+        if (pendingForwardSteps > 0 && filmstrip.count !== lastPageRequestCount)
+            maybeLoadMore(true)
     }
 
     function restoreSelection() {
@@ -123,6 +151,23 @@ Item {
     }
 
     function navigate(direction) {
+        const controller = review.controller
+        if (pendingForwardSteps > 0) {
+            if (controller.hasMore || controller.loadingMore || controller.scanning) {
+                if (direction < 0) {
+                    if (--pendingForwardSteps === 0)
+                        clearPendingForward()
+                } else {
+                    ++pendingForwardSteps
+                    resumePendingForward()
+                    if (pendingForwardSteps > 0)
+                        maybeLoadMore(true)
+                }
+                return
+            }
+            resumePendingForward()
+            clearPendingForward()
+        }
         const started = measureNavigation ? Date.now() : 0
         const target = review.justifiedReviewLayout.navigationTarget(
             review.selectedPhotoId,
@@ -133,9 +178,10 @@ Item {
             if (direction > 0 && review.selectedPhotoId.length > 0
                     && model.indexOfPhoto(review.selectedPhotoId,
                         review.selectedRepresentationId) >= 0
-                    && review.controller.hasMore) {
+                    && (controller.hasMore || controller.loadingMore || controller.scanning)) {
                 pendingForwardPhotoId = review.selectedPhotoId
                 pendingForwardRepresentationId = review.selectedRepresentationId
+                pendingForwardSteps = 1
                 maybeLoadMore(true)
             }
             return

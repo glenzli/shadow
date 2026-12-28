@@ -99,7 +99,8 @@ Popup {
 
             Label {
                 objectName: "exportFileCount"
-                visible: dialog.exportController.busy || presetSidebar.multiple
+                visible: dialog.exportController.busy ? dialog.exportController.totalCount > 0
+                    : presetSidebar.multiple
                 text: dialog.exportController.busy
                     ? qsTr("%L1 files").arg(dialog.exportController.totalCount)
                     : qsTr("%L1 presets · %L2 files").arg(presetSidebar.outputCount)

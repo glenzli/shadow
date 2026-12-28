@@ -772,6 +772,7 @@ qt_add_resources(
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
     FILES
         icons/add-folder.svg
+        icons/ai-conversation.svg
         icons/album-add.svg
         icons/album-remove.svg
         icons/back-to-library.svg
@@ -815,6 +816,8 @@ qt_add_resources(
         icons/heal.svg
         icons/library-manage.svg
         icons/location-pin.svg
+        icons/lock.svg
+        icons/lock-open.svg
         icons/map.svg
         icons/mask.svg
         icons/mask-add.svg
@@ -845,6 +848,7 @@ qt_add_resources(
         icons/review-grid.svg
         icons/scopes.svg
         icons/settings.svg
+        icons/send-up.svg
         icons/shared-link.svg
         icons/source-available.svg
         icons/source-missing.svg
@@ -1023,7 +1027,10 @@ qt_add_qml_module(
         qml/DocumentHistoryDialog.qml
         qml/PipelineExportDialog.qml
         qml/MainTitleBar.qml
-        qml/CodexPhotoAssistant.qml
+        qml/PhotoConversation.qml
+        qml/PhotoConversationMessage.qml
+        qml/PhotoConversationReview.qml
+        qml/PhotoConversationSetup.qml
         qml/ShadowTitleBar.qml
         qml/MainLibraryFilterBar.qml
         qml/MainLibrarySortMenu.qml

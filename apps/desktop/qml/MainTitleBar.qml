@@ -23,8 +23,8 @@ ShadowTitleBar {
     property string storageProfileLabel: ""
     required property bool canOpenSelectedPhoto
     required property bool historyOpen
-    property bool codexAvailable: false
-    property bool codexOpen: false
+    property bool conversationAvailable: false
+    property bool conversationOpen: false
 
     signal reviewRequested()
     signal precisionRequested()
@@ -33,7 +33,7 @@ ShadowTitleBar {
     signal historyRequested()
     signal exportActivityRequested()
     signal manageLibrariesRequested()
-    signal codexRequested()
+    signal conversationRequested()
 
     Accessible.name: descriptiveTitle
 
@@ -57,10 +57,15 @@ ShadowTitleBar {
                 font.letterSpacing: 2.5
             }
 
-            ToolButton {
+            ShadowButton {
                 id: libraryButton
                 objectName: "storageProfileLabel"
                 anchors.verticalCenter: parent.verticalCenter
+                variant: ShadowButton.Ghost
+                compact: true
+                minimumButtonWidth: 0
+                leftPadding: 6
+                rightPadding: 6
                 text: titleBar.storageProfileLabel
                 visible: text.length > 0
                 width: Math.min(180, implicitWidth)
@@ -72,13 +77,7 @@ ShadowTitleBar {
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                 }
-                background: Rectangle {
-                    color: libraryButton.hovered ? Theme.buttonHoverSurface : "transparent"
-                    radius: Theme.controlRadius
-                }
-                Accessible.name: text
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Manage Libraries")
+                toolTipText: qsTr("Manage Libraries")
                 onClicked: titleBar.manageLibrariesRequested()
             }
 
@@ -260,13 +259,16 @@ ShadowTitleBar {
                 onClicked: titleBar.exportActivityRequested()
             }
 
-            ToolButton {
+            ShadowIconButton {
                 objectName: "codexPhotoSidebarButton"
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Codex")
-                visible: titleBar.codexAvailable
-                highlighted: titleBar.codexOpen
-                onClicked: titleBar.codexRequested()
+                source: "qrc:/icons/ai-conversation.svg"
+                toolTipText: qsTr("AI conversation")
+                visible: titleBar.conversationAvailable
+                selected: titleBar.conversationOpen
+                Accessible.checkable: true
+                Accessible.checked: titleBar.conversationOpen
+                onClicked: titleBar.conversationRequested()
             }
 
             ShadowIconButton {

@@ -167,7 +167,8 @@ Rectangle {
                     font.pixelSize: Theme.fontMeta
                 }
 
-                Button {
+                ShadowButton {
+                    compact: true
                     text: qsTr("Reference folders")
                     enabled: !root.workspace.controller.locationReferenceBusy
                     onClicked: referencePopup.open()
@@ -217,7 +218,9 @@ Rectangle {
                     onEditingFinished: root.endDay = text.trim()
                 }
 
-                Button {
+                ShadowButton {
+                    compact: true
+                    variant: ShadowButton.Primary
                     objectName: "locationCompletionRefreshButton"
                     text: qsTr("Refresh")
                     enabled: !root.workspace.controller.locationCompletionBusy
@@ -331,7 +334,9 @@ Rectangle {
                             font.pixelSize: Theme.fontMeta
                         }
 
-                        Button {
+                        ShadowButton {
+                            compact: true
+                            variant: ShadowButton.Tinted
                             text: Boolean(eventCard.modelData.hasSuggestion)
                                 ? qsTr("Preview suggestion") : qsTr("Choose location")
                             onClicked: root.openEvent(eventCard.modelData)
@@ -438,7 +443,9 @@ Rectangle {
                     font.weight: Font.DemiBold
                 }
 
-                Button {
+                ShadowButton {
+                    compact: true
+                    variant: ShadowButton.Tinted
                     objectName: "locationReferenceAddButton"
                     text: qsTr("Add folder")
                     enabled: !root.workspace.controller.locationReferenceBusy
@@ -524,14 +531,17 @@ Rectangle {
                             Accessible.name: qsTr("Clock offset seconds")
                         }
 
-                        Button {
+                        ShadowButton {
+                            compact: true
                             text: qsTr("Rescan")
                             enabled: !root.workspace.controller.locationReferenceBusy
                             onClicked: root.workspace.controller.addLocationReferenceLibrary(
                                 modelData.rootUrl, offsetBox.value)
                         }
 
-                        Button {
+                        ShadowButton {
+                            compact: true
+                            variant: ShadowButton.Danger
                             text: qsTr("Remove")
                             enabled: !root.workspace.controller.locationReferenceBusy
                             onClicked: root.workspace.controller.removeLocationReferenceLibrary(

@@ -4,19 +4,29 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantList>
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 // Map the frozen UI selection to queue inputs. A Review selection may already
 // carry a representation id. Only a History request pins a Recipe and its
 // source together, and it must never fall back to the current working copy.
 struct ExportTargetPlan final {
-    enum class Error { None, InvalidVersion, VersionRequiresRaster };
+    enum class Error {
+        None,
+        InvalidVersion,
+        VersionRequiresRaster,
+        FolderUnavailable,
+        NoPhotos,
+        InvalidSettings,
+    };
 
     QVector<BackendDurableExportTarget> targets;
     Error error = Error::None;
@@ -26,7 +36,8 @@ struct ExportTargetPlan final {
     [[nodiscard]] static ExportTargetPlan prepareOutputs(
         const QVariantList& selection,
         const QDir& folder,
-        const QVector<BackendExportOptions>& outputs
+        const QVector<BackendExportOptions>& outputs,
+        const std::atomic_bool* cancelled = nullptr
     ) {
         if (outputs.isEmpty()
             || selection.size() > std::numeric_limits<int>::max() / outputs.size())
@@ -35,6 +46,7 @@ struct ExportTargetPlan final {
         plan.targets.reserve(selection.size() * outputs.size());
         QSet<QString> seen;
         QSet<QString> reserved_destinations;
+        QHash<QString, qint64> next_copy_by_filename;
         for (const auto& value : selection) {
             const QVariantMap target = value.toMap();
             const QString photo = target.value(QStringLiteral("photoId")).toString();
@@ -66,10 +78,15 @@ struct ExportTargetPlan final {
             if (pinned)
                 stem += QStringLiteral("-") + safe_stem(version, {});
             for (const auto& output : outputs) {
+                auto destination = unique_destination(
+                    folder, stem, output, reserved_destinations, next_copy_by_filename, cancelled
+                );
+                if (destination.isEmpty())
+                    return {};
                 plan.targets.push_back({
                     .photo_id = photo,
                     .source_path = source,
-                    .output_path = unique_destination(folder, stem, output, reserved_destinations),
+                    .output_path = std::move(destination),
                     .recipe_commit_id = commit,
                     .representation_id = representation,
                 });
@@ -106,7 +123,9 @@ struct ExportTargetPlan final {
         const QDir& folder,
         const QString& stem,
         const BackendExportOptions& options,
-        QSet<QString>& reserved_destinations
+        QSet<QString>& reserved_destinations,
+        QHash<QString, qint64>& next_copy_by_filename,
+        const std::atomic_bool* cancelled
     ) {
         const QString extension = options.format == QStringLiteral("png")   ? QStringLiteral(".png")
                                   : options.format == QStringLiteral("dng") ? QStringLiteral(".dng")
@@ -118,7 +137,14 @@ struct ExportTargetPlan final {
         constexpr qsizetype budget = 255 - 11 - 4;
         const auto suffix = bounded(safe_component(options.filename_suffix), budget - 4);
         const auto base = bounded(stem, budget - suffix.toUtf8().size()) + suffix;
-        for (qint64 copy = 1;; ++copy) {
+        // A repeated filename continues where its last reservation ended. The exact
+        // filename is the key because existing files can be case-sensitive.
+        auto& copy = next_copy_by_filename[base + extension];
+        if (copy == 0)
+            copy = 1;
+        for (;; ++copy) {
+            if (cancelled && cancelled->load(std::memory_order_relaxed))
+                return {};
             const auto number = copy == 1 ? QString{} : QStringLiteral("-") + QString::number(copy);
             const auto candidate = folder.filePath(base + number + extension);
             const auto key = candidate.normalized(QString::NormalizationForm_C).toCaseFolded();
@@ -128,6 +154,7 @@ struct ExportTargetPlan final {
             if (entry.exists() || entry.isSymLink())
                 continue;
             reserved_destinations.insert(key);
+            ++copy;
             return candidate;
         }
     }

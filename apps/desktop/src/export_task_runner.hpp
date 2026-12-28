@@ -1,6 +1,6 @@
 #pragma once
 
-#include "backend/export_backend.hpp"
+#include "export_target_plan.hpp"
 
 #include <QStringList>
 #include <QVariantList>
@@ -26,12 +26,24 @@ struct ExportTaskResult final {
     QVector<BackendExportReceipt> receipts;
     QStringList errors;
     std::optional<QVariantList> retryable_outputs;
+    ExportTargetPlan::Error plan_error = ExportTargetPlan::Error::None;
 };
 
 using ExportProgressReporter = std::function<
     void(int completed, int failed, int current, int total, const QString& current_title)>;
 
 namespace ExportTaskRunner {
+
+[[nodiscard]] ExportTaskResult runNewExport(
+    const std::shared_ptr<ExportBackend>& backend,
+    const QVariantList& selection,
+    const QString& folder_path,
+    const QVector<BackendExportOptions>& outputs,
+    const QString& settings_json,
+    const std::shared_ptr<std::atomic_bool>& cancellation_token,
+    const ExportProgressReporter& report_progress,
+    const std::shared_ptr<std::atomic_bool>& pause_token
+);
 
 [[nodiscard]] ExportTaskResult runDurableExport(
     const std::shared_ptr<ExportBackend>& backend,
