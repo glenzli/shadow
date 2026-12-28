@@ -1204,7 +1204,9 @@ admission, background execution, preset persistence, and backend publication:
 - [`qml/ExportDialog.qml`](qml/ExportDialog.qml) owns modal export lifecycle, the two-pane preset
   library/output-settings composition, destination admission, progress, failures, and completion.
 - [`qml/ExportPresetSidebar.qml`](qml/ExportPresetSidebar.qml) owns Lightroom-style preset
-  selection plus create/edit/remove entry points. [`qml/ExportPresetMenus.qml`](qml/ExportPresetMenus.qml)
+  selection plus create/edit/remove entry points. Preset rows open the editor. In multi-preset mode,
+  the checked presets control output membership, including when a single preset remains checked.
+  [`qml/ExportPresetMenus.qml`](qml/ExportPresetMenus.qml)
   owns the naming, identity-preserving edit, and removal transactions; built-in presets remain
   immutable.
 - [`qml/ExportSettingsPane.qml`](qml/ExportSettingsPane.qml) owns the editable Output Recipe draft:

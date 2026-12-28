@@ -60,8 +60,6 @@ Item {
         if (includedIds.length < 2)
             return
         includedIds = includedIds.filter(id => id !== presetId)
-        if (currentPresetId === presetId)
-            selectPresetId(includedIds[0])
     }
 
     function optionsFor(preset) {
@@ -72,8 +70,10 @@ Item {
     }
 
     function selectedOptions() {
-        if (!multiple || outputCount === 1)
+        if (!multiple)
             return optionProvider()
+        if (includedPresets.length === 1)
+            return optionsFor(includedPresets[0])
         // Preset order (not click order) defines each photo's durable positions.
         return { outputs: includedPresets.map(preset => Object.assign({}, optionsFor(preset), {
             id: preset.id, name: preset.name
@@ -106,7 +106,6 @@ Item {
             if (reload)
                 delete updated[nextId]
             drafts = updated
-            setIncluded(nextId, true)
         }
         currentPresetId = nextId
         if (selected)
@@ -295,10 +294,15 @@ Item {
         exportController: sidebar.exportController
         onPresetSaved: presetId => sidebar.activatePreset(presetId, true)
         onPresetRemoved: {
-            if (sidebar.multiple && sidebar.includedPresets.length > 0)
-                sidebar.setIncluded(sidebar.currentPresetId, false)
-            else
+            if (sidebar.selectedPreset() !== null)
+                return
+            const remaining = sidebar.includedPresets.map(preset => String(preset.id))
+            if (sidebar.multiple && remaining.length > 0) {
+                sidebar.includedIds = remaining
+                sidebar.selectPresetId(remaining[0])
+            } else {
                 sidebar.resetSelection()
+            }
         }
     }
 }

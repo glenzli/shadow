@@ -43,11 +43,11 @@ bool click(QQuickWindow* window, const QString& name) {
     return true;
 }
 
-QJsonArray submitted_outputs(QObject* dialog, QObject* exporter) {
+QJsonObject submitted_options(QObject* dialog, QObject* exporter) {
     const QVariant destination = QUrl::fromLocalFile(QStringLiteral("/tmp/export"));
     QMetaObject::invokeMethod(dialog, "startInFolder", Q_ARG(QVariant, destination));
     const auto submitted = QJsonDocument::fromJson(exporter->property("submitted").toByteArray());
-    return submitted.object()["outputs"].toArray();
+    return submitted.object();
 }
 } // namespace
 
@@ -155,27 +155,40 @@ int main(int argc, char* argv[]) {
             summary && click(window, "exportMultiplePresets")
                 && sidebar->property("multiple").toBool()
                 && !visual_item(window->contentItem(), "exportInclude-camera")
-                && click(window, "exportInclude-web")
-                && summary->property("text").toString() == "2 presets · 2 files"
                 && click(window, "exportPreset-web") && settings->property("quality").toInt() == 80,
-            "real preset checkboxes and row selection keep DNG out of named versions"
+            "the editor can open a raster preset while DNG remains unavailable to named versions"
+        ))
+        return EXIT_FAILURE;
+    const auto* web_checkbox = visual_item(window->contentItem(), "exportInclude-web");
+    if (!require(
+            web_checkbox && !web_checkbox->property("checked").toBool()
+                && sidebar->property("outputCount") == 1
+                && submitted_options(dialog, exporter)["format"] == "png"
+                && click(window, "exportInclude-web")
+                && summary->property("text").toString() == "2 presets · 2 files",
+            "editing an unchecked raster preset does not add it to a named version export"
         ))
         return EXIT_FAILURE;
     settings->setProperty("quality", 73);
     if (!require(click(window, "exportPreset-proof"), "choose the other preset for editing"))
         return EXIT_FAILURE;
-    const auto selected = submitted_outputs(dialog, exporter);
+    const auto selected = submitted_options(dialog, exporter)["outputs"].toArray();
     if (!require(
             selected.size() == 2 && selected[0].toObject()["format"] == "png"
                 && selected[1].toObject()["format"] == "jpeg"
                 && selected[1].toObject()["quality"].toInt() == 73
-                && selected[1].toObject()["maxEdge"].toInt() == 1280
-                && click(window, "exportInclude-proof") && sidebar->property("outputCount") == 1
-                && settings->property("quality").toInt() == 73
-                && submitted_outputs(dialog, exporter).isEmpty()
-                && click(window, "exportInclude-proof"),
-            "each checked preset retains its live draft; one preset returns the flat request"
+                && selected[1].toObject()["maxEdge"].toInt() == 1280,
+            "each checked preset retains its own live draft"
         ))
+        return EXIT_FAILURE;
+    if (!require(click(window, "exportInclude-proof") && sidebar->property("outputCount") == 1
+                    && sidebar->property("currentPresetId") == QStringLiteral("proof"),
+                 "unchecking the edited preset preserves the focused settings"))
+        return EXIT_FAILURE;
+    const auto single = submitted_options(dialog, exporter);
+    if (!require(!single.contains("outputs") && single["format"] == "jpeg"
+                    && single["quality"].toInt() == 73 && click(window, "exportInclude-proof"),
+                 "one checked preset exports its own settings while another is being edited"))
         return EXIT_FAILURE;
     exporter->setProperty("busy", true);
     exporter->setProperty("totalCount", 2);
@@ -256,7 +269,7 @@ int main(int argc, char* argv[]) {
             "normal exports allow mixed RAW and raster outputs"
         ))
         return EXIT_FAILURE;
-    const auto mixed = submitted_outputs(dialog, exporter);
+    const auto mixed = submitted_options(dialog, exporter)["outputs"].toArray();
     if (!require(
             mixed.size() == 2 && mixed[0].toObject()["format"] == "dng"
                 && mixed[1].toObject()["quality"].toInt() == 80,
