@@ -3,6 +3,7 @@ use shadow_domain::{
     EntityId, NewPhotoDecisionEvent, PhotoDecisionEvent, PhotoDecisionOrigin, PhotoDecisionState,
     PhotoFlag, PhotoId,
 };
+use uuid::Uuid;
 
 use crate::{AlbumRecord, Catalog, CatalogError, cache_artifact::digest, row_codec::read_id};
 
@@ -26,6 +27,13 @@ pub struct ReviewAlbumSnapshot {
 pub struct ReviewBatchReceipt {
     pub decisions: Vec<PhotoDecisionEvent>,
     pub album: Option<AlbumRecord>,
+}
+
+#[derive(Debug)]
+pub enum ReviewBatchUndoResult {
+    Undone(Vec<PhotoDecisionEvent>),
+    DecisionsChanged,
+    AlbumChanged,
 }
 
 struct StoredDecisionRow {
@@ -107,6 +115,49 @@ impl Catalog {
             decisions: applied,
             album: created,
         })
+    }
+
+    /// Reverses a previously confirmed batch using its actual receipt and original album members.
+    /// The inverse events and removal of the unchanged result album commit together.
+    pub fn undo_review_batch(
+        &mut self,
+        receipt: &ReviewBatchReceipt,
+        album_members: &[PhotoId],
+        now_ms: i64,
+    ) -> Result<ReviewBatchUndoResult, CatalogError> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(album) = &receipt.album {
+            if !Self::remove_unchanged_review_album(&transaction, album, album_members)? {
+                return Ok(ReviewBatchUndoResult::AlbumChanged);
+            }
+        }
+        let mut reversed = Vec::with_capacity(receipt.decisions.len());
+        for original in &receipt.decisions {
+            let inverse = NewPhotoDecisionEvent {
+                event_id: Uuid::now_v7().to_string(),
+                photo_id: original.photo_id,
+                occurred_at_unix_ms: now_ms,
+                origin: PhotoDecisionOrigin::Human,
+                expected_head_sequence: original.sequence,
+                before_flag: original.after_flag,
+                before_rating: original.after_rating,
+                after_flag: original.before_flag,
+                after_rating: original.before_rating,
+            };
+            match Self::append_photo_decision_in(&transaction, &inverse) {
+                Ok(event) => reversed.push(event),
+                Err(
+                    CatalogError::PhotoNotFound(_)
+                    | CatalogError::PhotoDecisionHeadMismatch { .. }
+                    | CatalogError::PhotoDecisionBeforeStateMismatch { .. },
+                ) => return Ok(ReviewBatchUndoResult::DecisionsChanged),
+                Err(error) => return Err(error),
+            }
+        }
+        transaction.commit()?;
+        Ok(ReviewBatchUndoResult::Undone(reversed))
     }
 
     fn append_photo_decision_in(

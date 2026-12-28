@@ -33,6 +33,7 @@ class CodexPhotoAssistant final : public QObject {
     Q_PROPERTY(int albumCount READ albumCount NOTIFY changed)
     Q_PROPERTY(QString albumName READ albumName NOTIFY changed)
     Q_PROPERTY(QString resultAlbumId READ resultAlbumId NOTIFY changed)
+    Q_PROPERTY(QString undoBatchId READ undoBatchId NOTIFY changed)
     Q_PROPERTY(QString worksetName READ worksetName NOTIFY changed)
     Q_PROPERTY(QString modelName READ modelName NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -63,6 +64,7 @@ class CodexPhotoAssistant final : public QObject {
     int albumCount() const noexcept;
     QString albumName() const;
     QString resultAlbumId() const;
+    QString undoBatchId() const;
     QString worksetName() const;
     QString modelName() const;
     QString status() const;
@@ -84,6 +86,8 @@ class CodexPhotoAssistant final : public QObject {
     Q_INVOKABLE void clearOrganization();
     Q_INVOKABLE void removeOutdatedMarks();
     Q_INVOKABLE void acceptOrganization();
+    Q_INVOKABLE QString undoBatchDescription() const;
+    Q_INVOKABLE void undoOrganization(const QString& batch_id);
     Q_INVOKABLE void acceptGrade(const QString& key);
 
   signals:
@@ -130,6 +134,12 @@ class CodexPhotoAssistant final : public QObject {
         std::optional<BackendReviewBatchReceipt> receipt;
         QVector<BackendReviewDecisionState> conflicting_decisions;
     };
+    struct AcceptedBatch final {
+        QString album_id;
+        QString album_name;
+        QString undo_id;
+        int decision_count = 0;
+    };
 
     int photoIndex(const QString& key) const;
     void beginTurn(const QString& prompt);
@@ -141,6 +151,11 @@ class CodexPhotoAssistant final : public QObject {
     void finishRender();
     void finishWorkset();
     void finishOrganization();
+    void finishUndoOrganization();
+    void publishReviewBatch(
+        const QVector<BackendReviewDecisionState>& decisions,
+        bool album_changed
+    );
     void finishSave();
     void replyError(const CodexPhotoSession::Call& call, const QString& code);
     void invalidateGrant();
@@ -165,6 +180,7 @@ class CodexPhotoAssistant final : public QObject {
     QFutureWatcher<codex_workset::Prepared> prepare_;
     QFutureWatcher<RenderResult> preview_;
     QFutureWatcher<OrganizationResult> organization_;
+    QFutureWatcher<BackendReviewBatchUndoReceipt> undo_organization_;
     QFutureWatcher<SaveResult> save_;
     QQueue<RenderJob> render_queue_;
     std::optional<RenderJob> rendering_;
@@ -178,7 +194,7 @@ class CodexPhotoAssistant final : public QObject {
     QSet<int> album_members_;
     QTimer expiry_;
     QString album_name_, status_, reply_, model_;
-    QString result_album_id_;
+    AcceptedBatch accepted_batch_;
     std::uint64_t grant_ = 0, render_grant_ = 0, save_grant_ = 0, render_token_ = 0;
     int denied_ = 0, grade_index_ = -1;
     bool authorized_ = false, busy_ = false, preparing_ = false, applying_batch_ = false;

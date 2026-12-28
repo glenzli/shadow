@@ -12,6 +12,22 @@ using desktop_backend_projection::ffi_outcome;
 using desktop_backend_projection::qbytes;
 using desktop_backend_projection::qstring;
 
+QVector<BackendReviewDecisionState> batchDecisionStates(
+    const rust::Vec<shadow::desktop::FfiReviewDecisionMutationReceipt>& decisions
+) {
+    QVector<BackendReviewDecisionState> updated;
+    updated.reserve(static_cast<qsizetype>(decisions.size()));
+    for (const auto& decision : decisions) {
+        updated.append({
+            .photo_id = qstring(decision.photo_id),
+            .head_sequence = decision.sequence,
+            .flag = decision_flag(decision.after_flag),
+            .rating = decision.after_rating,
+        });
+    }
+    return updated;
+}
+
 } // namespace
 
 BackendReviewVisual DesktopBackend::loadReviewVisual(const QString& ticket) const {
@@ -154,7 +170,8 @@ BackendReviewDecisionMutationReceipt DesktopBackend::setReviewPhotoDecision(
 BackendReviewBatchReceipt DesktopBackend::applyReviewBatch(
     const QVector<BackendReviewBatchDecision>& decisions,
     const QString& album_name,
-    const QStringList& album_photo_ids
+    const QStringList& album_photo_ids,
+    const bool record_undo
 ) const {
     std::vector<shadow::desktop::FfiReviewBatchDecision> changes;
     changes.reserve(static_cast<std::size_t>(decisions.size()));
@@ -175,17 +192,29 @@ BackendReviewBatchReceipt DesktopBackend::applyReviewBatch(
     const auto receipt = impl_->session->apply_review_photo_batch(
         {changes.data(), changes.size()},
         album_name.toStdString(),
-        std::move(members)
+        std::move(members),
+        record_undo
     );
-    QVector<BackendReviewDecisionState> updated;
-    updated.reserve(static_cast<qsizetype>(receipt.decisions.size()));
-    for (const auto& decision : receipt.decisions) {
-        updated.append({
-            .photo_id = qstring(decision.photo_id),
-            .head_sequence = decision.sequence,
-            .flag = decision_flag(decision.after_flag),
-            .rating = decision.after_rating,
-        });
+    return {
+        .decisions = batchDecisionStates(receipt.decisions),
+        .album_id = qstring(receipt.album_id),
+        .undo_id = qstring(receipt.undo_id),
+    };
+}
+
+BackendReviewBatchUndoReceipt DesktopBackend::undoReviewBatch(const QString& undo_id) const {
+    using FfiStatus = shadow::desktop::FfiReviewBatchUndoStatus;
+    using Status = BackendReviewBatchUndoStatus;
+    const auto receipt = impl_->session->undo_review_photo_batch(undo_id.toStdString());
+    switch (receipt.status) {
+    case FfiStatus::Undone:
+        return {Status::Undone, batchDecisionStates(receipt.decisions), receipt.album_removed};
+    case FfiStatus::DecisionsChanged:
+        return {.status = Status::DecisionsChanged};
+    case FfiStatus::AlbumChanged:
+        return {.status = Status::AlbumChanged};
+    case FfiStatus::Unavailable:
+        return {.status = Status::Unavailable};
     }
-    return {std::move(updated), qstring(receipt.album_id)};
+    return {};
 }

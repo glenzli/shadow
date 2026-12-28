@@ -225,6 +225,20 @@ mod ffi {
     struct FfiReviewBatchReceipt {
         decisions: Vec<FfiReviewDecisionMutationReceipt>,
         album_id: String,
+        undo_id: String,
+    }
+
+    enum FfiReviewBatchUndoStatus {
+        Undone,
+        DecisionsChanged,
+        AlbumChanged,
+        Unavailable,
+    }
+
+    struct FfiReviewBatchUndoReceipt {
+        status: FfiReviewBatchUndoStatus,
+        decisions: Vec<FfiReviewDecisionMutationReceipt>,
+        album_removed: bool,
     }
 
     /// Durable identity and ordering assigned to one comparison event.
@@ -3212,7 +3226,12 @@ mod ffi {
             decisions: &[FfiReviewBatchDecision],
             album_name: &str,
             album_photo_ids: Vec<String>,
+            record_undo: bool,
         ) -> Result<FfiReviewBatchReceipt>;
+        fn undo_review_photo_batch(
+            self: &DesktopSession,
+            undo_id: &str,
+        ) -> Result<FfiReviewBatchUndoReceipt>;
         fn photo_edit_state(
             self: &DesktopSession,
             photo_id: &str,

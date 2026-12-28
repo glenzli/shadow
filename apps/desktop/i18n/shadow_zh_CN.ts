@@ -17974,6 +17974,15 @@ Already catalogued files remain safely stored.</source>
     <message><source>AI adjustment</source><translation>AI 调色</translation></message>
     <message><source>Saving the reviewed batch…</source><translation>正在保存已确认的批量调整…</translation></message>
     <message><source>Reviewed batch saved.</source><translation>已保存整批标记和相册调整。</translation></message>
+    <message><source>Restore the previous flag and stars on 1 photo.</source><translation>恢复 1 张照片先前的旗标和星级。</translation></message>
+    <message><source>Restore the previous flags and stars on %1 photos.</source><translation>恢复 %1 张照片先前的旗标和星级。</translation></message>
+    <message><source>Remove the virtual result album “%1”.</source><translation>移除虚拟结果相册「%1」。</translation></message>
+    <message><source>Undoing the reviewed batch…</source><translation>正在撤销已确认的批次…</translation></message>
+    <message><source>Reviewed batch undone.</source><translation>已撤销这批标记和相册操作。</translation></message>
+    <message><source>Undo blocked. A flag or rating changed after this batch was saved.</source><translation>保存这批操作后，有照片的旗标或星级已变动，无法整批撤销。</translation></message>
+    <message><source>Undo blocked. The result album changed after this batch was saved.</source><translation>保存这批操作后，结果相册已变动，无法整批撤销。</translation></message>
+    <message><source>This batch is no longer available to undo.</source><translation>这个批次已无法撤销。</translation></message>
+    <message><source>Could not undo the batch. Try again.</source><translation>未能撤销这批操作。请重试。</translation></message>
     <message><source>Flags or stars changed. Reopen the batch to review the outdated marks.</source><translation>标记或星级已有变动。请重新打开批量审阅，检查过时的建议。</translation></message>
     <message><source>The batch could not be saved. Check the source photos and the album name.</source><translation>未能保存整批草稿。请检查原片和相册名称。</translation></message>
     <message><source>The editing state changed or is busy. Ask for a fresh draft after saving.</source><translation>编辑状态已更改或正忙。请保存后重新生成草稿。</translation></message>
@@ -17995,6 +18004,9 @@ Already catalogued files remain safely stored.</source>
     <message><source>Marks: %1 · Album: %2</source><translation>标记 %1 张 · 相册 %2 张</translation></message>
     <message><source>Review batch…</source><translation>查看批量草稿…</translation></message>
     <message><source>Open result album</source><translation>打开结果相册</translation></message>
+    <message><source>Undo this AI batch?</source><translation>撤销这批 AI 选片操作？</translation></message>
+    <message><source>Undo batch</source><translation>撤销整批</translation></message>
+    <message><source>Undo last AI batch…</source><translation>撤销上次 AI 选片操作…</translation></message>
     <message><source>Choose photos…</source><translation>选择照片…</translation></message>
     <message><source>Change photo set…</source><translation>更换照片集…</translation></message>
     <message><source>%1 · 1 photo</source><translation>%1 · 1 张照片</translation></message>

@@ -168,6 +168,21 @@ struct BackendReviewBatchDecision final {
 struct BackendReviewBatchReceipt final {
     QVector<BackendReviewDecisionState> decisions;
     QString album_id;
+    QString undo_id;
+};
+
+enum class BackendReviewBatchUndoStatus : std::uint8_t {
+    Undone,
+    DecisionsChanged,
+    AlbumChanged,
+    Unavailable,
+    Failed,
+};
+
+struct BackendReviewBatchUndoReceipt final {
+    BackendReviewBatchUndoStatus status = BackendReviewBatchUndoStatus::Failed;
+    QVector<BackendReviewDecisionState> decisions;
+    bool album_removed = false;
 };
 
 struct BackendReviewDecisionMutationReceipt final {

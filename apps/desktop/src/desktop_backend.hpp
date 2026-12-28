@@ -260,8 +260,10 @@ class DesktopBackend final {
     [[nodiscard]] BackendReviewBatchReceipt applyReviewBatch(
         const QVector<BackendReviewBatchDecision>& decisions,
         const QString& album_name,
-        const QStringList& album_photo_ids
+        const QStringList& album_photo_ids,
+        bool record_undo
     ) const;
+    [[nodiscard]] BackendReviewBatchUndoReceipt undoReviewBatch(const QString& undo_id) const;
     [[nodiscard]] BackendPhotoEditState
     photoEditState(const QString& photo_id, const QString& source_path) const;
     [[nodiscard]] QByteArray exportShadowRecipe(

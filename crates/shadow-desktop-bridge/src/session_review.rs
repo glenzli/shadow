@@ -109,8 +109,16 @@ impl DesktopSession {
         decisions: &[ffi::FfiReviewBatchDecision],
         album_name: &str,
         album_photo_ids: Vec<String>,
+        record_undo: bool,
     ) -> AnyResult<ffi::FfiReviewBatchReceipt> {
         self.review
-            .apply_photo_batch(decisions, album_name, album_photo_ids)
+            .apply_photo_batch(decisions, album_name, album_photo_ids, record_undo)
+    }
+
+    pub(crate) fn undo_review_photo_batch(
+        &self,
+        undo_id: &str,
+    ) -> AnyResult<ffi::FfiReviewBatchUndoReceipt> {
+        self.review.undo_photo_batch(undo_id)
     }
 }

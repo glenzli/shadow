@@ -250,8 +250,11 @@ full draft. Applying the batch saves the flags, ratings, and album together and 
 link to the result album in Review. If you change a flag or rating after the AI drafts a mark,
 the review shows your current decision and the outdated proposal. Remove the outdated marks,
 then confirm any remaining changes and the result album. The draft's album membership stays
-available for review. The composer counts unviewed photos and unavailable previews
-separately. **Review remaining** and **Retry previews** continue the same chat with just the
+available for review. While the photo set is still authorized, **Undo last AI batch** opens a
+confirmation for the most recently saved batch. Undo restores its previous flags and ratings
+and removes its result album in one transaction. If a decision or the album has changed since
+saving, Shadow keeps the batch and explains the conflict. The composer counts unviewed photos
+and unavailable previews separately. **Review remaining** and **Retry previews** continue the same chat with just the
 corresponding photos from its grant. Photo aliases stay stable, and earlier proposed marks and
 album members remain in the combined draft for review. You can also try an exposure, contrast,
 and saturation adjustment layer. An accepted grade saves a named Recipe version.

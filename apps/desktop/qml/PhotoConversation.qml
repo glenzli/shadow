@@ -64,13 +64,16 @@ Rectangle {
     Connections {
         target: panel.assistant
         function onChanged() {
-            if (!panel.assistant.authorized && panel.lastMessage.length > 0) {
-                panel.history = []
-                panel.lastMessage = ""
-                panel.followTail = true
-                composer.clear()
-                review.close()
-            }
+            if (panel.assistant.authorized)
+                return
+            undoDialog.close()
+            if (panel.lastMessage.length === 0)
+                return
+            panel.history = []
+            panel.lastMessage = ""
+            panel.followTail = true
+            composer.clear()
+            review.close()
         }
     }
 
@@ -85,6 +88,49 @@ Rectangle {
     PhotoConversationReview {
         id: review
         assistant: panel.assistant
+    }
+
+    ShadowDialog {
+        id: undoDialog
+        objectName: "codexUndoBatchDialog"
+        property string batchId
+        property string description
+        anchors.centerIn: parent
+        width: Math.min(460, parent.width - 40)
+        title: qsTr("Undo this AI batch?")
+        onOpened: cancelUndo.forceActiveFocus()
+        onAccepted: panel.assistant.undoOrganization(batchId)
+
+        contentItem: Label {
+            text: undoDialog.description
+            textFormat: Text.PlainText
+            color: Theme.textSecondary
+            wrapMode: Text.WordWrap
+        }
+
+        footer: DialogButtonBox {
+            alignment: Qt.AlignRight
+            spacing: 8
+            leftPadding: undoDialog.leftPadding
+            rightPadding: undoDialog.rightPadding
+            bottomPadding: Theme.panelPadding
+            background: Item {}
+
+            ShadowButton {
+                id: cancelUndo
+                variant: ShadowButton.Ghost
+                text: qsTr("Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            ShadowButton {
+                objectName: "codexConfirmUndoBatch"
+                text: qsTr("Undo batch")
+                variant: ShadowButton.Primary
+                enabled: panel.idle && undoDialog.batchId === panel.assistant.undoBatchId
+                    && panel.assistant.authorized
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
     }
 
     Rectangle {
@@ -323,7 +369,7 @@ Rectangle {
         }
 
         RowLayout {
-            visible: activityText.text.length > 0 || resultAlbumButton.visible
+            visible: activityText.text.length > 0 || !panel.idle
             Layout.fillWidth: true
             spacing: 5
 
@@ -344,9 +390,14 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
+        }
+
+        RowLayout {
+            visible: panel.assistant.resultAlbumId.length > 0 || panel.assistant.undoBatchId.length > 0
+            Layout.fillWidth: true
+            spacing: 6
 
             ShadowButton {
-                id: resultAlbumButton
                 objectName: "photoConversationOpenResultAlbum"
                 visible: panel.assistant.resultAlbumId.length > 0
                 enabled: !panel.assistant.applying
@@ -355,6 +406,20 @@ Rectangle {
                 text: qsTr("Open result album")
                 onClicked: panel.resultAlbumRequested(panel.assistant.resultAlbumId)
             }
+            ShadowButton {
+                objectName: "codexUndoBatch"
+                visible: panel.assistant.undoBatchId.length > 0
+                enabled: panel.idle && panel.assistant.authorized
+                compact: true
+                variant: ShadowButton.Ghost
+                text: qsTr("Undo last AI batch…")
+                onClicked: {
+                    undoDialog.batchId = panel.assistant.undoBatchId
+                    undoDialog.description = panel.assistant.undoBatchDescription()
+                    undoDialog.open()
+                }
+            }
+            Item { Layout.fillWidth: true }
         }
 
         Frame {

@@ -6,7 +6,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use shadow_domain::{CollectionId, EntityId, PhotoId};
 
-use crate::{Catalog, CatalogError};
+use crate::{Catalog, CatalogError, row_codec::read_id};
 
 use super::{
     AlbumKind, AlbumRecord, LibraryPhotoCursor, LibraryPhotoFilter, LibraryPhotoPage,
@@ -119,6 +119,48 @@ impl Catalog {
             ])?;
         }
         Ok(album)
+    }
+
+    /// Removes only the exact album produced by a batch. The caller holds the same write
+    /// transaction for the comparison, deletion, and reversal of the photo decisions.
+    pub(crate) fn remove_unchanged_review_album(
+        connection: &Connection,
+        original: &AlbumRecord,
+        photo_ids: &[PhotoId],
+    ) -> Result<bool, CatalogError> {
+        let key = original.id.as_bytes().as_slice();
+        let album = connection
+            .query_row(
+                "SELECT id, kind, name, query_json, created_at_ms, updated_at_ms
+                 FROM library_albums WHERE id = ?1",
+                [key],
+                read_album,
+            )
+            .optional()?;
+        if album.as_ref() != Some(original) {
+            return Ok(false);
+        }
+        let mut statement = connection.prepare_cached(
+            "SELECT photo_id, added_at_ms, sort_key FROM library_album_memberships
+             WHERE album_id = ?1 ORDER BY sort_key, photo_id",
+        )?;
+        let mut rows = statement.query([key])?;
+        for (index, photo_id) in photo_ids.iter().enumerate() {
+            let Some(row) = rows.next()? else {
+                return Ok(false);
+            };
+            if read_id::<PhotoId>(row, 0)? != *photo_id
+                || row.get::<_, i64>(1)? != original.created_at_ms
+                || usize::try_from(row.get::<_, i64>(2)?).ok() != Some(index)
+            {
+                return Ok(false);
+            }
+        }
+        if rows.next()?.is_some() {
+            return Ok(false);
+        }
+        drop(rows);
+        Ok(connection.execute("DELETE FROM library_albums WHERE id = ?1", [key])? == 1)
     }
 
     /// Creates a smart album from the current, strict v1 query contract.

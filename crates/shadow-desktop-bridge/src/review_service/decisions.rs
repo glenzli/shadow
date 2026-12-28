@@ -1,7 +1,9 @@
 //! Durable human Review decision mutations and ABI projection.
 
-use anyhow::{Context, Result as AnyResult, bail};
-use shadow_catalog::{CatalogError, ReviewAlbumSnapshot};
+use anyhow::{Context, Result as AnyResult, anyhow, bail};
+use shadow_catalog::{
+    CatalogError, ReviewAlbumSnapshot, ReviewBatchReceipt, ReviewBatchUndoResult,
+};
 use shadow_domain::{
     MAX_PHOTO_RATING, NewPhotoDecisionEvent, PhotoDecisionEvent, PhotoDecisionOrigin,
     PhotoDecisionState, PhotoFlag, PhotoId,
@@ -11,6 +13,13 @@ use uuid::Uuid;
 use crate::{ffi, wall_clock::current_time_ms};
 
 use super::ReviewService;
+
+#[derive(Debug)]
+pub(super) struct SavedBatchUndo {
+    id: String,
+    receipt: ReviewBatchReceipt,
+    album_members: Vec<PhotoId>,
+}
 
 impl ReviewService {
     pub(crate) fn photo_decision_state(
@@ -42,6 +51,7 @@ impl ReviewService {
         decisions: &[ffi::FfiReviewBatchDecision],
         album_name: &str,
         album_photo_ids: Vec<String>,
+        record_undo: bool,
     ) -> AnyResult<ffi::FfiReviewBatchReceipt> {
         let now_ms = current_time_ms()?;
         let events = decisions
@@ -74,17 +84,88 @@ impl ReviewService {
                     .collect::<AnyResult<Vec<_>>>()?,
             })
         };
+        let mut undo_slot = if record_undo && (!events.is_empty() || album.is_some()) {
+            Some(
+                self.batch_undo
+                    .lock()
+                    .map_err(|_| anyhow!("Review batch undo state unavailable"))?,
+            )
+        } else {
+            None
+        };
+        let album_members = match (&undo_slot, &album) {
+            (Some(_), Some(album)) => album.photo_ids.clone(),
+            _ => Vec::new(),
+        };
         let receipt = self.catalog.apply_review_batch(events, album, now_ms)?;
-        Ok(ffi::FfiReviewBatchReceipt {
+        let undo_id = if undo_slot.is_some() {
+            Uuid::now_v7().to_string()
+        } else {
+            String::new()
+        };
+        let result = ffi::FfiReviewBatchReceipt {
             decisions: receipt
                 .decisions
-                .into_iter()
+                .iter()
+                .cloned()
                 .map(ffi_photo_decision_receipt)
                 .collect(),
             album_id: receipt
                 .album
+                .as_ref()
                 .map(|album| album.id.to_string())
                 .unwrap_or_default(),
+            undo_id: undo_id.clone(),
+        };
+        if let Some(slot) = undo_slot.as_mut() {
+            **slot = Some(SavedBatchUndo {
+                id: undo_id,
+                receipt,
+                album_members,
+            });
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn undo_photo_batch(
+        &self,
+        undo_id: &str,
+    ) -> AnyResult<ffi::FfiReviewBatchUndoReceipt> {
+        use ffi::FfiReviewBatchUndoStatus as Status;
+
+        let mut slot = self
+            .batch_undo
+            .lock()
+            .map_err(|_| anyhow!("Review batch undo state unavailable"))?;
+        let Some(batch) = slot.as_ref().filter(|batch| batch.id == undo_id) else {
+            return Ok(ffi::FfiReviewBatchUndoReceipt {
+                status: Status::Unavailable,
+                decisions: Vec::new(),
+                album_removed: false,
+            });
+        };
+        let reversed = self.catalog.undo_review_batch(
+            batch.receipt.clone(),
+            batch.album_members.clone(),
+            current_time_ms()?,
+        )?;
+        let (status, decisions, album_removed) = match reversed {
+            ReviewBatchUndoResult::Undone(events) => {
+                (Status::Undone, events, batch.receipt.album.is_some())
+            }
+            ReviewBatchUndoResult::DecisionsChanged => {
+                (Status::DecisionsChanged, Vec::new(), false)
+            }
+            ReviewBatchUndoResult::AlbumChanged => (Status::AlbumChanged, Vec::new(), false),
+        };
+        *slot = None;
+        Ok(ffi::FfiReviewBatchUndoReceipt {
+            status,
+            decisions: decisions
+                .into_iter()
+                .map(ffi_photo_decision_receipt)
+                .collect(),
+            album_removed,
         })
     }
 

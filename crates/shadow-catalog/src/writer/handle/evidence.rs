@@ -9,6 +9,7 @@ use shadow_domain::{NewPhotoDecisionEvent, PhotoDecisionEvent, PhotoDecisionStat
 
 use crate::{
     CatalogError, FeedbackPage, PhotoDecisionPage, ReviewAlbumSnapshot, ReviewBatchReceipt,
+    ReviewBatchUndoResult,
 };
 
 use super::super::{
@@ -55,6 +56,23 @@ impl CatalogHandle {
         self.request(|response| {
             Message::Decision(DecisionMessage::ApplyBatch(
                 decisions, album, now_ms, response,
+            ))
+        })
+    }
+
+    /// Atomically reverses the exact batch receipt and its unchanged optional album.
+    pub fn undo_review_batch(
+        &self,
+        receipt: ReviewBatchReceipt,
+        album_members: Vec<PhotoId>,
+        now_ms: i64,
+    ) -> Result<ReviewBatchUndoResult, CatalogError> {
+        self.request(|response| {
+            Message::Decision(DecisionMessage::UndoBatch(
+                receipt,
+                album_members,
+                now_ms,
+                response,
             ))
         })
     }

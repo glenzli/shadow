@@ -45,6 +45,7 @@ pub use cache_artifact::{
 pub use catalog::{Catalog, CatalogStats};
 pub use decision::{
     MAX_PHOTO_DECISION_PAGE_SIZE, PhotoDecisionPage, ReviewAlbumSnapshot, ReviewBatchReceipt,
+    ReviewBatchUndoResult,
 };
 pub use decode_snapshot::{
     DecodeSnapshotRecord, RecordDecodeSnapshot, RecordDecodeSnapshotStatus,

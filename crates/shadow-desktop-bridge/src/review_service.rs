@@ -10,7 +10,7 @@
 //! [`visual_handles`] for signed durable/session grid authorization shared by
 //! Review and Library.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::Result as AnyResult;
 use shadow_catalog::CatalogHandle;
@@ -42,6 +42,7 @@ pub(crate) struct ReviewService {
     loader: CachedArtifactLoader,
     visual_handles: visual_handles::SignedVisualHandles,
     comparison: comparison::ReviewComparisonSession,
+    batch_undo: Mutex<Option<decisions::SavedBatchUndo>>,
 }
 
 impl ReviewService {
@@ -59,6 +60,7 @@ impl ReviewService {
             loader,
             visual_handles,
             comparison,
+            batch_undo: Mutex::new(None),
         }
     }
 

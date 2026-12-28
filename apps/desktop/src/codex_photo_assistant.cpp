@@ -185,6 +185,12 @@ CodexPhotoAssistant::CodexPhotoAssistant(
         this,
         &CodexPhotoAssistant::finishOrganization
     );
+    connect(
+        &undo_organization_,
+        &QFutureWatcherBase::finished,
+        this,
+        &CodexPhotoAssistant::finishUndoOrganization
+    );
     connect(&save_, &QFutureWatcherBase::finished, this, &CodexPhotoAssistant::finishSave);
     connect(
         &review_,
@@ -307,7 +313,10 @@ QString CodexPhotoAssistant::albumName() const {
     return album_name_;
 }
 QString CodexPhotoAssistant::resultAlbumId() const {
-    return result_album_id_;
+    return accepted_batch_.album_id;
+}
+QString CodexPhotoAssistant::undoBatchId() const {
+    return accepted_batch_.undo_id;
 }
 QString CodexPhotoAssistant::worksetName() const {
     return workset_.name;
@@ -478,7 +487,7 @@ void CodexPhotoAssistant::invalidateGrant() {
     has_review_context_ = false;
     drafts_.clear();
     decisions_changed_this_turn_.clear();
-    result_album_id_.clear();
+    accepted_batch_ = {};
     resetOrganization();
     reply_.clear();
     model_.clear();
@@ -1010,7 +1019,8 @@ void CodexPhotoAssistant::acceptOrganization() {
                 try {
                     if (!std::ranges::all_of(sources, sameSource))
                         return {};
-                    return {.receipt = backend->applyReviewBatch(decisions, name, members)};
+                    return {.receipt = backend->applyReviewBatch(
+                                decisions, name, members, /*record_undo=*/true)};
                 } catch (const std::exception&) {
                     // The catalog checks expected heads atomically, including edits from another
                     // window and changes that arrive while this worker is starting.
@@ -1036,18 +1046,17 @@ void CodexPhotoAssistant::acceptOrganization() {
 void CodexPhotoAssistant::finishOrganization() {
     applying_batch_ = false;
     const auto result = organization_.result();
-    if (result.receipt) {
-        for (const auto& decision : result.receipt->decisions)
-            updateObservedDecision(decision);
-        if (!result.receipt->album_id.isEmpty())
-            review_.refreshLibraryAlbums();
-        if (!result.receipt->decisions.isEmpty())
-            emit photosChanged();
-    }
+    if (result.receipt)
+        publishReviewBatch(result.receipt->decisions, !result.receipt->album_id.isEmpty());
     if (save_grant_ == grant_) {
         if (result.receipt) {
+            accepted_batch_ = {
+                .album_id = result.receipt->album_id,
+                .album_name = album_name_,
+                .undo_id = result.receipt->undo_id,
+                .decision_count = static_cast<int>(result.receipt->decisions.size()),
+            };
             resetOrganization();
-            result_album_id_ = result.receipt->album_id;
             status_ = tr("Reviewed batch saved.");
         } else {
             for (const auto& decision : result.conflicting_decisions)
@@ -1063,6 +1072,87 @@ void CodexPhotoAssistant::finishOrganization() {
         }
     }
     emit changed();
+}
+
+QString CodexPhotoAssistant::undoBatchDescription() const {
+    QStringList changes;
+    if (accepted_batch_.decision_count == 1)
+        changes.append(tr("Restore the previous flag and stars on 1 photo."));
+    else if (accepted_batch_.decision_count > 1)
+        changes.append(tr("Restore the previous flags and stars on %1 photos.")
+                           .arg(accepted_batch_.decision_count));
+    if (!accepted_batch_.album_id.isEmpty())
+        changes.append(
+            tr("Remove the virtual result album “%1”.").arg(accepted_batch_.album_name)
+        );
+    return changes.join(QLatin1Char('\n'));
+}
+
+void CodexPhotoAssistant::undoOrganization(const QString& batch_id) {
+    if (!authorized_ || !allow_organization_ || busy_ || applying() || batch_id.isEmpty()
+        || batch_id != accepted_batch_.undo_id)
+        return;
+    applying_batch_ = true;
+    save_grant_ = grant_;
+    status_ = tr("Undoing the reviewed batch…");
+    undo_organization_.setFuture(QtConcurrent::run(
+        &workers_, [backend = backend_, batch_id]() -> BackendReviewBatchUndoReceipt {
+            try {
+                return backend->undoReviewBatch(batch_id);
+            } catch (const std::exception&) {
+                return {};
+            }
+        }
+    ));
+    emit changed();
+}
+
+void CodexPhotoAssistant::finishUndoOrganization() {
+    using Status = BackendReviewBatchUndoStatus;
+    applying_batch_ = false;
+    const auto result = undo_organization_.result();
+    if (result.status == Status::Undone)
+        publishReviewBatch(result.decisions, result.album_removed);
+    if (save_grant_ == grant_) {
+        if (result.status != Status::Failed)
+            accepted_batch_.undo_id.clear();
+        switch (result.status) {
+        case Status::Undone:
+            accepted_batch_ = {};
+            status_ = tr("Reviewed batch undone.");
+            break;
+        case Status::DecisionsChanged:
+            status_ = tr("Undo blocked. A flag or rating changed after this batch was saved.");
+            break;
+        case Status::AlbumChanged:
+            status_ = tr("Undo blocked. The result album changed after this batch was saved.");
+            break;
+        case Status::Unavailable:
+            status_ = tr("This batch is no longer available to undo.");
+            break;
+        case Status::Failed:
+            status_ = tr("Could not undo the batch. Try again.");
+            break;
+        }
+    }
+    emit changed();
+}
+
+void CodexPhotoAssistant::publishReviewBatch(
+    const QVector<BackendReviewDecisionState>& decisions,
+    const bool album_changed
+) {
+    bool draft_changed = false;
+    for (const auto& decision : decisions) {
+        if (updateObservedDecision(decision))
+            draft_changed = true;
+    }
+    if (draft_changed)
+        emit organizationChanged();
+    if (album_changed)
+        review_.refreshLibraryAlbums();
+    if (!decisions.isEmpty())
+        emit photosChanged();
 }
 
 void CodexPhotoAssistant::acceptGrade(const QString& key) {

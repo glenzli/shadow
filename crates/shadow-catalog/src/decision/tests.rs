@@ -120,6 +120,156 @@ fn reviewed_batch_rolls_back_album_and_every_decision_on_conflict() {
     }
 }
 
+fn undo_batch_fixture() -> (Catalog, ReviewBatchReceipt, [PhotoId; 2], AlbumRecord) {
+    let (mut catalog, first) = catalog_with_decision("before-batch");
+    let second = register_photo(&mut catalog, 2);
+    let workset = catalog
+        .create_library_album(crate::AlbumKind::Manual, "Original workset", None, 100)
+        .expect("create separate workset");
+    catalog
+        .add_photo_to_album(workset.id, first, 0, 100)
+        .expect("add initial workset member");
+    let album = ReviewAlbumSnapshot {
+        name: "Shortlist".into(),
+        photo_ids: vec![first, second],
+    };
+    let before = catalog
+        .photo_decision_state(first)
+        .expect("initial decision");
+    let receipt = catalog
+        .apply_review_batch(
+            &[
+                request("first-ai", first, before, PhotoFlag::Rejected, 0),
+                request(
+                    "second-ai",
+                    second,
+                    PhotoDecisionState::default(),
+                    PhotoFlag::Picked,
+                    5,
+                ),
+            ],
+            Some(&album),
+            200,
+        )
+        .expect("apply reviewed batch");
+    (catalog, receipt, [first, second], workset)
+}
+
+#[test]
+fn review_batch_undo_appends_inverse_events_and_removes_only_its_album() {
+    let (mut catalog, receipt, members, workset) = undo_batch_fixture();
+    let ReviewBatchUndoResult::Undone(inverses) = catalog
+        .undo_review_batch(&receipt, &members, 300)
+        .expect("undo unchanged batch")
+    else {
+        panic!("unchanged batch must undo");
+    };
+    assert_eq!(inverses.len(), 2);
+    for (original, inverse) in receipt.decisions.iter().zip(&inverses) {
+        assert_eq!(inverse.before_head_sequence, original.sequence);
+        assert_eq!(inverse.after_flag, original.before_flag);
+        assert_eq!(inverse.after_rating, original.before_rating);
+        assert_eq!(inverse.origin, PhotoDecisionOrigin::Human);
+        assert!(inverse.sequence > original.sequence);
+        let history = catalog
+            .photo_decision_events_after(original.photo_id, 0, 10)
+            .expect("immutable decision history");
+        assert!(history.events.contains(original));
+        assert_eq!(history.events.last(), Some(inverse));
+    }
+    let remaining = catalog.library_albums().expect("remaining albums");
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, workset.id);
+    assert_eq!(catalog.albums_for_photo(members[0]).unwrap(), remaining);
+    assert!(catalog.albums_for_photo(members[1]).unwrap().is_empty());
+}
+
+#[test]
+fn review_batch_undo_later_decision_rolls_back_other_inverses_and_album_removal() {
+    let (mut catalog, receipt, members, _) = undo_batch_fixture();
+    let original = &receipt.decisions[1];
+    let manual = catalog
+        .append_photo_decision_event(&request(
+            "later-manual",
+            original.photo_id,
+            original.after_state().expect("forward decision"),
+            PhotoFlag::Unflagged,
+            2,
+        ))
+        .expect("manual decision");
+    assert!(matches!(
+        catalog.undo_review_batch(&receipt, &members, 300).unwrap(),
+        ReviewBatchUndoResult::DecisionsChanged
+    ));
+    assert_eq!(
+        catalog.photo_decision_state(members[0]).unwrap(),
+        receipt.decisions[0].after_state().unwrap()
+    );
+    assert_eq!(
+        catalog.photo_decision_state(members[1]).unwrap(),
+        manual.after_state().unwrap()
+    );
+    let restored_by_hand = catalog
+        .append_photo_decision_event(&request(
+            "later-manual-restored",
+            original.photo_id,
+            manual.after_state().unwrap(),
+            original.after_flag,
+            original.after_rating,
+        ))
+        .expect("restore the saved values with a new human decision");
+    assert!(matches!(
+        catalog.undo_review_batch(&receipt, &members, 301).unwrap(),
+        ReviewBatchUndoResult::DecisionsChanged
+    ));
+    assert_eq!(
+        catalog.photo_decision_state(members[1]).unwrap(),
+        restored_by_hand.after_state().unwrap()
+    );
+    assert!(
+        catalog
+            .library_albums()
+            .unwrap()
+            .contains(receipt.album.as_ref().unwrap())
+    );
+}
+
+#[test]
+fn review_batch_undo_rejects_changes_to_the_persisted_result_album() {
+    for edit in ["rename", "remove", "replace_membership"] {
+        let (mut catalog, receipt, members, _) = undo_batch_fixture();
+        let original = receipt.album.as_ref().expect("result album");
+        if edit == "rename" {
+            catalog
+                .rename_library_album(original.id, "Edited", 201)
+                .unwrap();
+            catalog
+                .rename_library_album(original.id, &original.name, 202)
+                .unwrap();
+        } else {
+            catalog
+                .remove_photo_from_album(original.id, members[1])
+                .unwrap();
+            if edit == "replace_membership" {
+                catalog
+                    .add_photo_to_album(original.id, members[1], 1, 201)
+                    .unwrap();
+            }
+        }
+        assert!(matches!(
+            catalog.undo_review_batch(&receipt, &members, 300).unwrap(),
+            ReviewBatchUndoResult::AlbumChanged
+        ));
+        assert_eq!(catalog.library_albums().unwrap().len(), 2);
+        for decision in &receipt.decisions {
+            assert_eq!(
+                catalog.photo_decision_state(decision.photo_id).unwrap(),
+                decision.after_state().unwrap()
+            );
+        }
+    }
+}
+
 #[test]
 fn initial_state_is_implicit_and_flag_rating_transitions_preserve_each_other() {
     let mut catalog = Catalog::open_in_memory().expect("open catalog");

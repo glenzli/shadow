@@ -9,6 +9,7 @@ use shadow_domain::{NewPhotoDecisionEvent, PhotoDecisionEvent, PhotoDecisionStat
 
 use crate::{
     CatalogError, FeedbackPage, PhotoDecisionPage, ReviewAlbumSnapshot, ReviewBatchReceipt,
+    ReviewBatchUndoResult,
 };
 
 pub(in crate::writer) enum DecisionMessage {
@@ -25,6 +26,12 @@ pub(in crate::writer) enum DecisionMessage {
         Option<ReviewAlbumSnapshot>,
         i64,
         SyncSender<Result<ReviewBatchReceipt, CatalogError>>,
+    ),
+    UndoBatch(
+        ReviewBatchReceipt,
+        Vec<PhotoId>,
+        i64,
+        SyncSender<Result<ReviewBatchUndoResult, CatalogError>>,
     ),
     EventsAfter(
         PhotoId,

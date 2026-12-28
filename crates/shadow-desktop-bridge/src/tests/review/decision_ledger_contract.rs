@@ -194,6 +194,91 @@ fn review_decision_undo_appends_and_state_survives_reopen() {
 }
 
 #[test]
+fn review_batch_undo_accepts_only_the_latest_confirmed_receipt_once() {
+    use ffi::{FfiDecisionFlag as Flag, FfiReviewBatchUndoStatus as Status};
+
+    let (root, session, left, right) = test_feedback_session();
+    let stage = |photo_id: &str, album_name: &str| {
+        session
+            .apply_review_photo_batch(
+                &[ffi::FfiReviewBatchDecision {
+                    photo_id: photo_id.to_owned(),
+                    expected_head_sequence: 0,
+                    before_flag: Flag::Unflagged,
+                    before_rating: 0,
+                    after_flag: Flag::Picked,
+                    after_rating: 3,
+                }],
+                album_name,
+                vec![photo_id.to_owned()],
+                true,
+            )
+            .expect("confirm independent AI batch")
+    };
+    let previous = stage(&left.photo_id, "First result album");
+    let last = stage(&right.photo_id, "Latest result album");
+    let workset = session
+        .apply_review_photo_batch(&[], "Working set", vec![right.photo_id.clone()], false)
+        .expect("save a workset without creating an undo receipt");
+    assert!(workset.undo_id.is_empty());
+    assert!(
+        session
+            .undo_review_photo_batch(&previous.undo_id)
+            .unwrap()
+            .status
+            == Status::Unavailable
+    );
+    let reversed = session
+        .undo_review_photo_batch(&last.undo_id)
+        .expect("undo latest batch");
+    assert!(reversed.status == Status::Undone);
+    assert!(reversed.album_removed);
+    assert_eq!(reversed.decisions.len(), 1);
+    assert_eq!(reversed.decisions[0].photo_id, right.photo_id);
+    assert!(
+        session
+            .undo_review_photo_batch(&last.undo_id)
+            .unwrap()
+            .status
+            == Status::Unavailable
+    );
+    assert_eq!(
+        session
+            .review_photo_decision_state(&left.photo_id)
+            .unwrap()
+            .rating,
+        3
+    );
+    assert_eq!(
+        session
+            .review_photo_decision_state(&right.photo_id)
+            .unwrap()
+            .rating,
+        0
+    );
+    let albums = session.catalog.library_albums().unwrap();
+    assert_eq!(albums.len(), 2);
+    assert!(
+        albums
+            .iter()
+            .any(|album| album.id.to_string() == previous.album_id)
+    );
+    assert!(
+        albums
+            .iter()
+            .any(|album| album.id.to_string() == workset.album_id)
+    );
+    assert!(
+        albums
+            .iter()
+            .all(|album| album.id.to_string() != last.album_id)
+    );
+
+    drop(session);
+    std::fs::remove_dir_all(root).expect("remove batch undo fixture");
+}
+
+#[test]
 fn concurrent_review_decision_cas_has_exactly_one_winner() {
     let (root, session, left, _) = test_feedback_session();
     let session: Arc<DesktopSession> = Arc::from(session);

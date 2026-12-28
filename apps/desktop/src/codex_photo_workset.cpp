@@ -176,7 +176,8 @@ Prepared prepare(DesktopBackend& backend, Request request) {
             for (const auto& entry : result.photos)
                 members.append(entry.decision.photo_id);
             result.album_created =
-                !backend.applyReviewBatch({}, result.name, members).album_id.isEmpty();
+                !backend.applyReviewBatch({}, result.name, members, /*record_undo=*/false)
+                     .album_id.isEmpty();
         }
         return result;
     } catch (const std::exception&) {
