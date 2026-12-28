@@ -6,9 +6,10 @@ import QtQuick.Controls
 // One-photo review with a horizontal filmstrip. It consumes the same filtered
 // model as the grid, so filtering and curation state stay identical across
 // both browsing presentations.
-Item {
+FocusScope {
     id: root
     objectName: "reviewSinglePreview"
+    focus: visible
 
     required property var review
     required property var model
@@ -20,6 +21,9 @@ Item {
     property int pendingForwardSteps: 0
     property bool measureNavigation: false
     property var navigationTiming: null
+    property int deferredMovesCompleted: 0
+    property int opposingMovePairs: 0
+    readonly property bool selectionPreviewReady: heroImage.imageReady
     signal browsingAnchorChanged()
 
     function browsingEntries() {
@@ -40,8 +44,9 @@ Item {
                 || controller.loadingMore || controller.comparisonBusy
                 || controller.decisionBusy)
             return
-        if (!force && filmstrip.contentX + filmstrip.width
-                < filmstrip.contentWidth - 252)
+        // Keep one screen in reserve when the user is culling near the loaded boundary.
+        if (!force && filmstrip.contentX - filmstrip.originX + 2 * filmstrip.width
+                < filmstrip.contentWidth)
             return
         // One automatic request per loaded count bounds retries when a page
         // fails or contains no photos admitted by the client-side filter.
@@ -64,35 +69,28 @@ Item {
         if (model.indexOfPhoto(pendingForwardPhotoId,
                 pendingForwardRepresentationId) < 0)
             return
+        const controller = review.controller
         const layout = review.justifiedReviewLayout
-        let photoId = pendingForwardPhotoId
-        let representationId = pendingForwardRepresentationId
-        const anchor = layout.navigationTarget(photoId, representationId, 0, 0)
-        if (!anchor || String(anchor.photoId || "") !== photoId
-                || String(anchor.representationId || "") !== representationId)
-            return
-        let steps = pendingForwardSteps
-        let lastTarget = null
-        while (steps > 0) {
-            const target = layout.navigationTarget(photoId, representationId, 1, 0)
-            if (!target || !target.photoId)
-                break
-            lastTarget = target
-            photoId = String(target.photoId)
-            representationId = String(target.representationId)
-            --steps
-        }
-        if (lastTarget) {
-            // Publish just the final reachable selection, even when several photos arrived together.
-            const controller = review.controller
-            if (steps === 0 || (!controller.hasMore && !controller.loadingMore && !controller.scanning)) {
+        // Catalog admission can settle before the layout's queued projection sees the page.
+        const atEnd = !controller.hasMore && !controller.loadingMore
+            && !controller.scanning && !controller.refreshing
+            && !layout.navigationProjectionPending()
+        const lastTarget = layout.forwardNavigationTarget(
+            pendingForwardPhotoId, pendingForwardRepresentationId, pendingForwardSteps)
+        if (lastTarget && lastTarget.photoId) {
+            const steps = pendingForwardSteps - lastTarget.stepsReached
+            if (measureNavigation)
+                deferredMovesCompleted += lastTarget.stepsReached
+            if (steps === 0 || atEnd) {
                 clearPendingForward()
             } else {
                 pendingForwardSteps = steps
-                pendingForwardPhotoId = photoId
-                pendingForwardRepresentationId = representationId
+                pendingForwardPhotoId = String(lastTarget.photoId)
+                pendingForwardRepresentationId = String(lastTarget.representationId)
             }
             review.selectAdjacentPhoto(lastTarget)
+        } else if (atEnd) {
+            clearPendingForward()
         }
         if (pendingForwardSteps > 0 && filmstrip.count !== lastPageRequestCount)
             maybeLoadMore(true)
@@ -155,6 +153,8 @@ Item {
         if (pendingForwardSteps > 0) {
             if (controller.hasMore || controller.loadingMore || controller.scanning) {
                 if (direction < 0) {
+                    if (measureNavigation)
+                        ++opposingMovePairs
                     if (--pendingForwardSteps === 0)
                         clearPendingForward()
                 } else {
@@ -342,7 +342,7 @@ Item {
             clip: true
             cacheBuffer: 560
             model: root.model
-            focus: root.visible
+            focus: true
             keyNavigationEnabled: false
             highlightRangeMode: ListView.NoHighlightRange
             ScrollBar.horizontal: ScrollBar {
@@ -652,9 +652,18 @@ Item {
             if (!root.review.controller.loadingMore)
                 Qt.callLater(root.resumePendingForward)
         }
-        function onHasMoreChanged() { Qt.callLater(root.maybeLoadMore) }
-        function onScanningChanged() { Qt.callLater(root.maybeLoadMore) }
-        function onRefreshingChanged() { Qt.callLater(root.maybeLoadMore) }
+        function onHasMoreChanged() {
+            Qt.callLater(root.resumePendingForward)
+            Qt.callLater(root.maybeLoadMore)
+        }
+        function onScanningChanged() {
+            Qt.callLater(root.resumePendingForward)
+            Qt.callLater(root.maybeLoadMore)
+        }
+        function onRefreshingChanged() {
+            Qt.callLater(root.resumePendingForward)
+            Qt.callLater(root.maybeLoadMore)
+        }
         function onBusyChanged() { Qt.callLater(root.maybeLoadMore) }
         function onComparisonStateChanged() { Qt.callLater(root.maybeLoadMore) }
         function onDecisionStateChanged() { Qt.callLater(root.maybeLoadMore) }

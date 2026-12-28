@@ -20,7 +20,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 namespace DesktopSmoke {
 namespace {
@@ -69,11 +72,28 @@ bool set_checked(QQuickWindow& window, const QString& name, bool checked) {
         return false;
     if (item->property("checked").toBool() == checked)
         return true;
-    if (!item->isEnabled() || !QMetaObject::invokeMethod(item, "click", Qt::DirectConnection))
+    if (!click(window, name))
         return false;
     item = visible_control(window.contentItem(), name);
     return item && item->property("checked").toBool() == checked;
 }
+
+qint64 steady_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+// This opt-in smoke probe reports while the GUI is still delayed, so a
+// process sampler can capture the live stack rather than the next idle tick.
+struct DeliveryStallState final {
+    std::atomic<qint64> ui_tick{0};
+    std::atomic<qint64> render_tick{0};
+    std::atomic<const char*> ui_phase{"import"};
+    std::atomic<const char*> render_phase{"idle"};
+    std::atomic<bool> armed{false};
+    std::atomic<bool> window_active{false};
+    std::atomic<bool> window_exposed{false};
+};
 
 class ReferenceDelivery final : public QObject {
   public:
@@ -101,6 +121,8 @@ class ReferenceDelivery final : public QObject {
         }
         connect(exporter_, &ExportController::exportFinished, this, &ReferenceDelivery::delivered);
         connect(&tick_, &QTimer::timeout, this, &ReferenceDelivery::measureTick);
+        if (qEnvironmentVariableIsSet("SHADOW_REFERENCE_STALL_PROBE"))
+            startStallProbe();
         timer_.start();
         tick_.start(30);
     }
@@ -148,6 +170,7 @@ class ReferenceDelivery final : public QObject {
     bool decide();
     bool decided() const;
     void measureTick();
+    void startStallProbe();
     void step(qint64 now);
     void delivered(
         int completed,
@@ -167,6 +190,8 @@ class ReferenceDelivery final : public QObject {
     ExportController* exporter_;
     QTimer tick_;
     QElapsedTimer timer_;
+    std::shared_ptr<DeliveryStallState> stall_state_;
+    std::jthread stall_probe_;
     Stage stage_ = Stage::Import;
     Stage previous_tick_stage_ = Stage::Import;
     Stage longest_tick_gap_stage_ = Stage::Import;
@@ -228,9 +253,56 @@ bool ReferenceDelivery::decided() const {
     return false;
 }
 
+void ReferenceDelivery::startStallProbe() {
+    stall_state_ = std::make_shared<DeliveryStallState>();
+    const auto phase = [state = stall_state_](const char* name) {
+        state->render_phase.store(name);
+        state->render_tick.store(steady_ms());
+    };
+    connect(&window_, &QQuickWindow::beforeSynchronizing, this,
+            [phase] { phase("synchronizing"); }, Qt::DirectConnection);
+    connect(&window_, &QQuickWindow::afterSynchronizing, this,
+            [phase] { phase("synchronized"); }, Qt::DirectConnection);
+    connect(&window_, &QQuickWindow::beforeRendering, this,
+            [phase] { phase("rendering"); }, Qt::DirectConnection);
+    connect(&window_, &QQuickWindow::afterRendering, this,
+            [phase] { phase("rendered"); }, Qt::DirectConnection);
+    connect(&window_, &QQuickWindow::frameSwapped, this,
+            [phase] { phase("presented"); }, Qt::DirectConnection);
+    stall_probe_ = std::jthread([state = stall_state_](std::stop_token stop) {
+        qint64 reported_tick = 0;
+        int reports = 0;
+        while (!stop.stop_requested() && reports < 8) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(24));
+            if (!state->armed.load())
+                continue;
+            const auto tick = state->ui_tick.load();
+            const auto now = steady_ms();
+            if (tick == 0 || tick == reported_tick || now - tick < 180)
+                continue;
+            reported_tick = tick;
+            ++reports;
+            const auto render_tick = state->render_tick.load();
+            qInfo().noquote() << "SHADOW_REFERENCE_STALL_BEGIN"
+                              << "stage=" << state->ui_phase.load() << "gap_ms=" << now - tick
+                              << "render=" << state->render_phase.load()
+                              << "render_age_ms=" << (render_tick == 0 ? -1 : now - render_tick)
+                              << "window_active=" << state->window_active.load()
+                              << "window_exposed=" << state->window_exposed.load();
+        }
+    });
+}
+
 void ReferenceDelivery::measureTick() {
     const auto now = timer_.elapsed();
     const auto current_stage = stage_;
+    if (stall_state_) {
+        stall_state_->ui_tick.store(steady_ms());
+        stall_state_->ui_phase.store(stageName(current_stage));
+        stall_state_->window_active.store(window_.isActive());
+        stall_state_->window_exposed.store(window_.isExposed());
+        stall_state_->armed.store(current_stage >= Stage::OpenReference);
+    }
     if (last_tick_ != 0) {
         const auto gap = now - last_tick_;
         const auto phase = QString::fromLatin1(stageName(current_stage));

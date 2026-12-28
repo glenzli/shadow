@@ -20,6 +20,7 @@ Rectangle {
     property bool gridDetailReady: false
     readonly property int quickThumbnailEdge: 128
     readonly property real displayPixelRatio: Screen.devicePixelRatio
+    readonly property bool filmstripPreviewReady: singlePhotoPreview.selectionPreviewReady
 
     function scheduleBrowsingWindow() {
         if (!browsingWindowUpdate.running)

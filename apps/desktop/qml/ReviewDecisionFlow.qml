@@ -10,14 +10,19 @@ QtObject {
     required property var selection
     required property var navigationModel
     property bool autoAdvance: false
+    property bool keyboardPreviewReady: true
     property var pending: null
-    property var keyboardFlags: []
-    readonly property bool canQueueKeyboardFlag: keyboardFlags.length < 64
+    property var keyboardDecisions: []
+    property var waitingForPreview: []
+    readonly property bool canQueueKeyboardDecision: keyboardDecisions.length + waitingForPreview.length < 64
     signal advanceRequested(var target)
 
     onAutoAdvanceChanged: cancel()
+    onKeyboardPreviewReadyChanged: if (keyboardPreviewReady) Qt.callLater(releasePreviewDecisions)
 
     function cancel() { pending = null }
+
+    function discardPreviewDecisions() { waitingForPreview = [] }
 
     function prepare() {
         cancel()
@@ -38,30 +43,56 @@ QtObject {
     }
 
     function submitKeyboardFlag(flag) {
-        if (!canQueueKeyboardFlag || selection.selectedPhotoId.length === 0)
-            return
-        keyboardFlags = keyboardFlags.concat([{
-            photoId: selection.selectedPhotoId,
-            representationId: selection.selectedRepresentationId,
-            flag: flag
-        }])
-        drainKeyboardFlags()
+        submitKeyboardDecision(flag, null)
     }
 
-    function drainKeyboardFlags() {
-        if (controller.decisionBusy || controller.comparisonBusy || keyboardFlags.length === 0)
+    function submitKeyboardRating(rating) {
+        submitKeyboardDecision(null, rating)
+    }
+
+    function submitKeyboardDecision(flag, rating) {
+        if (!canQueueKeyboardDecision || selection.selectedPhotoId.length === 0)
             return
-        const intent = keyboardFlags[0]
-        keyboardFlags = keyboardFlags.slice(1)
+        const intent = {
+            photoId: selection.selectedPhotoId,
+            representationId: selection.selectedRepresentationId,
+            flag: flag,
+            rating: rating
+        }
+        if (!keyboardPreviewReady || waitingForPreview.length > 0) {
+            waitingForPreview = waitingForPreview.concat([intent])
+            releasePreviewDecisions()
+            return
+        }
+        keyboardDecisions = keyboardDecisions.concat([intent])
+        drainKeyboardDecisions()
+    }
+
+    function releasePreviewDecisions() {
+        if (!keyboardPreviewReady || waitingForPreview.length === 0)
+            return
+        keyboardDecisions = keyboardDecisions.concat(waitingForPreview)
+        discardPreviewDecisions()
+        drainKeyboardDecisions()
+    }
+
+    function drainKeyboardDecisions() {
+        if (controller.decisionBusy || controller.comparisonBusy || keyboardDecisions.length === 0)
+            return
+        const intent = keyboardDecisions[0]
+        keyboardDecisions = keyboardDecisions.slice(1)
         if (intent.photoId === selection.selectedPhotoId
                 && intent.representationId === selection.selectedRepresentationId)
             prepare()
         else
             cancel()
-        controller.setPhotoFlag(intent.photoId, intent.flag)
+        if (intent.flag !== null)
+            controller.setPhotoFlag(intent.photoId, intent.flag)
+        else
+            controller.setPhotoRating(intent.photoId, intent.rating)
         Qt.callLater(clearIfIdle)
         if (!controller.decisionBusy)
-            Qt.callLater(drainKeyboardFlags)
+            Qt.callLater(drainKeyboardDecisions)
     }
 
     function setRating(rating) {
@@ -91,16 +122,16 @@ QtObject {
         function onDecisionCommitted(photoId) { flow.committed(photoId) }
         function onDecisionStateChanged() {
             Qt.callLater(flow.clearIfIdle)
-            Qt.callLater(flow.drainKeyboardFlags)
+            Qt.callLater(flow.drainKeyboardDecisions)
         }
-        function onComparisonStateChanged() { Qt.callLater(flow.drainKeyboardFlags) }
-        function onFiltersChanged() { flow.cancel() }
-        function onLibraryOrderChanged() { flow.cancel() }
-        function onLibraryAlbumChanged() { flow.cancel() }
+        function onComparisonStateChanged() { Qt.callLater(flow.drainKeyboardDecisions) }
+        function onFiltersChanged() { flow.cancel(); flow.discardPreviewDecisions() }
+        function onLibraryOrderChanged() { flow.cancel(); flow.discardPreviewDecisions() }
+        function onLibraryAlbumChanged() { flow.cancel(); flow.discardPreviewDecisions() }
     }
     property Connections selectionChanges: Connections {
         target: flow.selection
-        function onSelectedPhotoIdChanged() { flow.cancel() }
-        function onSelectedRepresentationIdChanged() { flow.cancel() }
+        function onSelectedPhotoIdChanged() { flow.cancel(); flow.discardPreviewDecisions() }
+        function onSelectedRepresentationIdChanged() { flow.cancel(); flow.discardPreviewDecisions() }
     }
 }

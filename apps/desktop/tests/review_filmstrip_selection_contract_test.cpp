@@ -504,6 +504,7 @@ ReviewSinglePreview {
         source.replace(page, 6);
         review->setProperty("selectedPhotoId", QStringLiteral("page-1"));
         check(selection_visible(), "page-boundary selection was not visible");
+        root->setProperty("measureNavigation", true);
         controller->setProperty("hasMore", true);
         QMetaObject::invokeMethod(root.get(), "forceGalleryFocus");
         QTest::keyClick(&window, Qt::Key_Right);
@@ -545,6 +546,9 @@ ReviewSinglePreview {
                       << target.value(QStringLiteral("photoId")).toString().toStdString() << '\n';
         }
         check(advanced, "queued right arrows did not advance after the next page arrived");
+        check(root->property("deferredMovesCompleted").toInt() == 3
+                  && root->property("opposingMovePairs").toInt() == 1,
+              "the filmstrip did not account for the deferred and reversed inputs");
         check(selection_visible(), "next-page photo was not revealed in the filmstrip");
         check(
             controller->property("loadCount").toInt() == 1,

@@ -18,6 +18,13 @@ add_dependencies(shadow-export-task-runner-test shadow-desktop-rust-build)
 add_test(NAME shadow-desktop-export-task-runner COMMAND shadow-export-task-runner-test)
 set_tests_properties(shadow-desktop-export-task-runner PROPERTIES LABELS "desktop;export;profiles" TIMEOUT 30)
 
+add_executable(shadow-codex-photo-coverage-test tests/codex_photo_coverage_test.cpp)
+target_compile_features(shadow-codex-photo-coverage-test PRIVATE cxx_std_20)
+target_include_directories(shadow-codex-photo-coverage-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(shadow-codex-photo-coverage-test PRIVATE Qt6::Core)
+add_test(NAME shadow-desktop-codex-photo-coverage COMMAND shadow-codex-photo-coverage-test)
+set_tests_properties(shadow-desktop-codex-photo-coverage PROPERTIES LABELS "desktop;ai" TIMEOUT 30)
+
 add_executable(shadow-storage-profile-registry-test
     tests/storage_profile_registry_test.cpp src/storage_profile.cpp src/storage_profile_registry.cpp)
 target_compile_features(shadow-storage-profile-registry-test PRIVATE cxx_std_20)

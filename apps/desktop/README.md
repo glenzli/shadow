@@ -229,14 +229,17 @@ browse. It expires after 15 minutes, when you close the conversation, or when yo
 In chat you can ask the AI to compare previews, propose flags and star ratings, or gather a
 shortlist into a result album. The review dialog shows the result album, other marks, and the
 full draft. Applying the batch saves the flags, ratings, and album together and offers a direct
-link to the result album in Review. The composer reports how many requested previews are still
-unavailable. You can also try an exposure, contrast, and saturation adjustment layer. An accepted
-grade saves a named Recipe version.
+link to the result album in Review. The composer counts unviewed photos and unavailable previews
+separately. **Review remaining** and **Retry previews** continue the same chat with just the
+corresponding photos from its grant. Photo aliases stay stable, and earlier proposed marks and
+album members remain in the combined draft for review. You can also try an exposure, contrast,
+and saturation adjustment layer. An accepted grade saves a named Recipe version.
 
 [`PhotoConversation.qml`](qml/PhotoConversation.qml) owns the transcript and composer. Its
 scope and review dialogs own their respective confirmation steps.
 [`codex_photo_workset.*`](src/codex_photo_workset.hpp) owns local set preparation and contact
-sheets. [`codex_photo_session.*`](src/codex_photo_session.hpp) owns process and protocol
+sheets. [`codex_photo_coverage.hpp`](src/codex_photo_coverage.hpp) owns grant coverage and frozen
+follow-up pagination. [`codex_photo_session.*`](src/codex_photo_session.hpp) owns process and protocol
 isolation. [`codex_photo_assistant.*`](src/codex_photo_assistant.hpp) coordinates consent,
 preview delivery, and confirmation. Shadow verifies session isolation before sharing previews.
 
@@ -1135,9 +1138,11 @@ Review presentation keeps the workspace focused on selection and orchestration:
   [`qml/ReviewSinglePreview.qml`](qml/ReviewSinglePreview.qml) own grid-card and filmstrip
   geometry. Filmstrip selection resolves against `ReviewFilterModel` identities, independently of
   delegate residency, and restores visibility after view, filter, or ordering changes while keeping
-  pointer-selected cards stationary. Near the loaded end it requests one more Catalog page;
-  forward arrows at the boundary accumulate until photos arrive, and reversing cancels pending
-  steps. Changing scope or selecting another photo clears that intent.
+  pointer-selected cards stationary. It keeps one screen in reserve by requesting another Catalog
+  page near the loaded end. Forward arrows at the boundary accumulate until photos arrive, then
+  resolve to the last reachable photo in one layout lookup. Reversing cancels pending steps.
+  Changing scope or selecting another photo clears that intent. The filmstrip keeps its keyboard
+  focus within its own presentation when switching between the photo canvas and its controls.
   [`qml/ReviewPreviewViewport.qml`](qml/ReviewPreviewViewport.qml) owns the filmstrip
   and ordinary comparison's display-only zoom, pan, and selection reset, reusing the Precision
   view transform and gesture components. Comparison optionally links magnification and normalized
@@ -1254,6 +1259,8 @@ admission, background execution, preset persistence, and backend publication:
   The export activity dialog offers a Retry action per recoverable output and a batch action for
   failed outputs. The retry worker claims those item identities with their frozen Recipe and
   preset. Completed items and their output receipts stay published while the requested items run.
+  [`src/export_controller.cpp`](src/export_controller.cpp) coalesces worker progress pending
+  delivery to the UI. The worker's finished report still publishes the final counts and receipts.
 
 `DesktopBackend` composes that export component with the shared session but does not forward its
 workflow operations. [`tests/backend_export_contract_test.cpp`](tests/backend_export_contract_test.cpp)
@@ -1324,6 +1331,8 @@ Review presentation keeps the workspace as the composition and compatibility sur
 - [`qml/ReviewDecisionFlow.qml`](qml/ReviewDecisionFlow.qml) owns optional next-photo navigation
   after a confirmed rating or flag. It freezes an adjacent target before the write and cancels
   on selection, scope, ordering, or workspace changes. Failure refreshes and undo never advance.
+  A keyboard flag or rating in the filmstrip waits for its photo's preview. Navigating away
+  before that preview arrives discards the waiting shortcut.
   Review exposes causal decision undo independently of whether a photo remains selected.
 - [`qml/ReviewComparisonState.qml`](qml/ReviewComparisonState.qml) and
   [`qml/ReviewComparisonView.qml`](qml/ReviewComparisonView.qml) own ordinary non-mutating 1:1
@@ -1840,10 +1849,13 @@ steps and verifies four committed picks. When the wheel stops short, the workloa
 full-viewport position separately. An inactive test window uses the visible Pick button.
 
 `SHADOW_DESKTOP_CULLING_BURST_SMOKE=1` selects the [rapid navigation workload](src/desktop_smoke/culling_burst.cpp).
-It records wheel reversals, the ready-card fraction after full-viewport steps, requested and
-delivered arrow cadence, the final frame, and exact committed marks during import.
+It records wheel reversals, the ready-card fraction after full-viewport steps, immediate and
+page-delayed arrow cadence, the final frame, and exact committed marks during import.
 The import receipt includes the longest GUI polling interval through the terminal refresh,
 covering pauses that fall outside the individual wheel-response samples.
+
+With the reference-to-delivery smoke, `SHADOW_REFERENCE_STALL_PROBE=1` emits a bounded live event
+for a long GUI polling gap with window exposure, focus, and the last Qt scene graph phase.
 
 With at least one configured, populated remote mirror, `SHADOW_DESKTOP_REMOTE_LIBRARY_SMOKE=1`
 checks the packaged All Photos badge, remote rows in the gallery, and restoration through the

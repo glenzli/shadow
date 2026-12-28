@@ -480,6 +480,41 @@ QVariantMap JustifiedReviewLayoutModel::navigationTarget(
     return result;
 }
 
+QVariantMap JustifiedReviewLayoutModel::forwardNavigationTarget(
+    const QString& photo_id, const QString& representation_id, int steps
+) const {
+    const auto position = item_positions_.value(photo_id + QChar{0x001f} + representation_id);
+    const int anchor_row = absoluteRow(position);
+    if (steps <= 0 || anchor_row < 0)
+        return {};
+    int reached = 0;
+    int target_row = anchor_row;
+    int column = position.column;
+    for (int row = anchor_row; row < rows_.size() && reached < steps; ++row) {
+        const int first_column = row == anchor_row ? position.column + 1 : 0;
+        const int available = static_cast<int>(rows_.at(row).items.size()) - first_column;
+        if (available <= 0)
+            continue;
+        const int advance = std::min(steps - reached, available);
+        reached += advance;
+        target_row = row;
+        column = first_column + advance - 1;
+    }
+    if (reached == 0)
+        return {};
+    QVariantMap target = materializeItem(
+        rows_.at(target_row).items.at(column).toMap(),
+        source_model_ ? source_model_->roleNames() : QHash<int, QByteArray>{}
+    );
+    target.insert(QStringLiteral("layoutRow"), target_row);
+    target.insert(QStringLiteral("stepsReached"), reached);
+    return target;
+}
+
+bool JustifiedReviewLayoutModel::navigationProjectionPending() const noexcept {
+    return full_rebuild_pending_ || append_pending_;
+}
+
 JustifiedReviewLayoutModel::ProjectionRoles
 JustifiedReviewLayoutModel::projectionRoles(const QHash<int, QByteArray>& roles) {
     return {

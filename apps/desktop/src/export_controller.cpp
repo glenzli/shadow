@@ -16,10 +16,25 @@
 #include <algorithm>
 #include <initializer_list>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
 namespace {
+
+struct ExportProgressUpdate final {
+    int completed;
+    int failed;
+    int current;
+    int total;
+    QString title;
+};
+
+struct PendingExportProgress final {
+    std::mutex mutex;
+    std::optional<ExportProgressUpdate> latest;
+};
 
 [[nodiscard]] int checked_export_count(const qsizetype count) {
     if (count < 0 || count > std::numeric_limits<int>::max()) {
@@ -185,17 +200,33 @@ ExportProgressReporter ExportController::beginTask(LocalizedUiMessage status, co
     const auto generation = ++export_generation_;
     // The destructor waits for the worker. The generation rejects progress
     // messages already posted by an older run when a new one starts.
-    return [this, generation](
+    return [this, generation, progress = std::make_shared<PendingExportProgress>()](
         const int completed,
         const int failed,
         const int current,
         const int total,
         const QString& current_title
     ) {
+        {
+            std::lock_guard hold(progress->mutex);
+            const bool delivery_pending = progress->latest.has_value();
+            progress->latest = ExportProgressUpdate{completed, failed, current, total, current_title};
+            // An export can report several results while the UI is busy. Keep
+            // one delivery queued and let it publish the latest progress.
+            if (delivery_pending)
+                return;
+        }
         QMetaObject::invokeMethod(
             this,
-            [this, generation, completed, failed, current, total, current_title] {
-                applyProgress(generation, completed, failed, current, total, current_title);
+            [this, generation, progress] {
+                std::optional<ExportProgressUpdate> update;
+                {
+                    std::lock_guard hold(progress->mutex);
+                    update = std::exchange(progress->latest, std::nullopt);
+                }
+                if (update)
+                    applyProgress(generation, update->completed, update->failed, update->current,
+                                  update->total, update->title);
             },
             Qt::QueuedConnection
         );
@@ -480,6 +511,8 @@ void ExportController::applyProgress(
     if (!busy() || generation != export_generation_) {
         return;
     }
+    const bool counts_changed = completed_count_ != completed || failed_count_ != failed
+                                || current_count_ != current || total_count_ != total;
     completed_count_ = completed;
     failed_count_ = failed;
     current_count_ = current;
@@ -490,7 +523,8 @@ void ExportController::applyProgress(
             {current, total, current_title}
         ));
     }
-    emit progressChanged();
+    if (counts_changed)
+        emit progressChanged();
 }
 
 void ExportController::setStatusMessage(LocalizedUiMessage status) {

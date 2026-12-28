@@ -23,11 +23,13 @@ class DecisionFixture final : public QObject {
     QString photo = "a";
     QString representation = "a-raw";
     QStringList sent_flags;
+    QStringList sent_ratings;
     QVariantMap next{{"photoId", "b"}, {"representationId", "b-raw"}};
     Q_INVOKABLE QVariantMap navigationTarget(const QString&, const QString&, int, int) {
         return next;
     }
-    Q_INVOKABLE void setPhotoRating(const QString& id, int) {
+    Q_INVOKABLE void setPhotoRating(const QString& id, int rating) {
+        sent_ratings.append(id + QLatin1Char('/') + QString::number(rating));
         start(id);
     }
     Q_INVOKABLE void setPhotoFlag(const QString& id, const QString& flag) {
@@ -154,6 +156,29 @@ int main(int argc, char** argv) {
     require(fixture.sent_flags == QStringList{"a/picked", "b/rejected", "c/unflagged"}, "the third flag preserves its source photo");
     fixture.finish(true);
     require(advances.size() == 2, "queued marks do not redirect later navigation");
+
+    fixture.sent_flags.clear();
+    fixture.sent_ratings.clear();
+    flow->setProperty("keyboardPreviewReady", false);
+    invoke(flow.get(), "submitKeyboardFlag", "picked");
+    invoke(flow.get(), "submitKeyboardRating", 4);
+    require(fixture.sent_flags.isEmpty() && fixture.sent_ratings.isEmpty(),
+            "a selected photo cannot be marked from a keyboard before its preview appears");
+    flow->setProperty("keyboardPreviewReady", true);
+    QCoreApplication::processEvents();
+    require(fixture.sent_flags == QStringList{"d/picked"}, "the visible photo receives its flag");
+    fixture.finish(true);
+    require(fixture.sent_ratings == QStringList{"d/4"}, "the visible photo also receives its queued rating");
+    fixture.finish(true);
+
+    flow->setProperty("keyboardPreviewReady", false);
+    invoke(flow.get(), "submitKeyboardFlag", "rejected");
+    fixture.photo = "e";
+    emit fixture.selectedPhotoIdChanged();
+    flow->setProperty("keyboardPreviewReady", true);
+    QCoreApplication::processEvents();
+    require(fixture.sent_flags == QStringList{"d/picked"},
+            "moving past a photo before its preview appears drops its deferred flag");
     std::cout << "Packaged Review decision flow boundaries passed\n";
     return EXIT_SUCCESS;
 }

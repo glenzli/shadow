@@ -198,6 +198,7 @@ CodexPhotoAssistant::CodexPhotoAssistant(
         }
     });
     connect(&session_, &CodexPhotoSession::finished, this, [this] {
+        coverage_.fullTurn();
         busy_ = false;
         status_.clear();
         emit changed();
@@ -261,10 +262,13 @@ int CodexPhotoAssistant::unavailableCount() const noexcept {
     return workset_.unavailable;
 }
 int CodexPhotoAssistant::sharedPhotoCount() const noexcept {
-    return static_cast<int>(shared_.size());
+    return coverage_.sharedCount();
 }
 int CodexPhotoAssistant::unavailablePreviewCount() const noexcept {
-    return static_cast<int>(unavailable_previews_.size());
+    return coverage_.unavailableCount();
+}
+int CodexPhotoAssistant::unviewedPhotoCount() const noexcept {
+    return coverage_.unviewedCount(photoCount());
 }
 int CodexPhotoAssistant::deniedRequests() const noexcept {
     return denied_;
@@ -398,6 +402,29 @@ void CodexPhotoAssistant::ask(const QString& prompt) {
     if (!authorized_ || busy_ || applying() || prompt.trimmed().isEmpty()
         || prompt.size() > maximum_prompt)
         return;
+    coverage_.fullTurn();
+    has_review_context_ = true;
+    beginTurn(prompt.trimmed());
+}
+
+bool CodexPhotoAssistant::continueReview(bool retry_unavailable) {
+    if (!authorized_ || busy_ || applying() || !has_review_context_
+        || !coverage_.beginFollowup(photoCount(), retry_unavailable))
+        return false;
+    const auto task = retry_unavailable
+        ? QStringLiteral("Retry only the photos whose previews were unavailable.")
+        : QStringLiteral("Continue only with the photos whose previews have not been requested yet.");
+    beginTurn(task + QStringLiteral(
+        " Use shadow_list to find this turn's aliases and shadow_contact_sheet to see them."
+        " Use shadow_preview to retry individual missing previews. Continue my previous review"
+        " instructions on photos whose previews you can see. Preserve all prior drafts and append"
+        " to any existing result-album draft under its current name. Report any still missing."
+        " Reply in the language of my original review instructions."
+    ));
+    return authorized_ && busy_;
+}
+
+void CodexPhotoAssistant::beginTurn(const QString& prompt) {
     reply_.clear();
     busy_ = true;
     status_ = model_.isEmpty() ? tr("Connecting to the AI service…")
@@ -407,7 +434,7 @@ void CodexPhotoAssistant::ask(const QString& prompt) {
     session_.run(
         tools(allow_organization_, allow_grading_),
         QString::fromUtf8(instructions),
-        prompt.trimmed()
+        prompt
     );
 }
 
@@ -422,8 +449,8 @@ void CodexPhotoAssistant::invalidateGrant() {
             (void)backend_->cancelEditPreviewRequest(render_token_);
     }
     render_queue_.clear();
-    shared_.clear();
-    unavailable_previews_.clear();
+    coverage_.reset();
+    has_review_context_ = false;
     drafts_.clear();
     result_album_id_.clear();
     resetOrganization();
@@ -447,7 +474,8 @@ int CodexPhotoAssistant::photoIndex(const QString& key) const {
         return -1;
     bool parsed = false;
     const auto number = QStringView(key).sliced(1).toInt(&parsed);
-    if (!parsed || number < 1 || number > photoCount() || key != alias(number - 1))
+    if (!parsed || number < 1 || !coverage_.allows(number - 1, photoCount())
+        || key != alias(number - 1))
         return -1;
     return number - 1;
 }
@@ -469,17 +497,20 @@ void CodexPhotoAssistant::handleTool(const CodexPhotoSession::Call& call) {
         listPhotos(call);
     } else if (call.tool == "shadow_contact_sheet") {
         const auto offset = call.arguments["offset"].toInt(-1);
-        if (offset < 0 || call.arguments.size() != 1)
+        if (offset < 0 || call.arguments.size() != 1) {
             replyError(call, "invalid_arguments");
-        else if (offset >= photoCount())
+            return;
+        }
+        auto indices = coverage_.page(offset, sheet_limit, photoCount());
+        if (indices.isEmpty())
             replyError(call, "out_of_scope");
         else
-            queueRender({call, offset, std::min(sheet_limit, photoCount() - offset), std::nullopt});
+            queueRender({.call = call, .index = offset, .sheet_indices = std::move(indices)});
     } else if (call.tool == "shadow_preview") {
         if (call.arguments.size() != 1 || !call.arguments["photo"].isString())
             replyError(call, "invalid_arguments");
         else
-            queueRender({call, photoIndex(call.arguments["photo"].toString()), 0, std::nullopt});
+            queueRender({.call = call, .index = photoIndex(call.arguments["photo"].toString())});
     } else if (
         call.tool == "shadow_stage_marks" || call.tool == "shadow_stage_album"
         || call.tool == "shadow_clear_batch"
@@ -519,13 +550,13 @@ void CodexPhotoAssistant::listPhotos(const CodexPhotoSession::Call& call) {
         replyError(call, "invalid_arguments");
         return;
     }
-    if (offset >= photoCount()) {
+    const auto indices = coverage_.page(offset, list_limit, photoCount());
+    if (indices.isEmpty()) {
         replyError(call, "out_of_scope");
         return;
     }
     QJsonArray rows;
-    const int end = offset + std::min(list_limit, photoCount() - offset);
-    for (int index = offset; index < end; ++index) {
+    for (const int index : indices) {
         const auto& decision = workset_.photos[index].decision;
         rows.append(
             QJsonObject{
@@ -535,16 +566,18 @@ void CodexPhotoAssistant::listPhotos(const CodexPhotoSession::Call& call) {
             }
         );
     }
-    session_.respond(
-        call,
-        {
-            {"photos", rows},
-            {"total", photoCount()},
-            {"next_offset", end < photoCount() ? QJsonValue(end) : QJsonValue(QJsonValue::Null)},
-            {"organization", allow_organization_},
-            {"grading", allow_grading_},
-        }
-    );
+    const int total = coverage_.turnCount(photoCount());
+    const int end = offset + static_cast<int>(indices.size());
+    QJsonObject response{
+        {"photos", rows},
+        {"total", total},
+        {"next_offset", end < total ? QJsonValue(end) : QJsonValue(QJsonValue::Null)},
+        {"organization", allow_organization_},
+        {"grading", allow_grading_},
+    };
+    if (coverage_.restricted() && !album_name_.isEmpty())
+        response.insert("existing_album_draft", album_name_);
+    session_.respond(call, response);
 }
 
 void CodexPhotoAssistant::stageOrganization(const CodexPhotoSession::Call& call) {
@@ -554,6 +587,10 @@ void CodexPhotoAssistant::stageOrganization(const CodexPhotoSession::Call& call)
     }
     const auto& data = call.arguments;
     if (call.tool == "shadow_clear_batch" && data.isEmpty()) {
+        if (coverage_.restricted()) {
+            replyError(call, "action_not_authorized");
+            return;
+        }
         resetOrganization();
         session_.respond(call, {{"cleared", true}});
         emit changed();
@@ -571,11 +608,19 @@ void CodexPhotoAssistant::stageOrganization(const CodexPhotoSession::Call& call)
             replyError(call, "out_of_scope");
             return;
         }
+        if (coverage_.restricted() && !coverage_.shared(index)) {
+            replyError(call, "preview_photo_first");
+            return;
+        }
         selected.insert(index);
     }
     if (call.tool == "shadow_stage_album") {
         const auto name = data["name"].toString().trimmed();
         const bool append = data["append"].toBool();
+        if (coverage_.restricted() && !album_name_.isEmpty() && !append) {
+            replyError(call, "action_not_authorized");
+            return;
+        }
         if (!validAlbumName(name) || !data["append"].isBool()
             || (append && !album_name_.isEmpty() && name != album_name_)) {
             replyError(call, "invalid_arguments");
@@ -646,19 +691,23 @@ void CodexPhotoAssistant::startRender() {
         if (!session_.awaiting(job.call))
             continue;
         render_grant_ = grant_;
-        render_token_ = job.count == 0 ? backend_->beginEditPreviewRequest() : 0;
+        const bool is_sheet = !job.sheet_indices.isEmpty();
+        render_token_ = is_sheet ? 0 : backend_->beginEditPreviewRequest();
         render_cancelled_ = std::make_shared<std::atomic_bool>(false);
         rendering_ = job;
-        if (job.count > 0) {
+        if (is_sheet) {
+            QVector<codex_workset::SheetEntry> entries;
+            entries.reserve(job.sheet_indices.size());
+            for (const int index : job.sheet_indices)
+                entries.append(codex_workset::SheetEntry{index, workset_.photos[index]});
             preview_.setFuture(
                 QtConcurrent::run(
                     &workers_,
                     [backend = backend_,
-                     entries = workset_.photos.sliced(job.index, job.count),
-                     offset = job.index,
+                     entries = std::move(entries),
                      cancelled = render_cancelled_] {
                         auto sheet =
-                            codex_workset::contactSheet(*backend, entries, offset, *cancelled);
+                            codex_workset::contactSheet(*backend, entries, *cancelled);
                         if (sheet.jpeg.isEmpty())
                             return RenderResult{.error = "sheet_unavailable_use_shadow_preview"};
                         return RenderResult{
@@ -748,23 +797,21 @@ void CodexPhotoAssistant::finishRender() {
         return;
     }
     bool grade_changed = false;
-    if (!result.error.isEmpty() && job->count == 0) {
-        if (!job->adjustment && !shared_.contains(job->index))
-            unavailable_previews_.insert(job->index);
+    if (!result.error.isEmpty() && job->sheet_indices.isEmpty()) {
+        if (!job->adjustment)
+            coverage_.unavailable(job->index);
         replyError(job->call, result.error);
-    } else if (job->count > 0) {
+    } else if (!job->sheet_indices.isEmpty()) {
         QJsonArray pictured;
         QJsonArray unavailable;
-        const int end = job->index + job->count;
-        for (int index = job->index; index < end; ++index) {
+        const int end = job->index + static_cast<int>(job->sheet_indices.size());
+        for (const int index : job->sheet_indices) {
             if (result.pictured.contains(index) && !result.jpeg.isEmpty()) {
                 pictured.append(alias(index));
-                shared_.insert(index);
-                unavailable_previews_.remove(index);
+                coverage_.presented(index);
             } else {
                 unavailable.append(alias(index));
-                if (!shared_.contains(index))
-                    unavailable_previews_.insert(index);
+                coverage_.unavailable(index);
             }
         }
         session_.respond(
@@ -773,7 +820,7 @@ void CodexPhotoAssistant::finishRender() {
                 {"pictured", pictured},
                 {"unavailable", unavailable},
                 {"next_offset",
-                 end < photoCount() ? QJsonValue(end) : QJsonValue(QJsonValue::Null)},
+                 end < coverage_.turnCount(photoCount()) ? QJsonValue(end) : QJsonValue(QJsonValue::Null)},
             },
             result.jpeg
         );
@@ -809,8 +856,7 @@ void CodexPhotoAssistant::finishRender() {
             it->grade = std::move(result.grade);
             grade_changed = true;
         }
-        shared_.insert(job->index);
-        unavailable_previews_.remove(job->index);
+        coverage_.presented(job->index);
         session_.respond(
             job->call,
             {{"photo", alias(job->index)}, {"draft", job->adjustment.has_value()}},

@@ -53,10 +53,17 @@ Item {
         controller: review.controller
         selection: selectionState
         navigationModel: review.justifiedReviewLayout
+        keyboardPreviewReady: review.visible && (review.galleryPresentation !== ReviewWorkspace.SinglePhotoFilmstrip
+            || gallerySurface.filmstripPreviewReady)
         onAdvanceRequested: target => review.selectPhoto(target, Qt.NoModifier)
     }
     property alias autoAdvanceDecisions: decisionFlow.autoAdvance
-    onVisibleChanged: decisionFlow.cancel()
+    onVisibleChanged: {
+        decisionFlow.cancel()
+        if (!visible)
+            decisionFlow.discardPreviewDecisions()
+    }
+    onGalleryPresentationChanged: decisionFlow.discardPreviewDecisions()
 
     readonly property bool textInputActive: {
         const item = review.Window.window ? review.Window.window.activeFocusItem : null
@@ -215,8 +222,8 @@ Item {
         && !culling.arenaActive
         && !controller.comparisonBusy
     readonly property bool canMutateDecision: admitsDecision && !controller.decisionBusy
-    readonly property bool canQueueKeyboardFlag: admitsDecision
-        && !textInputActive && decisionFlow.canQueueKeyboardFlag
+    readonly property bool canQueueKeyboardDecision: admitsDecision
+        && !textInputActive && decisionFlow.canQueueKeyboardDecision
     // Editing consumes the immutable source identity, not the Library query or
     // generated thumbnail. A row already published by an in-flight import is
     // therefore admissible; EditController owns any later open serialization.
@@ -996,56 +1003,56 @@ Item {
 
     Shortcut {
         sequence: "P"
-        enabled: review.visible && review.canQueueKeyboardFlag
+        enabled: review.visible && review.canQueueKeyboardDecision
         onActivated: decisionFlow.submitKeyboardFlag("picked")
     }
 
     Shortcut {
         sequence: "U"
-        enabled: review.visible && review.canQueueKeyboardFlag
+        enabled: review.visible && review.canQueueKeyboardDecision
         onActivated: decisionFlow.submitKeyboardFlag("unflagged")
     }
 
     Shortcut {
         sequence: "X"
-        enabled: review.visible && review.canQueueKeyboardFlag
+        enabled: review.visible && review.canQueueKeyboardDecision
         onActivated: decisionFlow.submitKeyboardFlag("rejected")
     }
 
     Shortcut {
         sequence: "0"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedRating(0)
+        enabled: review.visible && review.canQueueKeyboardDecision
+        onActivated: decisionFlow.submitKeyboardRating(0)
     }
 
     Shortcut {
         sequence: "1"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedRating(1)
+        enabled: review.visible && review.canQueueKeyboardDecision
+        onActivated: decisionFlow.submitKeyboardRating(1)
     }
 
     Shortcut {
         sequence: "2"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedRating(2)
+        enabled: review.visible && review.canQueueKeyboardDecision
+        onActivated: decisionFlow.submitKeyboardRating(2)
     }
 
     Shortcut {
         sequence: "3"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedRating(3)
+        enabled: review.visible && review.canQueueKeyboardDecision
+        onActivated: decisionFlow.submitKeyboardRating(3)
     }
 
     Shortcut {
         sequence: "4"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedRating(4)
+        enabled: review.visible && review.canQueueKeyboardDecision
+        onActivated: decisionFlow.submitKeyboardRating(4)
     }
 
     Shortcut {
         sequence: "5"
-        enabled: review.visible && review.canMutateDecision && !review.textInputActive
-        onActivated: review.setSelectedRating(5)
+        enabled: review.visible && review.canQueueKeyboardDecision
+        onActivated: decisionFlow.submitKeyboardRating(5)
     }
 
     ReviewPersonBar {

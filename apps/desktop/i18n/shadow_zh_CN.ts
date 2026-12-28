@@ -17992,6 +17992,9 @@ Shadow 会立即显示内嵌预览，随后以本地生成的代理替换。</tr
     <message><source>%1 / %2 characters</source><translation>%1 / %2 个字符</translation></message>
     <message><source>Shared previews: %1 / %2</source><translation>已共享预览：%1 / %2</translation></message>
     <message><source>Photos with unavailable previews: %L1</source><translation>还有 %L1 张照片缺少可共享的预览</translation></message>
+    <message><source>Photos not yet viewed: %L1</source><translation>还有 %L1 张照片尚未查看</translation></message>
+    <message><source>Review remaining</source><translation>继续查看</translation></message>
+    <message><source>Retry previews</source><translation>重试预览</translation></message>
     <message><source>Send</source><translation>发送</translation></message>
     <message><source>You</source><translation>你</translation></message>
     <message><source>AI</source><translation>AI</translation></message>

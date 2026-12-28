@@ -44,6 +44,11 @@ struct Sheet final {
     QList<int> pictured;
 };
 
+struct SheetEntry final {
+    int workset_index;
+    Entry photo;
+};
+
 [[nodiscard]] Prepared prepare(DesktopBackend& backend, Request request);
 [[nodiscard]] bool sameSource(const Entry& entry);
 [[nodiscard]] QString alias(int index);
@@ -51,8 +56,7 @@ struct Sheet final {
 [[nodiscard]] QByteArray shareableJpeg(const QImage& source, int maximum_edge);
 [[nodiscard]] Sheet contactSheet(
     DesktopBackend& backend,
-    const QVector<Entry>& entries,
-    int offset,
+    const QVector<SheetEntry>& entries,
     const std::atomic_bool& cancelled
 );
 

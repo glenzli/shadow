@@ -105,10 +105,10 @@ void key(QQuickWindow& window, Qt::Key code, const QString& text = {}) {
     QCoreApplication::sendEvent(&window, &released);
 }
 
-void mark(QQuickWindow& window) {
+bool mark(QQuickWindow& window) {
     const auto* button = find_visible(window.contentItem(), QStringLiteral("reviewPickButton"));
     if (!button || !button->isEnabled())
-        return;
+        return false;
     const auto position = button->mapToScene(button->boundingRect().center());
     const auto global = window.mapToGlobal(position);
     QMouseEvent pressed(QEvent::MouseButtonPress, position, global,
@@ -117,6 +117,7 @@ void mark(QQuickWindow& window) {
                          Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QCoreApplication::sendEvent(&window, &pressed);
     QCoreApplication::sendEvent(&window, &released);
+    return true;
 }
 
 QJsonObject viewport_sample(qreal y, const GridSample& sample, qint64 elapsed) {
@@ -149,6 +150,8 @@ QJsonObject CullingBurst::metrics() const {
             {QStringLiteral("arrow_interval_ms"), key_interval_ms},
             {QStringLiteral("arrows_sent"), arrow_step_},
             {QStringLiteral("arrows_advanced"), arrows_advanced_},
+            {QStringLiteral("arrows_advanced_after_paging"), deferred_moves_},
+            {QStringLiteral("opposing_intent_pairs"), opposing_move_pairs_},
             {QStringLiteral("arrows_during_import"), arrows_during_import_},
             {QStringLiteral("arrow_handler_ms"), handlers_ms_},
             {QStringLiteral("arrow_dispatch_gap_ms"), arrow_gaps_ms_},
@@ -247,6 +250,7 @@ void CullingBurst::observe(
     }
 
     auto* preview = find_visible(window.contentItem(), QStringLiteral("reviewPreviewViewport"));
+    auto* single = find_visible(window.contentItem(), QStringLiteral("reviewSinglePreview"));
     const auto selected = selection(*workspace);
     if (stage_ == Stage::OpeningPhoto) {
         if (!ready_for(preview, selected)) {
@@ -254,14 +258,50 @@ void CullingBurst::observe(
                 stage_ = Stage::Failed;
             return;
         }
-        preview->forceActiveFocus();
-        if (auto* single = find_visible(window.contentItem(), QStringLiteral("reviewSinglePreview")))
+        if (single) {
+            QMetaObject::invokeMethod(single, "forceGalleryFocus");
             single->setProperty("measureNavigation", true);
+        }
         stage_ = Stage::Keys;
     }
-    if (arrow_step_ > 0 && last_key_ready_ms_ < 0 && selected == last_selection_
-        && ready_for(preview, selected))
+    const auto pending_steps = [&] {
+        return single ? single->property("pendingForwardSteps").toInt() : 0;
+    };
+    const auto read_deferred = [&] {
+        if (!single)
+            return;
+        deferred_moves_ = single->property("deferredMovesCompleted").toInt();
+        opposing_move_pairs_ = single->property("opposingMovePairs").toInt();
+    };
+    read_deferred();
+    if (arrow_step_ > 0 && selected != last_selection_) {
+        last_selection_ = selected;
+        last_key_ready_ms_ = -1;
+    }
+    if (arrow_step_ > 0 && last_key_ready_ms_ < 0
+        && pending_steps() == 0 && ready_for(preview, selected))
         last_key_ready_ms_ = now - last_input_ms_;
+
+    if (mark_waiting_) {
+        // The workload marks the photo the viewer can actually see, even when
+        // one of the preceding arrows had to wait on a page or a preview.
+        if (last_key_ready_ms_ < 0) {
+            if (now - last_input_ms_ > timeout_ms)
+                stage_ = Stage::Failed;
+            return;
+        }
+        const auto marked_photo = workspace->property("selectedPhotoId").toString();
+        if (window.isActive()) {
+            ++keyboard_marks_;
+            key(window, Qt::Key_P, QStringLiteral("p"));
+        } else if (!mark(window)) {
+            if (now - last_input_ms_ > timeout_ms)
+                stage_ = Stage::Failed;
+            return;
+        }
+        requested_marks_.insert(marked_photo);
+        mark_waiting_ = false;
+    }
 
     if (stage_ == Stage::Keys && now >= due_ms_) {
         if (arrow_step_ > 0) {
@@ -269,33 +309,36 @@ void CullingBurst::observe(
             arrow_gaps_ms_.append(now - last_input_ms_);
         }
         const int direction = key_steps.at(static_cast<std::size_t>(arrow_step_));
+        const int before_deferred = deferred_moves_;
+        if (single)
+            single->setProperty("navigationTiming", QVariant::fromValue(QJSValue(QJSValue::NullValue)));
         QElapsedTimer handler;
         handler.start();
         key(window, direction > 0 ? Qt::Key_Right : Qt::Key_Left);
         handlers_ms_.append(handler.elapsed());
-        if (auto* single = find_visible(window.contentItem(), QStringLiteral("reviewSinglePreview"))) {
+        if (single) {
             const auto timed = single->property("navigationTiming").value<QJSValue>().toVariant().toMap();
             if (!timed.isEmpty()) {
                 projections_ms_.append(timed.value(QStringLiteral("projection")).toInt());
                 selections_ms_.append(timed.value(QStringLiteral("selection")).toInt());
             }
-        }
-        last_selection_ = selection(*workspace);
-        arrows_advanced_ += static_cast<int>(!last_selection_.isEmpty() && last_selection_ != selected);
-        arrows_during_import_ += static_cast<int>(scanning);
-        ++arrow_step_;
-        if (std::ranges::find(mark_steps, arrow_step_) != mark_steps.end()) {
-            const auto photo = workspace->property("selectedPhotoId").toString();
-            if (!photo.isEmpty()) {
-                requested_marks_.insert(photo);
-                if (window.isActive()) {
-                    ++keyboard_marks_;
-                    key(window, Qt::Key_P, QStringLiteral("p"));
-                } else {
-                    mark(window);
-                }
+            if (timed.isEmpty() && pending_steps() == 0 && selection(*workspace) == selected) {
+                const auto* focus = window.activeFocusItem();
+                qInfo() << "Culling input did not advance" << "step" << arrow_step_
+                        << "focus" << (focus ? focus->metaObject()->className() : "none")
+                        << "object" << (focus ? focus->objectName() : QString{})
+                        << "active" << window.isActive();
             }
         }
+        read_deferred();
+        last_selection_ = selection(*workspace);
+        arrows_advanced_ += static_cast<int>(
+            !last_selection_.isEmpty() && last_selection_ != selected
+            && deferred_moves_ == before_deferred
+        );
+        arrows_during_import_ += static_cast<int>(scanning);
+        ++arrow_step_;
+        mark_waiting_ = std::ranges::find(mark_steps, arrow_step_) != mark_steps.end();
         last_input_ms_ = now;
         last_key_ready_ms_ = -1;
         due_ms_ = now + key_interval_ms;
@@ -304,16 +347,18 @@ void CullingBurst::observe(
     }
     if (stage_ != Stage::Settled)
         return;
-    const bool complete = last_key_ready_ms_ >= 0 && committed_marks_ == requested_marks_;
+    const bool complete = pending_steps() == 0 && last_key_ready_ms_ >= 0
+                          && committed_marks_ == requested_marks_;
     if (!complete && now - last_input_ms_ < timeout_ms)
         return;
     const auto sent = static_cast<int>(key_steps.size());
-    stage_ = complete && arrows_advanced_ == sent
+    const int accounted = arrows_advanced_ + deferred_moves_ + 2 * opposing_move_pairs_;
+    stage_ = complete && accounted == sent
                 && requested_marks_.size() == static_cast<qsizetype>(mark_steps.size())
                 && scrolled_during_import_ ? Stage::Done : Stage::Failed;
     workspace->setProperty("galleryPresentation", 0);
     if (!passed()) {
-        qWarning() << "Culling burst incomplete" << "arrows" << arrows_advanced_ << "of" << sent
+        qWarning() << "Culling burst incomplete" << "arrows accounted" << accounted << "of" << sent
                    << "marks" << committed_marks_.size() << "of" << requested_marks_.size();
     }
 }

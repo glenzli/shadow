@@ -425,6 +425,7 @@ qt_add_executable(
     src/adjustment_transfer_controller.hpp
     src/codex_photo_assistant.cpp
     src/codex_photo_assistant.hpp
+    src/codex_photo_coverage.hpp
     src/codex_photo_session.cpp
     src/codex_photo_session.hpp
     src/codex_photo_workset.cpp

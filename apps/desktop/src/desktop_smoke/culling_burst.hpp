@@ -35,8 +35,11 @@ class CullingBurst final {
     int viewport_step_ = 0;
     int arrow_step_ = 0;
     int arrows_advanced_ = 0;
+    int deferred_moves_ = 0;
+    int opposing_move_pairs_ = 0;
     int arrows_during_import_ = 0;
     int keyboard_marks_ = 0;
+    bool mark_waiting_ = false;
     bool scrolled_during_import_ = false;
     QString last_selection_;
     QSet<QString> requested_marks_;

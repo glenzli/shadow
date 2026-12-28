@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -26,14 +27,15 @@ constexpr qint64 pointer_interval_ms = 16;
 
 void pointer_event(
     QWindow& window,
+    const QPointingDevice& mouse,
     const QEvent::Type type,
     const QPointF position,
     const qint64 timestamp
 ) {
     const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
     const auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
-    QMouseEvent
-        event(type, position, window.mapToGlobal(position), button, buttons, Qt::NoModifier);
+    QMouseEvent event(type, position, window.mapToGlobal(position), button, buttons,
+                      Qt::NoModifier, &mouse);
     event.setTimestamp(static_cast<quint64>(timestamp));
     QCoreApplication::sendEvent(&window, &event);
 }
@@ -56,6 +58,7 @@ struct WhiteBalanceDrag {
     QPointer<QWindow> window;
     QPointer<QQuickItem> slider_input;
     QPointer<QQuickItem> handle_press;
+    const QPointingDevice* mouse = nullptr;
     QPointF start;
     QPointF target;
     int steps = 0;
@@ -69,7 +72,7 @@ struct WhiteBalanceDrag {
     QString last_generation;
     QList<qint64> visible_ms;
 
-    bool begin(QObject& workspace, const char* name, const qint64 now) {
+    bool begin(QObject& workspace, const char* name, const qint64 now, const QPointingDevice& input) {
         auto* field = workspace.findChild<QQuickItem*>(QString::fromLatin1(name));
         auto* slider =
             field ? field->findChild<QQuickItem*>("shadowAdjustmentSliderInput") : nullptr;
@@ -106,11 +109,12 @@ struct WhiteBalanceDrag {
         start = slider->mapToScene(center);
         target = slider->mapToScene(QPointF(target_x, center.y()));
         window = slider->window();
+        mouse = &input;
         slider_input = slider;
         last_generation = ready_generation(workspace);
         began_ms = now;
         input_ms = now;
-        pointer_event(*window, QEvent::MouseButtonPress, start, now);
+        pointer_event(*window, *mouse, QEvent::MouseButtonPress, start, now);
         for (auto* child : handle->childItems()) {
             if (child->property("pressed").toBool()) {
                 handle_press = child;
@@ -139,7 +143,7 @@ struct WhiteBalanceDrag {
         const auto temperature = editor.foundationWhiteBalanceTemperature();
         const auto tint = editor.foundationWhiteBalanceTint();
         const auto at_camera = editor.foundationWhiteBalanceAtCameraValue();
-        pointer_event(*window, QEvent::MouseMove, position, now);
+        pointer_event(*window, *mouse, QEvent::MouseMove, position, now);
         if (handle_press && handle_release_step < 0 && !handle_press->property("pressed").toBool()) {
             handle_release_step = steps;
         }
@@ -150,7 +154,7 @@ struct WhiteBalanceDrag {
         }
         if (steps == pointer_steps) {
             released_ms = now;
-            pointer_event(*window, QEvent::MouseButtonRelease, position, now);
+            pointer_event(*window, *mouse, QEvent::MouseButtonRelease, position, now);
         }
     }
 };
@@ -167,6 +171,12 @@ void installRawWhiteBalanceSmokeHarness(
         int temperature = 0;
         int tint = 0;
         QString initial_generation;
+        // Keep injected grabs separate from Cocoa's physical pointer and hover events.
+        QPointingDevice mouse{
+            QStringLiteral("Shadow RAW white balance replay"), 0x53485742,
+            QInputDevice::DeviceType::Mouse, QPointingDevice::PointerType::Generic,
+            QInputDevice::Capability::Position, 1, 3
+        };
         WhiteBalanceDrag drag;
         QElapsedTimer lifetime;
     };
@@ -229,7 +239,8 @@ void installRawWhiteBalanceSmokeHarness(
             state->temperature = editor.foundationWhiteBalanceTemperature();
             state->tint = editor.foundationWhiteBalanceTint();
             state->initial_generation = ready_generation(*workspace);
-            if (!state->drag.begin(*workspace, "foundationWhiteBalanceTemperatureSlider", now)) {
+            if (!state->drag.begin(*workspace, "foundationWhiteBalanceTemperatureSlider", now,
+                                   state->mouse)) {
                 fail("temperature pointer input is unavailable");
                 return;
             }
@@ -266,7 +277,8 @@ void installRawWhiteBalanceSmokeHarness(
         }
         if (state->stage == 1) {
             state->drag = {};
-            if (!state->drag.begin(*workspace, "foundationWhiteBalanceTintSlider", now)) {
+            if (!state->drag.begin(*workspace, "foundationWhiteBalanceTintSlider", now,
+                                   state->mouse)) {
                 fail("tint pointer input is unavailable");
                 return;
             }
@@ -280,8 +292,8 @@ void installRawWhiteBalanceSmokeHarness(
                 return;
             }
             const auto center = reset->mapToScene(reset->boundingRect().center());
-            pointer_event(*reset->window(), QEvent::MouseButtonPress, center, now);
-            pointer_event(*reset->window(), QEvent::MouseButtonRelease, center, now);
+            pointer_event(*reset->window(), state->mouse, QEvent::MouseButtonPress, center, now);
+            pointer_event(*reset->window(), state->mouse, QEvent::MouseButtonRelease, center, now);
             state->stage = 3;
             return;
         }

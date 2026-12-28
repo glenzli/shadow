@@ -231,8 +231,7 @@ QByteArray shareableJpeg(const QImage& source, int maximum_edge) {
 
 Sheet contactSheet(
     DesktopBackend& backend,
-    const QVector<Entry>& entries,
-    int offset,
+    const QVector<SheetEntry>& entries,
     const std::atomic_bool& cancelled
 ) {
     constexpr int columns = 3;
@@ -249,7 +248,8 @@ Sheet contactSheet(
     for (int i = 0; i < entries.size(); ++i) {
         if (cancelled.load())
             return {};
-        const auto raster = tile(backend, entries[i], tile_bounds);
+        const auto& entry = entries[i];
+        const auto raster = tile(backend, entry.photo, tile_bounds);
         if (raster.isNull())
             continue;
         const int x = (i % columns) * width;
@@ -263,9 +263,9 @@ Sheet contactSheet(
         painter.drawText(
             QRect(x, y + tile_bounds.height(), width, height - tile_bounds.height()),
             Qt::AlignCenter,
-            alias(offset + i)
+            alias(entry.workset_index)
         );
-        result.pictured.append(offset + i);
+        result.pictured.append(entry.workset_index);
     }
     painter.end();
     if (!result.pictured.isEmpty() && !cancelled.load())

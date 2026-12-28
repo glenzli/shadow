@@ -93,6 +93,13 @@ class JustifiedReviewLayoutModel final : public QAbstractListModel {
         int vertical_delta
     ) const;
 
+    /// Resolves buffered forward input from an exact existing photo, materializing only
+    /// the last reachable item. The returned step count can be smaller than requested.
+    Q_INVOKABLE QVariantMap forwardNavigationTarget(
+        const QString& photo_id, const QString& representation_id, int steps
+    ) const;
+    Q_INVOKABLE bool navigationProjectionPending() const noexcept;
+
     Q_INVOKABLE QVariantList browsingWindow(int visible_first, int visible_last, int nearby_rows,
                                             bool forward) const;
     Q_INVOKABLE QVariantList browsingNeighbors(const QString& photo_id,

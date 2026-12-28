@@ -1,5 +1,6 @@
 #pragma once
 
+#include "codex_photo_coverage.hpp"
 #include "codex_photo_session.hpp"
 #include "codex_photo_workset.hpp"
 
@@ -25,6 +26,7 @@ class CodexPhotoAssistant final : public QObject {
     Q_PROPERTY(int unavailableCount READ unavailableCount NOTIFY changed)
     Q_PROPERTY(int sharedPhotoCount READ sharedPhotoCount NOTIFY changed)
     Q_PROPERTY(int unavailablePreviewCount READ unavailablePreviewCount NOTIFY changed)
+    Q_PROPERTY(int unviewedPhotoCount READ unviewedPhotoCount NOTIFY changed)
     Q_PROPERTY(int deniedRequests READ deniedRequests NOTIFY changed)
     Q_PROPERTY(int markCount READ markCount NOTIFY changed)
     Q_PROPERTY(int albumCount READ albumCount NOTIFY changed)
@@ -53,6 +55,7 @@ class CodexPhotoAssistant final : public QObject {
     int unavailableCount() const noexcept;
     int sharedPhotoCount() const noexcept;
     int unavailablePreviewCount() const noexcept;
+    int unviewedPhotoCount() const noexcept;
     int deniedRequests() const noexcept;
     int markCount() const noexcept;
     int albumCount() const noexcept;
@@ -73,6 +76,7 @@ class CodexPhotoAssistant final : public QObject {
     Q_INVOKABLE void authorize(bool allow_organization, bool allow_grading);
     Q_INVOKABLE QString worksetTitle(int index) const;
     Q_INVOKABLE void ask(const QString& prompt);
+    Q_INVOKABLE bool continueReview(bool retry_unavailable);
     Q_INVOKABLE void revoke();
     Q_INVOKABLE QVariantList organizationRows() const;
     Q_INVOKABLE void clearOrganization();
@@ -105,7 +109,7 @@ class CodexPhotoAssistant final : public QObject {
     struct RenderJob final {
         CodexPhotoSession::Call call;
         int index;
-        int count = 0;
+        QList<int> sheet_indices;
         std::optional<Adjustment> adjustment;
     };
     struct RenderResult final {
@@ -120,6 +124,7 @@ class CodexPhotoAssistant final : public QObject {
     };
 
     int photoIndex(const QString& key) const;
+    void beginTurn(const QString& prompt);
     void handleTool(const CodexPhotoSession::Call& call);
     void listPhotos(const CodexPhotoSession::Call& call);
     void stageOrganization(const CodexPhotoSession::Call& call);
@@ -155,8 +160,7 @@ class CodexPhotoAssistant final : public QObject {
     std::optional<BackendPhotoEditState> accepting_grade_;
     std::shared_ptr<std::atomic_bool> render_cancelled_;
     codex_workset::Prepared workset_;
-    QSet<int> shared_;
-    QSet<int> unavailable_previews_;
+    codex_workset::PreviewCoverage coverage_;
     QHash<int, EditDraft> drafts_;
     QHash<int, BackendReviewBatchDecision> marks_;
     QSet<int> album_members_;
@@ -167,4 +171,5 @@ class CodexPhotoAssistant final : public QObject {
     int denied_ = 0, grade_index_ = -1;
     bool authorized_ = false, busy_ = false, preparing_ = false, applying_batch_ = false;
     bool allow_organization_ = false, allow_grading_ = false;
+    bool has_review_context_ = false;
 };

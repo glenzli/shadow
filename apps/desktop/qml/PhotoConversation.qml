@@ -13,7 +13,8 @@ Rectangle {
     property string lastMessage: ""
     property var history: []
     property bool followTail: true
-    readonly property bool canSubmit: !assistant.busy && !assistant.preparing && !assistant.applying
+    readonly property bool idle: !assistant.busy && !assistant.preparing && !assistant.applying
+    readonly property bool canSubmit: idle
         && composer.text.trim().length > 0 && composer.text.length <= 8000
     signal closeRequested()
     signal resultAlbumRequested(string albumId)
@@ -44,6 +45,16 @@ Rectangle {
     function scrollToEnd() {
         if (followTail)
             transcript.contentY = Math.max(0, transcript.contentHeight - transcript.height)
+    }
+
+    function continueReview(retryUnavailable, title) {
+        const previousReply = assistant.reply
+        if (!assistant.continueReview(retryUnavailable))
+            return
+        history = history.slice(-11).concat([{ prompt: lastMessage, reply: previousReply }])
+        lastMessage = title
+        followTail = true
+        Qt.callLater(scrollToEnd)
     }
 
     function trackScrollPosition() {
@@ -462,13 +473,46 @@ Rectangle {
                     Layout.fillWidth: true
                 }
 
-                Label {
-                    visible: panel.assistant.authorized && panel.assistant.unavailablePreviewCount > 0
-                    text: qsTr("Photos with unavailable previews: %L1").arg(panel.assistant.unavailablePreviewCount)
-                    color: Theme.warningText
-                    wrapMode: Text.WordWrap
-                    font.pixelSize: Theme.fontMeta
+                RowLayout {
+                    visible: panel.assistant.authorized && panel.assistant.unviewedPhotoCount > 0
                     Layout.fillWidth: true
+                    Label {
+                        text: qsTr("Photos not yet viewed: %L1").arg(panel.assistant.unviewedPhotoCount)
+                        color: Theme.textMuted
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: Theme.fontMeta
+                        Layout.fillWidth: true
+                    }
+                    ShadowButton {
+                        objectName: "photoConversationReviewRemaining"
+                        visible: panel.lastMessage.length > 0
+                        enabled: panel.idle
+                        compact: true
+                        variant: ShadowButton.Ghost
+                        text: qsTr("Review remaining")
+                        onClicked: panel.continueReview(false, text)
+                    }
+                }
+
+                RowLayout {
+                    visible: panel.assistant.authorized && panel.assistant.unavailablePreviewCount > 0
+                    Layout.fillWidth: true
+                    Label {
+                        text: qsTr("Photos with unavailable previews: %L1").arg(panel.assistant.unavailablePreviewCount)
+                        color: Theme.warningText
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: Theme.fontMeta
+                        Layout.fillWidth: true
+                    }
+                    ShadowButton {
+                        objectName: "photoConversationRetryPreviews"
+                        visible: panel.lastMessage.length > 0
+                        enabled: panel.idle
+                        compact: true
+                        variant: ShadowButton.Ghost
+                        text: qsTr("Retry previews")
+                        onClicked: panel.continueReview(true, text)
+                    }
                 }
 
                 ScrollView {
