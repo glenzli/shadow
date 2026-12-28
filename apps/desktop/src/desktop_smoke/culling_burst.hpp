@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 
@@ -39,9 +40,15 @@ class CullingBurst final {
     int opposing_move_pairs_ = 0;
     int arrows_during_import_ = 0;
     int keyboard_marks_ = 0;
+    int stationary_card_samples_ = 0;
+    int stationary_card_replacements_ = 0;
     bool mark_waiting_ = false;
     bool scrolled_during_import_ = false;
     QString last_selection_;
+    QPointer<QQuickItem> observed_card_;
+    QString observed_card_photo_;
+    QString observed_card_representation_;
+    qreal observed_card_scroll_y_ = 0;
     QSet<QString> requested_marks_;
     QSet<QString> committed_marks_;
     QJsonArray first_viewport_samples_;

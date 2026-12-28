@@ -147,6 +147,8 @@ QJsonObject CullingBurst::metrics() const {
             {QStringLiteral("first_viewport_samples"), first_viewport_samples_},
             {QStringLiteral("wheel_samples"), wheel_samples_},
             {QStringLiteral("full_viewport_samples"), viewport_samples_},
+            {QStringLiteral("stationary_card_samples"), stationary_card_samples_},
+            {QStringLiteral("stationary_card_replacements"), stationary_card_replacements_},
             {QStringLiteral("arrow_interval_ms"), key_interval_ms},
             {QStringLiteral("arrows_sent"), arrow_step_},
             {QStringLiteral("arrows_advanced"), arrows_advanced_},
@@ -183,6 +185,19 @@ void CullingBurst::observe(
             return;
         const auto sample = sample_grid(*grid);
         const auto y = grid->property("contentY").toReal();
+        if (auto* card = sample.first_card) {
+            const auto photo = card->property("photoId").toString();
+            const auto representation = card->property("representationId").toString();
+            if (y == observed_card_scroll_y_ && photo == observed_card_photo_
+                && representation == observed_card_representation_) {
+                ++stationary_card_samples_;
+                stationary_card_replacements_ += observed_card_ != card;
+            }
+            observed_card_ = card;
+            observed_card_photo_ = photo;
+            observed_card_representation_ = representation;
+            observed_card_scroll_y_ = y;
+        }
         if (stage_ == Stage::FirstViewport) {
             const bool first_filled = first_viewport_ms_ < 0 && sample.filled();
             if (first_filled

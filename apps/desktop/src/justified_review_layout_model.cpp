@@ -68,6 +68,14 @@ QVariant JustifiedReviewLayoutModel::data(const QModelIndex& index, const int ro
         }
         return visible_items;
     }
+    case MemberKeysRole: {
+        QStringList keys;
+        keys.reserve(row.items.size());
+        for (const auto& item : row.items) {
+            keys.push_back(representationKey(item.toMap()));
+        }
+        return keys;
+    }
     case RowHeightRole:
         return row.height;
     case UsedWidthRole:
@@ -100,6 +108,7 @@ QHash<int, QByteArray> JustifiedReviewLayoutModel::roleNames() const {
         {SectionSubtitleRole, "sectionSubtitle"},
         {SectionItemCountRole, "sectionItemCount"},
         {SectionOrdinalRole, "sectionOrdinal"},
+        {MemberKeysRole, "memberKeys"},
     };
 }
 
@@ -733,7 +742,7 @@ void JustifiedReviewLayoutModel::appendSourceRows() {
         }
         const QModelIndex changed = index(first_changed_row, 0);
         pending_item_rows_.remove(changed);
-        emit dataChanged(changed, changed, {ItemsRole, RowHeightRole, UsedWidthRole});
+        emit dataChanged(changed, changed, {ItemsRole, MemberKeysRole, RowHeightRole, UsedWidthRole});
     }
     if (!suffix_rows.isEmpty()) {
         const int first_inserted = static_cast<int>(rows_.size());
@@ -928,7 +937,7 @@ bool JustifiedReviewLayoutModel::appendGroupedSourceRows(const QVector<Section>&
             emit dataChanged(
                 index(tail->tail_row, 0),
                 index(tail->tail_row, 0),
-                {ItemsRole, RowHeightRole, UsedWidthRole}
+                {ItemsRole, MemberKeysRole, RowHeightRole, UsedWidthRole}
             );
         }
         if (!tail->suffix_rows.isEmpty()) {

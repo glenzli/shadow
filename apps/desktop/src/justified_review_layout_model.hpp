@@ -44,6 +44,7 @@ class JustifiedReviewLayoutModel final : public QAbstractListModel {
         SectionSubtitleRole,
         SectionItemCountRole,
         SectionOrdinalRole,
+        MemberKeysRole,
     };
     Q_ENUM(Role)
 

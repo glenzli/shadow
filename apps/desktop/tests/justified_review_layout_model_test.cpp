@@ -257,6 +257,8 @@ void appending_after_an_unfinished_row_reflows_only_the_tail() {
     layout.setSourceModel(&photos);
     layout.setAvailableWidth(900);
     require(layout.rowCount() == 1, "three photos initially share the unfinished last row");
+    const auto original_keys =
+        layout.data(layout.index(0, 0), JustifiedReviewLayoutModel::MemberKeysRole).toStringList();
     int resets = 0;
     int changes = 0;
     int insertions = 0;
@@ -264,7 +266,11 @@ void appending_after_an_unfinished_row_reflows_only_the_tail() {
     QObject::connect(
         &layout,
         &QAbstractItemModel::dataChanged,
-        [&changes](const QModelIndex&, const QModelIndex&, const QList<int>&) { ++changes; }
+        [&changes](const QModelIndex&, const QModelIndex&, const QList<int>& roles) {
+            require(roles.contains(JustifiedReviewLayoutModel::MemberKeysRole),
+                    "appending to an existing row publishes its new membership");
+            ++changes;
+        }
     );
     QObject::connect(
         &layout,
@@ -280,6 +286,11 @@ void appending_after_an_unfinished_row_reflows_only_the_tail() {
         resets == 0 && changes == 1 && insertions == 1 && layout.rowCount() == 2,
         "the prior unfinished row must update while the new tail is inserted"
     );
+    const auto expanded_keys =
+        layout.data(layout.index(0, 0), JustifiedReviewLayoutModel::MemberKeysRole).toStringList();
+    require(original_keys.size() == 3 && expanded_keys.size() == 4
+                && expanded_keys.mid(0, original_keys.size()) == original_keys,
+            "a page append preserves the order of existing members and exposes the new member");
     require(
         layout.navigationTarget("d", "representation-d", 0, 0).value("layoutRow").toInt() == 0
             && layout.navigationTarget("e", "representation-e", 0, 0).value("layoutRow").toInt()

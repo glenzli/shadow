@@ -132,6 +132,8 @@ During import, [`JustifiedReviewLayoutModel`](src/justified_review_layout_model.
 geometry of existing rows in the ungrouped gallery as previews fill their cards. New photos can
 extend the grid, and the cards fit each complete image inside its provisional slot. At completion,
 the gallery applies the final aspect ratios and restores the current scroll anchor.
+Gallery card lifetime follows the row's ordered photo and representation identities. Preview and
+decision updates change card properties within the existing delegates and preserve pending image work.
 [`ReviewModel`](src/review_model.hpp) publishes a first page in one insertion. A reconciliation
 that would require many individual row moves uses one layout notification, remaps persistent
 indexes by photo identity, then publishes exact role updates at their new rows.

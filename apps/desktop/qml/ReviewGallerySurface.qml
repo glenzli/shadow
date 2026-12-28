@@ -464,6 +464,7 @@ Rectangle {
             required property int index
             required property string rowKind
             required property var items
+            required property var memberKeys
             required property int rowHeight
             required property string sectionKey
             required property string sectionTitle
@@ -549,18 +550,20 @@ Rectangle {
             }
 
             Repeater {
+                // Keep the cards and their image requests alive as their photo data changes.
                 model: justifiedRow.rowKind === "photos"
                     && justifiedGrid.visible && !justifiedRow.collapsedSimilarPhotoRow
-                    ? justifiedRow.items : []
+                    ? justifiedRow.memberKeys : []
 
                 delegate: ReviewPhotoCard {
-                    required property var modelData
-                    x: Number(modelData.layoutX)
+                    required property int index
+                    readonly property var photoEntry: justifiedRow.items[index] || ({})
+                    x: Number(photoEntry.layoutX || 0)
                     y: 0
-                    width: Number(modelData.layoutWidth)
+                    width: Number(photoEntry.layoutWidth || 0)
                     height: justifiedRow.height
                     workspace: gallery.workspace
-                    entry: modelData
+                    entry: photoEntry
                     quickThumbnailEdge: gallery.quickThumbnailEdge
                     inViewport: justifiedRow.y + justifiedRow.height > justifiedGrid.contentY
                         && justifiedRow.y < justifiedGrid.contentY + justifiedGrid.height
