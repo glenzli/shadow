@@ -6535,7 +6535,12 @@ R %2 · G %3 · B %4</translation>
         <translation>筛选 %1 颜色标签</translation>
     </message>
     <message>
-        <location filename="../qml/MainStatusBar.qml" line="91"/>
+        <location filename="../qml/MainStatusBar.qml" line="40"/>
+        <source>Showing %L1 photos</source>
+        <translation>已显示 %L1 张照片</translation>
+    </message>
+    <message>
+        <location filename="../qml/MainStatusBar.qml" line="41"/>
         <source>%L1 / %L2 photos</source>
         <translation>%L1 / %L2 张照片</translation>
     </message>
@@ -14606,11 +14611,15 @@ Already catalogued files remain safely stored.</source>
 已收录的文件仍安全存储。</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewGallerySurface.qml" line="533"/>
-        <source>Add a folder to the local Library.
-Shadow will show embedded previews immediately, then replace them with locally generated proxies.</source>
-        <translation>向本地图库添加文件夹。
-Shadow 会立即显示内嵌预览，随后以本地生成的代理替换。</translation>
+        <location filename="../qml/ReviewGallerySurface.qml" line="616"/>
+        <source>No photos in this Library yet.</source>
+        <translation>图库还没有照片。</translation>
+    </message>
+    <message>
+        <location filename="../qml/ReviewGalleryActionsMenu.qml" line="93"/>
+        <location filename="../qml/ReviewGallerySurface.qml" line="632"/>
+        <source>Add Photo Folder…</source>
+        <translation>添加照片文件夹…</translation>
     </message>
     <message>
         <location filename="../qml/ReviewGallerySurface.qml" line="602"/>

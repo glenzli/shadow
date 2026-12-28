@@ -130,8 +130,10 @@ QML never opens SQLite, calls LibRaw, or interprets blob paths. The global local
 
 During import, [`JustifiedReviewLayoutModel`](src/justified_review_layout_model.hpp) keeps the
 geometry of existing rows in the ungrouped gallery as previews fill their cards. New photos can
-extend the grid, and the cards fit each complete image inside its provisional slot. At completion,
-the gallery applies the final aspect ratios and restores the current scroll anchor.
+extend the grid, and the cards fit each complete image inside its provisional slot. A local card
+with an available original shows its first preview as pending while the scan prepares it. At
+completion, the gallery applies the final aspect ratios and restores the current scroll anchor.
+The empty Gallery and its secondary actions offer the same folder picker used in Library Management.
 Gallery card lifetime follows the row's ordered photo and representation identities. Preview and
 decision updates change card properties within the existing delegates and preserve pending image work.
 [`ReviewModel`](src/review_model.hpp) publishes a first page in one insertion. A reconciliation

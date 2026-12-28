@@ -33,6 +33,14 @@ Rectangle {
             : qsTranslate("Main", "Parsing full-resolution RAW…")
     }
 
+    function reviewPhotoCountText() {
+        const shown = controller.filteredItemCount
+        const total = controller.itemCount
+        if (shown > total)
+            return qsTranslate("Main", "Showing %L1 photos").arg(shown)
+        return qsTranslate("Main", "%L1 / %L2 photos").arg(shown).arg(total)
+    }
+
     height: statusBar.workspaceIndex === statusBar.reviewWorkspaceIndex ? 40 : 30
     color: Theme.chrome
     border.color: Theme.border
@@ -88,9 +96,7 @@ Rectangle {
                     : statusBar.semanticSearchController.busy
                         || statusBar.semanticSearchController.hasResults
                         ? statusBar.semanticSearchController.statusText
-                        : qsTranslate("Main", "%L1 / %L2 photos").arg(
-                            statusBar.controller.filteredItemCount
-                        ).arg(statusBar.controller.itemCount)
+                        : statusBar.reviewPhotoCountText()
                 : statusBar.workspaceIndex === statusBar.mapWorkspaceIndex
                     ? qsTranslate("ReviewWorkspace", "%L1 photos in view").arg(
                         statusBar.reviewWorkspace.controller.libraryMapPhotoCount)

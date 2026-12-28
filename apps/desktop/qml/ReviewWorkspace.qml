@@ -340,12 +340,16 @@ Item {
     signal openPrecisionRequested(string photoId, string representationId,
                                   string sourcePath, string photoTitle,
                                   string previewSource, var captureMetadata)
+    signal choosePhotoFolderRequested()
     signal openLibraryManagementRequested()
     signal openMapProviderSettingsRequested()
     signal libraryScopeCommitted()
     signal exportRequested(var targets)
     signal compositionRequested(var targets, string mode)
     property string pendingCompositionMode: ""
+    readonly property bool canChoosePhotoFolder: !controller.scanning
+        && !controller.refreshing && !controller.busy && !controller.loadingMore
+        && !controller.comparisonBusy && !controller.decisionBusy
 
     ReviewMetadataPresentation {
         id: metadataPresentation

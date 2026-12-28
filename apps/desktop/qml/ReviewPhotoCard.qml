@@ -50,6 +50,8 @@ Item {
     readonly property string localBackingRepresentationId:
         String(entry.localBackingRepresentationId || "")
     readonly property bool visualLoadFailed: thumbnail.status === Image.Error
+    readonly property bool awaitingImportPreview: !isRemote && sourceAvailable
+        && visualSource.length === 0 && workspace.controller.scanning
     readonly property bool remotePreviewUnavailable: isRemote
         && (visualSource.length === 0 || visualLoadFailed)
     readonly property bool remoteServerOffline: isRemote
@@ -265,7 +267,7 @@ Item {
                         && (card.remotePreviewUnavailableReason.length > 0
                             || card.visualLoadFailed)
                         ? card.remotePreviewStatusText()
-                        : card.visualError.length > 0
+                        : card.awaitingImportPreview || card.visualError.length > 0
                             ? qsTr("PREVIEW PENDING") : qsTr("NO VISUAL")
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontCaption

@@ -513,6 +513,7 @@ ApplicationWindow {
                 window.openPrecision(photoId, representationId, sourcePath, photoTitle,
                                      previewSource, captureMetadata)
             }
+            onChoosePhotoFolderRequested: window.chooseLibraryFolder()
             onOpenLibraryManagementRequested: window.showLibrary()
             onOpenMapProviderSettingsRequested:
                 applicationSettingsDialog.present("maps")

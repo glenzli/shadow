@@ -89,6 +89,12 @@ ShadowMenu {
         onTriggered: menu.workspace.openLocationCompletion()
     }
     ShadowMenuItem {
+        objectName: "reviewAddPhotoFolderMenuItem"
+        text: qsTr("Add Photo Folder…")
+        enabled: menu.workspace.canChoosePhotoFolder
+        onTriggered: menu.workspace.choosePhotoFolderRequested()
+    }
+    ShadowMenuItem {
         text: qsTr("Manage photo sources")
         onTriggered: menu.openLibraryManagementRequested()
     }
