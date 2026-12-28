@@ -37,6 +37,8 @@ bool EditController::openPhoto(
 ) {
     if (active_ && photo_id == photo_id_ && representation_id == representation_id_
         && source_path == source_path_) {
+        persistence_state_.clearPhotoClose();
+        presentation_commit_requested_ = false;
         cancelPendingPhotoOpen();
         if (!busy()) {
             setStatusMessage(edit_message(
@@ -67,10 +69,10 @@ bool EditController::openPhoto(
         )));
         return false;
     }
-    if (active_) {
+    if (active_ && !presentation_commit_requested_) {
         cancelActivePreview(true);
     }
-    if (stateTaskRunning()) {
+    if (stateTaskRunning() || presentation_commit_requested_) {
         if (active_) {
             // Do not make a fast Library selection race a background state
             // operation. The newest target wins and is opened as soon as the
@@ -217,16 +219,16 @@ bool EditController::openPhoto(
 }
 
 void EditController::closePhoto() {
+    cancelPendingPhotoOpen();
+    continuePhotoClose();
+}
+
+void EditController::continuePhotoClose() {
     if (adjustment_transfer_reserved_) {
-        cancelPendingPhotoOpen();
         persistence_state_.requestPhotoClose();
         return;
     }
-    if (tool_commit_reserved_)
-        return;
-    if (presentation_commit_requested_
-        && in_flight_preview_policy_ == EditPreviewPolicy::PresentationCommit
-        && current_rendering_) {
+    if (tool_commit_reserved_ || presentation_commit_requested_) {
         return;
     }
     cancelActivePreview(true);
@@ -234,7 +236,6 @@ void EditController::closePhoto() {
         // A return to Library is allowed while an initial open or an autosave
         // is in flight. A later photo selection can install a fresh pending
         // target; otherwise the completed task will close this session.
-        cancelPendingPhotoOpen();
         if (persistence_state_.clearPendingVersionLoad()) {
             emit stateBusyChanged();
         }
@@ -273,7 +274,8 @@ void EditController::closePhoto() {
         requestPresentationCommit();
         return;
     }
-    finalizePhotoClose();
+    if (!openPendingPhoto())
+        finalizePhotoClose();
 }
 
 void EditController::requestPresentationCommit() {
@@ -732,7 +734,7 @@ void EditController::finishStateTask() {
             return;
         }
     }
-    if (openPendingPhoto()) {
+    if (!persistence_state_.closePhotoAfterAutosave() && openPendingPhoto()) {
         return;
     }
     switch (result.kind) {
@@ -783,7 +785,7 @@ void EditController::finishStateTask() {
         maybeStartDetailRender();
     }
     if (persistence_state_.closePhotoAfterAutosave()) {
-        closePhoto();
+        continuePhotoClose();
     }
     maybeFinishDeferredApplicationClose();
 }

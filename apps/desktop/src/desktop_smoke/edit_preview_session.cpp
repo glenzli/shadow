@@ -233,6 +233,8 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
         AwaitNextPrepared,
         AwaitNextPreview,
         AwaitPreviousPreview,
+        AwaitReopenedPhoto,
+        AwaitOtherPhotoAfterReturn,
         Finished,
         Failed,
     };
@@ -416,6 +418,12 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
         case Stage::AwaitPreviousPreview:
             acceptPreviousPreviewIfReady();
             break;
+        case Stage::AwaitReopenedPhoto:
+            acceptReopenedPhotoIfReady();
+            break;
+        case Stage::AwaitOtherPhotoAfterReturn:
+            acceptOtherPhotoAfterReturnIfReady();
+            break;
         case Stage::Finished:
         case Stage::Failed:
             break;
@@ -429,6 +437,9 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             return;
         }
         if (adjacent_burst_ && (model->rowCount() < 4 || review_.scanning() || review_.refreshing()))
+            return;
+        if (verify_return_reopen_
+            && (model->rowCount() < 2 || review_.scanning() || review_.refreshing()))
             return;
         QModelIndex first = model->index(0, 0);
         const QString requested_source =
@@ -893,7 +904,12 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
     }
 
     void continueAfterCurrentAccepted() {
-        if (options_.verify_adjacent_edit) {
+        if (verify_return_reopen_) {
+            stage_ = Stage::AwaitReopenedPhoto;
+            QTimer::singleShot(0, &application_, [self = shared_from_this()] {
+                self->returnAndReopen();
+            });
+        } else if (options_.verify_adjacent_edit) {
             stage_ = Stage::AwaitNextPrepared;
             evaluate();
         } else if (options_.request_before) {
@@ -905,6 +921,107 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
         } else {
             succeed();
         }
+    }
+
+    void returnAndReopen() {
+        QObject* const window = engine_.rootObjects().front();
+        const auto* const layout = qobject_cast<const JustifiedReviewLayoutModel*>(
+            window->property("justifiedReviewLayout").value<QObject*>()
+        );
+        if (!layout || !selectReviewTarget(layout->navigationTarget(
+                           opened_photo_id_, opened_representation_id_, 0, 0
+                       ))) {
+            fail(QStringLiteral("the initial photo could not be selected in Gallery"));
+            return;
+        }
+
+        editor_.setExposureStops(REOPEN_EXPOSURE);
+        // These are the two toolbar actions, issued before an autosave completion
+        // can run on the GUI event loop.
+        if (!editor_.dirty() || !QMetaObject::invokeMethod(window, "showReview", Qt::DirectConnection)
+            || !QMetaObject::invokeMethod(window, "showPrecision", Qt::DirectConnection)
+            || window->property("workspaceIndex").toInt() != 1) {
+            fail(QStringLiteral("the Precision return and reopen actions were not admitted"));
+            return;
+        }
+        reopen_dispatched_ = true;
+        evaluate();
+    }
+
+    void acceptReopenedPhotoIfReady() {
+        if (!reopen_dispatched_)
+            return;
+        if (!editor_.active() || editor_.photoId() != opened_photo_id_
+            || editor_.representationId() != opened_representation_id_) {
+            fail(QStringLiteral("the earlier exit closed or replaced the reopened photo"));
+            return;
+        }
+        const QString source = editor_.previewSource();
+        if (editor_.dirty() || editor_.stateBusy() || editor_.rendering() || source == current_source_
+            || !validEditHistogram(editor_.histogram(), source) || !qmlPreviewIsReady(engine_, source))
+            return;
+        if (std::abs(editor_.exposureStops() - REOPEN_EXPOSURE) > 0.0001 || !editor_.canUndo()) {
+            fail(QStringLiteral("the reopened session lost its adjustment or undo history"));
+            return;
+        }
+        current_source_ = source;
+        qInfo() << "Precision reopen preserved identity, saved exposure, undo, and the current preview";
+        stage_ = Stage::AwaitOtherPhotoAfterReturn;
+        QTimer::singleShot(0, &application_, [self = shared_from_this()] {
+            self->returnAndOpenOtherPhoto();
+        });
+    }
+
+    bool selectReviewTarget(const QVariantMap& target) {
+        auto* const workspace = engine_.rootObjects().front()->findChild<QObject*>(
+            QStringLiteral("reviewWorkspace")
+        );
+        return workspace && !target.value(QStringLiteral("photoId")).toString().isEmpty()
+               && QMetaObject::invokeMethod(
+                   workspace, "selectPhoto", Qt::DirectConnection,
+                   Q_ARG(QVariant, QVariant(target)), Q_ARG(QVariant, 0)
+               );
+    }
+
+    void returnAndOpenOtherPhoto() {
+        QObject* const window = engine_.rootObjects().front();
+        const auto* const layout = qobject_cast<const JustifiedReviewLayoutModel*>(
+            window->property("justifiedReviewLayout").value<QObject*>()
+        );
+        if (!layout) {
+            fail(QStringLiteral("the Gallery layout is unavailable after return"));
+            return;
+        }
+        auto target = layout->navigationTarget(opened_photo_id_, opened_representation_id_, 1, 0);
+        if (target.value(QStringLiteral("photoId")) == opened_photo_id_ || target.isEmpty())
+            target = layout->navigationTarget(opened_photo_id_, opened_representation_id_, -1, 0);
+        const QString other = target.value(QStringLiteral("photoId")).toString();
+        if (other.isEmpty() || other == opened_photo_id_
+            || !QMetaObject::invokeMethod(window, "showReview", Qt::DirectConnection)
+            || !editor_.active() || !selectReviewTarget(target)
+            || !QMetaObject::invokeMethod(window, "showPrecision", Qt::DirectConnection)
+            || window->property("workspaceIndex").toInt() != 1) {
+            fail(QStringLiteral("the Gallery could not request a different photo during exit"));
+            return;
+        }
+        next_photo_id_ = other;
+        evaluate();
+    }
+
+    void acceptOtherPhotoAfterReturnIfReady() {
+        const QString source = editor_.previewSource();
+        if (next_photo_id_.isEmpty() || !editor_.active() || editor_.photoId() != next_photo_id_
+            || source == current_source_ || editor_.stateBusy() || editor_.rendering()
+            || !validEditHistogram(editor_.histogram(), source) || !qmlPreviewIsReady(engine_, source)) {
+            return;
+        }
+        if (!qFuzzyIsNull(editor_.exposureStops()) || editor_.canUndo()) {
+            fail(QStringLiteral("the second photo received the first photo's edit state"));
+            return;
+        }
+        current_source_ = source;
+        qInfo() << "Precision handoff presented only the second photo after the first photo closed";
+        succeed();
     }
 
     void acceptNextPreparedIfReady() {
@@ -1466,6 +1583,10 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
             return QStringLiteral("await-next-preview");
         case Stage::AwaitPreviousPreview:
             return QStringLiteral("await-previous-preview");
+        case Stage::AwaitReopenedPhoto:
+            return QStringLiteral("await-reopened-photo");
+        case Stage::AwaitOtherPhotoAfterReturn:
+            return QStringLiteral("await-other-photo-after-return");
         case Stage::Finished:
             return QStringLiteral("finished");
         case Stage::Failed:
@@ -1533,6 +1654,10 @@ class EditPreviewSession final : public std::enable_shared_from_this<EditPreview
     QString return_photo_id_;
     const bool adjacent_burst_ =
         qEnvironmentVariableIsSet("SHADOW_DESKTOP_EDIT_NEIGHBOR_BURST_SMOKE");
+    const bool verify_return_reopen_ =
+        qEnvironmentVariableIsSet("SHADOW_DESKTOP_PRECISION_REOPEN_SMOKE");
+    static constexpr double REOPEN_EXPOSURE = 0.35;
+    bool reopen_dispatched_ = false;
     QString next_source_;
     QElapsedTimer adjacent_switch_timing_;
     QString initial_settled_source_;

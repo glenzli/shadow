@@ -317,15 +317,6 @@ ApplicationWindow {
     function showPrecision() {
         if (workspaceIndex !== precisionWorkspacePage
                 && reviewWorkspace.canOpenSelectedPhoto) {
-            if (editor.active
-                    && editor.photoId === reviewWorkspace.selectedPhotoId
-                    && editor.representationId
-                        === reviewWorkspace.selectedRepresentationId
-                    && editor.sourcePath === reviewWorkspace.selectedPath) {
-                reviewWorkspace.precisionOpenStatus = ""
-                workspaceIndex = precisionWorkspacePage
-                return
-            }
             reviewWorkspace.openSelectedPhoto()
             return
         }
@@ -351,15 +342,6 @@ ApplicationWindow {
 
     function openPrecision(photoId, representationId, sourcePath, photoTitle, previewSource,
                            captureMetadata) {
-        if (editor.active && editor.photoId === photoId
-                && editor.representationId === representationId
-                && editor.sourcePath === sourcePath) {
-            editor.cancelPendingPhotoOpen()
-            precisionCaptureMetadata = captureMetadata || ({})
-            reviewWorkspace.precisionOpenStatus = ""
-            workspaceIndex = precisionWorkspacePage
-            return
-        }
         if (editor.openPhoto(photoId, representationId, sourcePath, photoTitle,
                              previewSource || "")) {
             precisionCaptureMetadata = captureMetadata || ({})
@@ -477,6 +459,7 @@ ApplicationWindow {
 
         ReviewWorkspace {
             id: reviewWorkspace
+            objectName: "reviewWorkspace"
             adjustmentTransferController: window.adjustmentTransferController
             onCopyPhotoStyleRequested: target => adjustmentTransferBar.openCopySettings(target)
             peopleController: window.peopleAnalysisController

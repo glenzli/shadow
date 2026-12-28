@@ -195,6 +195,13 @@ void ReviewLibraryQueryCoordinator::requestReorder(
     queueReset(std::move(filter), order, REVIEW_PAGE_SIZE, false);
 }
 
+void ReviewLibraryQueryCoordinator::refreshLoadedProjection(
+    BackendLibraryPhotoFilter filter,
+    const BackendLibraryPhotoOrder order
+) {
+    requestReset(std::move(filter), order, model_->rowCount());
+}
+
 void ReviewLibraryQueryCoordinator::queueReset(
     BackendLibraryPhotoFilter filter,
     const BackendLibraryPhotoOrder order,

@@ -261,7 +261,7 @@ void ReviewController::refreshVisibleLibrary() {
     if (scanning() || decision_coordinator_.busy()) {
         return;
     }
-    requestLibraryReset();
+    query_coordinator_.refreshLoadedProjection(currentLibraryFilter(), currentLibraryOrder());
 }
 
 void ReviewController::setFilterFlag(const QString& filter) {

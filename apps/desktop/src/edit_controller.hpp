@@ -1187,6 +1187,7 @@ class EditController final : public QObject {
     void clearSessionHistory();
     void recordWorkingTransition(const QString& key, const BackendGradeStack& before);
     void schedulePreview(int delay_ms);
+    void continuePhotoClose();
     void requestPresentationCommit();
     void finalizePhotoClose();
     void maybeStartBeforePreview();

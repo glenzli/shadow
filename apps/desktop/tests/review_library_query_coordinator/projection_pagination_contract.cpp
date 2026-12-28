@@ -168,6 +168,36 @@ void run_projection_pagination_contracts() {
     }
 
     {
+        auto refreshed = std::make_shared<QueryBackendState>();
+        refreshed->bulk_rows = 300;
+        ReviewModel refresh_model;
+        ReviewLibraryQueryCoordinator refresh(operations(refreshed), refresh_model);
+        BackendLibraryPhotoFilter bulk;
+        bulk.camera_key = QStringLiteral("bulk");
+        const auto order = BackendLibraryPhotoOrder::FileNameAscending;
+        refresh.requestReset(bulk, order);
+        wait_until([&]() { return refresh_model.rowCount() == 96; }, "first Library page loads");
+        require(refresh.loadMore(true), "selecting later photos can load another page");
+        wait_until([&]() { return refresh_model.rowCount() == 192; }, "second Library page loads");
+
+        const QString selected = QStringLiteral("bulk-126");
+        const QString representation = selected + QStringLiteral("-representation");
+        {
+            std::lock_guard lock(refreshed->mutex);
+            refreshed->visual_revision = QStringLiteral("-after-edit");
+        }
+        refresh.refreshLoadedProjection(bulk, order);
+        wait_until([&]() { return !refresh.refreshing(); }, "passive Library refresh completes");
+        const int row = refresh_model.rowOfPhoto(selected, representation);
+        require(
+            row >= 0 && refresh_model.rowCount() == 192 && refresh.hasMore()
+                && refresh_model.data(refresh_model.index(row, 0), ReviewModel::VisualHandleRole)
+                       == selected + QStringLiteral("-visual-after-edit"),
+            "passive refresh keeps a selection beyond the first page and updates its preview"
+        );
+    }
+
+    {
         auto live = std::make_shared<QueryBackendState>();
         live->bulk_rows = 300;
         ReviewModel live_model;

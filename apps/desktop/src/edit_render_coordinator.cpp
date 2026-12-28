@@ -323,22 +323,15 @@ void EditController::finishPreviewTask() {
         }
     }
 
-    if (result.generation.policy == EditPreviewPolicy::PresentationCommit) {
-        if (accepted && result.terminal == EditPreviewTerminal::Completed
-            && result.error.isEmpty()) {
-            // The bridge returns only after the exact Recipe preview blob and
-            // source-checked Catalog record are durable. activeChanged now
-            // becomes the safe Library refresh notification.
+    if (active_ && presentation_commit_requested_
+        && result.generation.policy == EditPreviewPolicy::PresentationCommit
+        && accepts_edit_preview(result.generation, photo_generation_, render_revision_)) {
+        // A terminal Library preview belongs to the still-closing photo. The
+        // working Recipe is durable even if its rebuildable cache write fails.
+        presentation_commit_requested_ = false;
+        if (!openPendingPhoto())
             finalizePhotoClose();
-            return;
-        }
-        if (result.terminal != EditPreviewTerminal::Cancelled) {
-            // A cache/storage failure must not trap the user on a hidden
-            // Precision page. Preserve the saved Recipe, close cleanly, and
-            // let the next Library request fall back to the last valid visual.
-            finalizePhotoClose();
-            return;
-        }
+        return;
     }
 
     if (preview_queued_) {

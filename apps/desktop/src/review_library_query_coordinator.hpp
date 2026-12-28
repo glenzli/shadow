@@ -65,6 +65,7 @@ class ReviewLibraryQueryCoordinator final : public QObject {
         bool retain_import_window = false
     );
     void requestReorder(BackendLibraryPhotoFilter filter, BackendLibraryPhotoOrder order);
+    void refreshLoadedProjection(BackendLibraryPhotoFilter filter, BackendLibraryPhotoOrder order);
     void stopKeepingUnloadedSelection() noexcept;
     void scheduleReset(BackendLibraryPhotoFilter filter, BackendLibraryPhotoOrder order);
     [[nodiscard]] bool loadMore(bool admitted);

@@ -890,6 +890,8 @@ Its implementation follows the same navigation:
   requested/snapshot/failure state, newest-photo selection, deferred named-version and checkout
   intent, and photo/application close waits. The facade emits the stable QML notifications while
   this owner keeps every queued intent alive until its explicit consume or recovery boundary.
+  Reopening the active photo withdraws its pending exit. Another selection waits for the closing
+  photo's durable presentation before opening its own session.
 - [`src/edit_render_coordinator.cpp`](src/edit_render_coordinator.cpp) owns current and neutral
   preview scheduling, cancellation, diagnostics, and presentation. During interaction it
   lets one sample from the active gesture complete while keeping the latest draft for the next
@@ -1157,8 +1159,10 @@ Review presentation keeps the workspace focused on selection and orchestration:
   grid. [`ReviewSelectionState.qml`](qml/ReviewSelectionState.qml) reconciles primary, range, and
   batch targets with the settled filter during background import. The Library query coordinator
   preserves unloaded local selections through a same-scope reorder until the projection is complete.
-  Rating and flag shortcuts use loaded rows. The filmstrip keeps one screen in reserve by requesting another Catalog
-  page near the loaded end. Forward arrows at the boundary accumulate until photos arrive, then
+  A passive refresh, including the return from Precision, rereads the loaded window in Catalog
+  pages and reconciles it by photo identity. Rating and flag shortcuts use loaded rows. The
+  filmstrip keeps one screen in reserve by requesting another Catalog page near the loaded end.
+  Forward arrows at the boundary accumulate until photos arrive, then
   resolve to the last reachable photo in one layout lookup. Reversing cancels pending steps.
   Changing scope or selecting another photo clears that intent. The filmstrip keeps its keyboard
   focus within its own presentation when switching between the photo canvas and its controls.
