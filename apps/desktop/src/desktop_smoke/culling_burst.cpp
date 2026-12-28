@@ -21,6 +21,7 @@ namespace {
 
 constexpr std::array wheel_directions{1, 1, -1, -1, 1, -1};
 constexpr std::array viewport_offsets{1, 2, 3, 2, 1, 0, 2};
+constexpr std::array existing_library_offsets{1, 3, 2, 1, 0, 2, 3};
 constexpr std::array key_steps{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1,
                                -1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 constexpr std::array mark_steps{3, 4, 5, 8, 9};
@@ -35,6 +36,8 @@ struct GridSample {
     int loading = 0;
     int failed = 0;
     int ready = 0;
+    int embedded_ready = 0;
+    int generated_ready = 0;
     QQuickItem* first_card = nullptr;
     QPointF first_position;
 
@@ -63,13 +66,18 @@ GridSample sample_grid(QQuickItem& grid) {
         if (status != 1)
             continue;
         ++sample.ready;
+        auto* card = item->parentItem();
+        while (card && !card->property("visualRole").isValid())
+            card = card->parentItem();
+        if (card) {
+            const auto role = card->property("visualRole").toString();
+            sample.embedded_ready += role == QStringLiteral("embedded");
+            sample.generated_ready += role == QStringLiteral("proxy");
+        }
         if (sample.first_card != nullptr
             && (position.y() > sample.first_position.y()
                 || (position.y() == sample.first_position.y() && position.x() >= sample.first_position.x())))
             continue;
-        auto* card = item->parentItem();
-        while (card && !card->property("visualRole").isValid())
-            card = card->parentItem();
         sample.first_card = card;
         sample.first_position = position;
     }
@@ -128,11 +136,16 @@ QJsonObject viewport_sample(qreal y, const GridSample& sample, qint64 elapsed) {
         {QStringLiteral("loading"), sample.loading},
         {QStringLiteral("failed"), sample.failed},
         {QStringLiteral("ready"), sample.ready},
+        {QStringLiteral("embedded_ready"), sample.embedded_ready},
+        {QStringLiteral("generated_ready"), sample.generated_ready},
         {QStringLiteral("after_ms"), elapsed}
     };
 }
 
 } // namespace
+
+CullingBurst::CullingBurst(const bool require_active_import)
+    : require_active_import_(require_active_import) {}
 
 bool CullingBurst::active() const noexcept {
     return stage_ != Stage::Done && stage_ != Stage::Failed;
@@ -144,6 +157,7 @@ bool CullingBurst::scrolledDuringImport() const noexcept { return scrolled_durin
 QJsonObject CullingBurst::metrics() const {
     return {{QStringLiteral("success"), passed()},
             {QStringLiteral("first_viewport_80_ms"), first_viewport_ms_},
+            {QStringLiteral("opening_preview_ms"), opening_preview_ms_},
             {QStringLiteral("first_viewport_samples"), first_viewport_samples_},
             {QStringLiteral("wheel_samples"), wheel_samples_},
             {QStringLiteral("full_viewport_samples"), viewport_samples_},
@@ -214,7 +228,7 @@ void CullingBurst::observe(
                     stage_ = Stage::Failed;
                 return;
             }
-            stage_ = Stage::Wheel;
+            stage_ = require_active_import_ ? Stage::Wheel : Stage::ViewportSteps;
             first_y_ = y;
             last_y_ = y;
         }
@@ -223,7 +237,9 @@ void CullingBurst::observe(
         if (stage_ == Stage::Wheel) {
             if (wheel_step_ > 0) {
                 wheel_samples_.append(viewport_sample(y, sample, now - last_input_ms_));
-                scrolled_during_import_ |= scanning && std::abs(y - last_y_) > 1;
+                const bool moved = std::abs(y - last_y_) > 1;
+                scrolled_ |= moved;
+                scrolled_during_import_ |= scanning && moved;
             }
             if (wheel_step_ < static_cast<int>(wheel_directions.size())) {
                 last_y_ = y;
@@ -241,14 +257,25 @@ void CullingBurst::observe(
             QMetaObject::invokeMethod(grid, "cancelFlick");
             stage_ = Stage::ViewportSteps;
         }
-        if (viewport_step_ < static_cast<int>(viewport_offsets.size())) {
-            if (viewport_step_ > 0)
+        const auto& offsets = require_active_import_ ? viewport_offsets : existing_library_offsets;
+        if (viewport_step_ < static_cast<int>(offsets.size())) {
+            if (viewport_step_ > 0) {
+                if (!require_active_import_ && !sample.filled()) {
+                    if (now - last_input_ms_ > timeout_ms) {
+                        viewport_samples_.append(viewport_sample(y, sample, now - last_input_ms_));
+                        stage_ = Stage::Failed;
+                    }
+                    return;
+                }
                 viewport_samples_.append(viewport_sample(y, sample, now - last_input_ms_));
-            const qreal target_y = first_y_ + viewport_offsets.at(static_cast<std::size_t>(viewport_step_++))
+                scrolled_ |= std::abs(y - last_y_) > 1;
+            }
+            last_y_ = y;
+            const qreal target_y = first_y_ + offsets.at(static_cast<std::size_t>(viewport_step_++))
                 * grid->height();
             grid->setProperty("contentY", target_y);
             last_input_ms_ = now;
-            due_ms_ = now + viewport_interval_ms;
+            due_ms_ = require_active_import_ ? now + viewport_interval_ms : now;
             return;
         }
         if (sample.filled() && sample.first_card) {
@@ -273,6 +300,7 @@ void CullingBurst::observe(
                 stage_ = Stage::Failed;
             return;
         }
+        opening_preview_ms_ = now - last_input_ms_;
         if (single) {
             QMetaObject::invokeMethod(single, "forceGalleryFocus");
             single->setProperty("measureNavigation", true);
@@ -370,7 +398,8 @@ void CullingBurst::observe(
     const int accounted = arrows_advanced_ + deferred_moves_ + 2 * opposing_move_pairs_;
     stage_ = complete && accounted == sent
                 && requested_marks_.size() == static_cast<qsizetype>(mark_steps.size())
-                && scrolled_during_import_ ? Stage::Done : Stage::Failed;
+                && (require_active_import_ ? scrolled_during_import_ : scrolled_)
+            ? Stage::Done : Stage::Failed;
     workspace->setProperty("galleryPresentation", 0);
     if (!passed()) {
         qWarning() << "Culling burst incomplete" << "arrows accounted" << accounted << "of" << sent

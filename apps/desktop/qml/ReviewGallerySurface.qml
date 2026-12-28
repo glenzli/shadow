@@ -18,7 +18,6 @@ Rectangle {
     property real lastScrollY: 0
     property bool forwardWarmup: true
     property bool gridDetailReady: false
-    readonly property int quickThumbnailEdge: 128
     readonly property real displayPixelRatio: Screen.devicePixelRatio
     readonly property bool filmstripPreviewReady: singlePhotoPreview.selectionPreviewReady
 
@@ -63,8 +62,7 @@ Rectangle {
                 entries.map(entry => String(entry.representationId)))
         if (provider)
             provider.prepareBrowsing(entries.map(entry => String(entry.visualSource || "")),
-                Math.round((justifiedGrid.visible ? quickThumbnailEdge : Theme.reviewThumbnailEdge)
-                    * displayPixelRatio),
+                Math.round(Theme.reviewThumbnailEdge * displayPixelRatio),
                 justifiedGrid.visible ? entries.filter(entry => entry.inViewport).length : 0)
     }
 
@@ -564,7 +562,6 @@ Rectangle {
                     height: justifiedRow.height
                     workspace: gallery.workspace
                     entry: photoEntry
-                    quickThumbnailEdge: gallery.quickThumbnailEdge
                     inViewport: justifiedRow.y + justifiedRow.height > justifiedGrid.contentY
                         && justifiedRow.y < justifiedGrid.contentY + justifiedGrid.height
                     upgradePreview: gallery.gridDetailReady && inViewport

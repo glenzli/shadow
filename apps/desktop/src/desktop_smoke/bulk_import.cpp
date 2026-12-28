@@ -30,8 +30,10 @@ namespace DesktopSmoke {
 namespace {
 
 struct ImportObservation {
+    bool existing_library = qEnvironmentVariableIsSet("SHADOW_DESKTOP_EXISTING_LIBRARY_CULLING_SMOKE");
     bool fixed_workload = qEnvironmentVariableIsSet("SHADOW_DESKTOP_BULK_FIXED_WORKLOAD");
-    bool culling_workload = qEnvironmentVariableIsSet("SHADOW_DESKTOP_BULK_CULLING_WORKLOAD");
+    bool culling_workload = existing_library
+        || qEnvironmentVariableIsSet("SHADOW_DESKTOP_BULK_CULLING_WORKLOAD");
     bool fixed_window = false;
     int pages_requested = 0;
     int step = 0;
@@ -276,8 +278,9 @@ void startBulkImportLifecycle(
     auto state = std::make_shared<ImportObservation>();
     auto navigation = std::make_shared<std::optional<CullingNavigation>>();
     auto burst = std::make_shared<std::optional<CullingBurst>>();
-    if (state->culling_workload && qEnvironmentVariableIsSet("SHADOW_DESKTOP_CULLING_BURST_SMOKE")) {
-        burst->emplace();
+    if (state->existing_library
+        || (state->culling_workload && qEnvironmentVariableIsSet("SHADOW_DESKTOP_CULLING_BURST_SMOKE"))) {
+        burst->emplace(!state->existing_library);
     } else if (state->culling_workload && qEnvironmentVariableIsSet("SHADOW_DESKTOP_CULLING_NAVIGATION_SMOKE")) {
         navigation->emplace();
     }
@@ -456,23 +459,28 @@ void startBulkImportLifecycle(
                 return;
             }
             const auto progress = controller.scanProgress();
+            const bool import_completed =
+                progress.value(QStringLiteral("phase")).toString() == QStringLiteral("completed");
+            const bool workload_completed = state->existing_library
+                ? state->first_thumbnail_ms >= 0
+                : import_completed
+                    && (state->culling_workload
+                            ? state->first_thumbnail_ms >= 0 && state->picked_during_import
+                            : (state->fixed_workload || state->first_embedded_ms >= 0)
+                                  && state->first_generated_ms >= 0 && state->paged_during_import
+                                  && state->scrolled_during_import && state->maximum_rows_during_import > 96);
             const bool success =
-                !timed_out
-                && progress.value(QStringLiteral("phase")).toString() == QStringLiteral("completed")
-                && (state->culling_workload
-                        ? state->first_thumbnail_ms >= 0 && state->picked_during_import
-                        : (state->fixed_workload || state->first_embedded_ms >= 0)
-                              && state->first_generated_ms >= 0 && state->paged_during_import
-                              && state->scrolled_during_import && state->maximum_rows_during_import > 96)
+                !timed_out && workload_completed
                 && progress.value(QStringLiteral("decodeHardFailures")).toULongLong() == 0
                 && progress.value(QStringLiteral("previewFailures")).toULongLong() == 0
                 && (!*navigation || (*navigation)->passed())
                 && (!*burst || (*burst)->passed());
             QJsonObject report{
                 {QStringLiteral("workload"),
-                 state->culling_workload ? QStringLiteral("pick-during-import-v1")
-                 : state->fixed_workload ? QStringLiteral("four-pages-four-targets-v1")
-                                         : QStringLiteral("continuous-wheel-v1")},
+                 state->existing_library  ? QStringLiteral("existing-library-culling-v1")
+                 : state->culling_workload ? QStringLiteral("pick-during-import-v1")
+                 : state->fixed_workload   ? QStringLiteral("four-pages-four-targets-v1")
+                                           : QStringLiteral("continuous-wheel-v1")},
                 {QStringLiteral("pages_requested"), state->pages_requested},
                 {QStringLiteral("loaded_rows"), rows},
                 {QStringLiteral("steps"), state->steps},

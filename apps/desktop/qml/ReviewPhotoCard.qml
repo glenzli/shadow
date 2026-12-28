@@ -10,7 +10,6 @@ Item {
 
     required property var workspace
     required property var entry
-    required property int quickThumbnailEdge
     required property bool inViewport
     property bool upgradePreview: false
     readonly property int captionHeight: 48
@@ -172,7 +171,7 @@ Item {
             smooth: true
             mipmap: true
             requestedSourceSize: card.isRemote ? Qt.size(640, 640)
-                : Qt.size(card.quickThumbnailEdge, card.quickThumbnailEdge)
+                : Qt.size(Theme.reviewThumbnailEdge, Theme.reviewThumbnailEdge)
             opacity: card.sourceAvailable ? 1.0 : 0.46
 
             Behavior on opacity {

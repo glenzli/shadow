@@ -23,7 +23,7 @@ QtObject {
     readonly property int controlRadius: 6
     readonly property int sectionSpacing: 14
     readonly property int panelPadding: 16
-    readonly property int reviewThumbnailEdge: 192
+    readonly property int reviewThumbnailEdge: 128
     // Micro type is reserved for plot coordinates and thumbnail badges.
     // Readable UI copy starts at Caption; field values use Body.
     readonly property int fontMicro: 8

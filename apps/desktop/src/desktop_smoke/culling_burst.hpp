@@ -13,6 +13,7 @@ namespace DesktopSmoke {
 
 class CullingBurst final {
   public:
+    explicit CullingBurst(bool require_active_import);
     [[nodiscard]] bool active() const noexcept;
     [[nodiscard]] bool passed() const noexcept;
     [[nodiscard]] bool scrolledDuringImport() const noexcept;
@@ -24,8 +25,10 @@ class CullingBurst final {
   private:
     enum class Stage { FirstViewport, Wheel, ViewportSteps, OpeningPhoto, Keys, Settled, Done, Failed };
 
+    bool require_active_import_;
     Stage stage_ = Stage::FirstViewport;
     qint64 first_viewport_ms_ = -1;
+    qint64 opening_preview_ms_ = -1;
     qint64 next_first_viewport_sample_ms_ = 0;
     qint64 due_ms_ = 0;
     qint64 last_input_ms_ = 0;
@@ -43,6 +46,7 @@ class CullingBurst final {
     int stationary_card_samples_ = 0;
     int stationary_card_replacements_ = 0;
     bool mark_waiting_ = false;
+    bool scrolled_ = false;
     bool scrolled_during_import_ = false;
     QString last_selection_;
     QPointer<QQuickItem> observed_card_;

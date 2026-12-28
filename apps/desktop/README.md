@@ -141,10 +141,15 @@ indexes by photo identity, then publishes exact role updates at their new rows.
 [`ThumbnailProvider`](src/thumbnail_provider.hpp) owns the decoded browsing cache, with separate
 workers for visible requests, bounded lookahead, and larger previews. The gallery supplies local
 identities for the current window and up to two neighboring screens on each side. The filmstrip
-supplies neighbors of the exact selection. Both warm the same device-scaled compact raster shown
-by the grid, filmstrip, and single-photo preview. The grid and single-photo view upgrade to a
-larger raster after a pause. Qt uploads the display raster when it becomes visible. Precision,
-comparison receipts, and export use their dedicated source routes.
+supplies neighbors of the exact selection. The grid, filmstrip, and single-photo preview request
+the same local compact size, a 128-logical-pixel long edge scaled for the display. The grid and
+single-photo view upgrade to a larger raster after a pause. Qt uploads the visible display raster.
+Precision, comparison receipts, and export use their dedicated source routes.
+
+[`CullingBurst`](src/desktop_smoke/culling_burst.cpp) times compact readiness and keyboard input
+during import. With `SHADOW_DESKTOP_EXISTING_LIBRARY_CULLING_SMOKE` it also samples first visits
+and returns in an already populated test Catalog, with the embedded and generated preview counts
+reported separately.
 
 ## Copying adjustments between photos
 
