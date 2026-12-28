@@ -1,5 +1,7 @@
 #include "library_query_fixture.hpp"
 
+#include <atomic>
+
 #include <QSet>
 
 namespace review_library_query_test {
@@ -194,6 +196,96 @@ void run_projection_pagination_contracts() {
                 && refresh_model.data(refresh_model.index(row, 0), ReviewModel::VisualHandleRole)
                        == selected + QStringLiteral("-visual-after-edit"),
             "passive refresh keeps a selection beyond the first page and updates its preview"
+        );
+    }
+
+    {
+        const QString target = QStringLiteral("photo-94");
+        const QString other = QStringLiteral("photo-95");
+        const QString representation = target + QStringLiteral("-representation");
+        const QString cursor = QStringLiteral("newer-2");
+        std::atomic_bool drifted{false};
+        std::atomic_bool targeted{false};
+        std::atomic_bool cursor_preserved{false};
+        ReviewModel model;
+        ReviewLibraryQueryCoordinator coordinator(
+            {
+                .page =
+                    [&](const BackendLibraryPhotoFilter& filter,
+                        BackendLibraryPhotoOrder,
+                        const BackendLibraryPhotoCursor& after,
+                        std::uint32_t limit) {
+                        BackendLibraryPhotoPage page;
+                        if (filter.has_photo_ids) {
+                            targeted = filter.camera_key == QStringLiteral("camera")
+                                       && filter.photo_ids == QStringList{target} && limit == 1;
+                            auto preview = item(target, target);
+                            preview.source_available = true;
+                            preview.has_visual = true;
+                            page.items.push_back(std::move(preview));
+                            return page;
+                        }
+                        if (!after.photo_id.isEmpty()) {
+                            cursor_preserved = after.photo_id == cursor;
+                            return page;
+                        }
+                        for (int row = 0; row < (drifted ? 94 : 96); ++row) {
+                            const auto id = QStringLiteral("photo-%1").arg(row);
+                            auto value = item(id, id);
+                            value.source_available = true;
+                            page.items.push_back(std::move(value));
+                        }
+                        if (drifted) {
+                            page.items.push_back(
+                                item(QStringLiteral("newer-1"), QStringLiteral("newer-1"))
+                            );
+                            page.items.push_back(item(cursor, cursor));
+                            page.has_more = true;
+                            page.next_cursor.photo_id = cursor;
+                        }
+                        return page;
+                    },
+                .count = [](const BackendLibraryPhotoFilter&) { return 96; },
+            },
+            model
+        );
+        BackendLibraryPhotoFilter filter;
+        filter.camera_key = QStringLiteral("camera");
+        coordinator.requestReset(filter, BackendLibraryPhotoOrder::CaptureTimeDescending);
+        wait_until([&] { return !coordinator.pageRunning(); }, "first page before the next import");
+        require(
+            model.rowCount() == 96 && model.rowOfPhoto(target, representation) == 94,
+            "fixtures start with a visible but unrendered retained photo"
+        );
+        coordinator.setScanRunning(true);
+        coordinator.clearForImportStart();
+        coordinator.setMissingVisiblePreviews({target, QStringLiteral("photo-0"), target});
+        require(
+            model.updateDecision(target, 20, QStringLiteral("picked"), 5),
+            "a flag can precede arrival of the Gallery visual"
+        );
+        drifted = true;
+        require(coordinator.refreshStreamingPrefix(true), "admit the drifting import prefix");
+        wait_until([&] { return !coordinator.pageRunning(); }, "merge the current import viewport");
+        const int row = model.rowOfPhoto(target, representation);
+        const auto decision = model.decisionFor(target);
+        require(
+            targeted && row == 94
+                && !model.data(model.index(row, 0), ReviewModel::VisualSourceRole)
+                        .toString()
+                        .isEmpty(),
+            "the already loaded visible photo gets its preview even outside the ordered prefix"
+        );
+        require(
+            model.rowCount() == 98 && model.containsPhoto(other) && decision
+                && decision->head_sequence == 20 && decision->rating == 5,
+            "the exact preview refresh preserves retained membership, position, and selection state"
+        );
+        require(coordinator.loadMore(true), "admit the original continuation");
+        wait_until([&] { return !coordinator.pageRunning(); }, "settle the original continuation");
+        require(
+            cursor_preserved && model.rowCount() == 98,
+            "the visual lookup cannot consume or replace the origin cursor"
         );
     }
 

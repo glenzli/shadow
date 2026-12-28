@@ -35,6 +35,7 @@ Rectangle {
             return
         let entries = []
         let selected = ""
+        const missingPreviews = []
         if (visible && justifiedGrid.visible) {
             const children = justifiedGrid.contentItem.children
             const top = justifiedGrid.contentY
@@ -48,6 +49,12 @@ Rectangle {
                     continue
                 first = Math.min(first, row.index)
                 last = Math.max(last, row.index)
+                if (controller.scanning) {
+                    for (const item of row.items) {
+                        if (!item.isRemote && item.sourceAvailable && !item.visualSource)
+                            missingPreviews.push(String(item.photoId))
+                    }
+                }
             }
             if (last >= first)
                 entries = workspace.justifiedReviewLayout.browsingWindow(
@@ -55,11 +62,16 @@ Rectangle {
         } else if (visible && singlePhotoPreview.visible) {
             selected = workspace.selectedRepresentationId
             entries = singlePhotoPreview.browsingEntries()
+            if (controller.scanning && workspace.selectedSourceAvailable) {
+                const current = entries.find(entry => String(entry.representationId) === selected)
+                if (current && !current.visualSource)
+                    missingPreviews.push(String(current.photoId))
+            }
         }
         if (controller.scanning)
             controller.prioritizeVisibleRefinements(
                 entries.some(entry => String(entry.representationId) === selected) ? selected : "",
-                entries.map(entry => String(entry.representationId)))
+                entries.map(entry => String(entry.representationId)), missingPreviews)
         if (provider)
             provider.prepareBrowsing(entries.map(entry => String(entry.visualSource || "")),
                 Math.round(Theme.reviewThumbnailEdge * displayPixelRatio),

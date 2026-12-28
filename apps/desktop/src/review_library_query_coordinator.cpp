@@ -129,10 +129,23 @@ void ReviewLibraryQueryCoordinator::setScanRunning(const bool running) {
         return;
     }
     scan_running_ = running;
+    if (!running) {
+        missing_visible_previews_.clear();
+    }
     emit workStateChanged();
     if (!scan_running_ && !page_running_) {
         requestReadyStatus();
     }
+}
+
+void ReviewLibraryQueryCoordinator::setMissingVisiblePreviews(const QStringList& photo_ids) {
+    if (!scan_running_) {
+        return;
+    }
+    auto visible = photo_ids.mid(0, REVIEW_PAGE_SIZE);
+    visible.removeDuplicates();
+    visible.removeIf([this](const QString& id) { return !model_->containsPhoto(id); });
+    missing_visible_previews_ = std::move(visible);
 }
 
 void ReviewLibraryQueryCoordinator::setDecisionBusy(const bool busy) {
@@ -156,6 +169,7 @@ void ReviewLibraryQueryCoordinator::clearForImportStart() {
     reset_pending_ = false;
     terminal_refresh_active_ = false;
     append_pending_ = false;
+    missing_visible_previews_.clear();
     retained_import_window_ = true;
     initial_import_visual_pending_ = model_->rowCount() == 0;
     setHasMore(false);
@@ -271,7 +285,8 @@ ReviewLibraryQueryCoordinator::PageTaskResult ReviewLibraryQueryCoordinator::run
     const quint64 request_id,
     const PageKind kind,
     const int target_rows,
-    QSet<QString> loaded_photo_ids
+    QSet<QString> loaded_photo_ids,
+    QStringList missing_visible_previews
 ) {
     QElapsedTimer clock;
     clock.start();
@@ -323,6 +338,33 @@ ReviewLibraryQueryCoordinator::PageTaskResult ReviewLibraryQueryCoordinator::run
         } while (result.page.has_more
                  && ((refresh_window && result.page.items.size() < target_rows)
                      || (fill_new_rows && new_rows < static_cast<int>(REVIEW_PAGE_SIZE))));
+
+        // A newly catalogued photo can push a retained visible row outside the prefix.
+        // Resolve only those omissions, without extending the cursor or changing membership.
+        missing_visible_previews.removeIf([&](const QString& id) {
+            return received.contains(id)
+                   || (filter.has_photo_ids && !filter.photo_ids.contains(id));
+        });
+        if (!missing_visible_previews.isEmpty()) {
+            filter.has_photo_ids = true;
+            filter.photo_ids = std::move(missing_visible_previews);
+            try {
+                auto previews = operations.page(
+                    filter,
+                    order,
+                    {},
+                    static_cast<std::uint32_t>(filter.photo_ids.size())
+                );
+                previews.items.removeIf([&](const BackendReviewItem& item) {
+                    return !item.has_visual || item.visual_handle.isEmpty()
+                           || item.decision_rating > 5
+                           || !filter.photo_ids.removeOne(item.photo_id);
+                });
+                result.visible_previews = std::move(previews.items);
+            } catch (const std::exception&) {
+                // A preview lookup cannot fail a successful import page.
+            }
+        }
     } catch (const std::exception& error) {
         result.error = QString::fromUtf8(error.what());
     }
@@ -421,6 +463,7 @@ void ReviewLibraryQueryCoordinator::beginReset() {
         reset_pending_ = true;
         return;
     }
+    missing_visible_previews_.clear();
     reset_pending_ = false;
     if (requested_filter_ != active_filter_)
         active_filter_presented_ = false;
@@ -476,7 +519,9 @@ void ReviewLibraryQueryCoordinator::startPage(const PageKind kind) {
             kind == PageKind::StreamingPrefix ? std::max<int>(REVIEW_PAGE_SIZE, model_->rowCount())
             : kind == PageKind::Append        ? static_cast<int>(REVIEW_PAGE_SIZE)
                                               : reset_target_rows_,
-            std::move(loaded_photo_ids)
+            std::move(loaded_photo_ids),
+            kind == PageKind::StreamingPrefix && !initial_import_visual_pending_
+                ? missing_visible_previews_ : QStringList{}
         )
     );
 }
@@ -538,6 +583,22 @@ void ReviewLibraryQueryCoordinator::finishPage() {
         return;
     }
 
+    if (scan_running_) {
+        for (auto& preview : result.visible_previews) {
+            const int row = model_->rowOfPhoto(preview.photo_id, preview.representation_id);
+            if (row < 0 || !preview.source_available) {
+                continue;
+            }
+            const auto index = model_->index(row, 0);
+            if (model_->data(index, ReviewModel::LocationIdRole).toString() == preview.location_id
+                && model_->data(index, ReviewModel::SourcePathRole).toString()
+                       == preview.source_path
+                && model_->data(index, ReviewModel::SourceAvailableRole).toBool()
+                && model_->data(index, ReviewModel::VisualSourceRole).toString().isEmpty()) {
+                result.page.items.push_back(std::move(preview));
+            }
+        }
+    }
     QVector<BackendReviewDecisionState> decision_states;
     decision_states.reserve(result.page.items.size());
     try {

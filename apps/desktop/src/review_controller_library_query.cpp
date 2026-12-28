@@ -106,9 +106,11 @@ void ReviewController::cancelScan() {
 
 void ReviewController::prioritizeVisibleRefinements(
     const QString& selected,
-    const QStringList& visible
+    const QStringList& visible,
+    const QStringList& missing_previews
 ) {
     import_coordinator_.prioritizeVisible(selected, visible);
+    query_coordinator_.setMissingVisiblePreviews(missing_previews);
 }
 
 void ReviewController::loadMore() {

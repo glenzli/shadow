@@ -135,6 +135,9 @@ with an available original shows a pending state while the scan prepares its fir
 same card keeps its displayed raster as a newer preview loads and clears it if the source
 becomes unavailable. At completion, the gallery applies the final aspect ratios and restores
 the current scroll anchor.
+When newly catalogued photos push an on-screen row outside the ordered prefix, the same
+streaming refresh looks up its missing preview by photo identity. This bounded lookup uses the
+active Library filter and preserves the retained row order and the pagination cursor.
 The empty Gallery and its secondary actions offer the same folder picker used in Library Management.
 Gallery card lifetime follows the row's ordered photo and representation identities. Preview and
 decision updates change card properties within the existing delegates and preserve pending image work.

@@ -55,6 +55,7 @@ class ReviewLibraryQueryCoordinator final : public QObject {
 
     void setDecisionReconciler(DecisionReconciler reconciler);
     void setScanRunning(bool running);
+    void setMissingVisiblePreviews(const QStringList& photo_ids);
     void setDecisionBusy(bool busy);
     void clearForImportStart();
     void finishImport();
@@ -98,6 +99,7 @@ class ReviewLibraryQueryCoordinator final : public QObject {
 
     struct PageTaskResult final {
         BackendLibraryPhotoPage page;
+        QVector<BackendReviewItem> visible_previews;
         QString error;
         quint64 generation = 0;
         quint64 request_id = 0;
@@ -121,7 +123,8 @@ class ReviewLibraryQueryCoordinator final : public QObject {
         quint64 request_id,
         PageKind kind,
         int target_rows,
-        QSet<QString> loaded_photo_ids
+        QSet<QString> loaded_photo_ids,
+        QStringList missing_visible_previews
     );
     [[nodiscard]] static CountTaskResult runCountTask(
         Operations operations,
@@ -149,6 +152,7 @@ class ReviewLibraryQueryCoordinator final : public QObject {
     BackendLibraryPhotoOrder requested_order_ = BackendLibraryPhotoOrder::CaptureTimeDescending;
     BackendLibraryPhotoOrder active_order_ = BackendLibraryPhotoOrder::CaptureTimeDescending;
     BackendLibraryPhotoCursor next_cursor_;
+    QStringList missing_visible_previews_;
     LocalizedUiMessage status_message_;
     quint64 generation_ = 1;
     quint64 page_request_id_ = 0;
