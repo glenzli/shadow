@@ -574,6 +574,7 @@ class ReviewController final : public QObject {
     Q_INVOKABLE void materializeRemotePhoto(const QString& photo_id);
     Q_INVOKABLE bool prepareRemoteExport(const QVariantList& targets);
     Q_INVOKABLE void clearFilters();
+    Q_INVOKABLE void setLibraryOrder(const QString& sort_key, bool descending);
     Q_INVOKABLE void openPerson(const QString& id, const QString& name, const QStringList& photos);
     Q_INVOKABLE void
     openPersonAllLibrary(const QString& id, const QString& name, const QStringList& photos);

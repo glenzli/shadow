@@ -13,6 +13,7 @@
 void ReviewController::initializeCoordinatorWiring() {
     filtered_model_.setSourceModel(&model_);
     connect(&filtered_model_, &ReviewFilterModel::availabilityFiltersChanged, this, [this]() {
+        query_coordinator_.stopKeepingUnloadedSelection();
         emit filtersChanged();
     });
     connect(&filtered_model_, &ReviewFilterModel::filtersChanged, this, [this]() {
@@ -22,10 +23,12 @@ void ReviewController::initializeCoordinatorWiring() {
         emit filtersChanged();
     });
     connect(&filtered_model_, &ReviewFilterModel::semanticFilterChanged, this, [this]() {
+        query_coordinator_.stopKeepingUnloadedSelection();
         emit itemCountChanged();
         emit filtersChanged();
     });
     connect(&filtered_model_, &ReviewFilterModel::smartCategoryFilterChanged, this, [this]() {
+        query_coordinator_.stopKeepingUnloadedSelection();
         emit itemCountChanged();
         emit filtersChanged();
     });

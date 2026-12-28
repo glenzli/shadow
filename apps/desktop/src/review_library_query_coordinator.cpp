@@ -96,6 +96,14 @@ bool ReviewLibraryQueryCoordinator::hasMore() const noexcept {
     return has_more_;
 }
 
+bool ReviewLibraryQueryCoordinator::keepsUnloadedSelection() const noexcept {
+    return keep_unloaded_selection_ && has_more_;
+}
+
+void ReviewLibraryQueryCoordinator::stopKeepingUnloadedSelection() noexcept {
+    keep_unloaded_selection_ = false;
+}
+
 int ReviewLibraryQueryCoordinator::itemCount() const noexcept {
     return boundedCount(total_items_);
 }
@@ -155,7 +163,10 @@ void ReviewLibraryQueryCoordinator::clearForImportStart() {
 }
 
 void ReviewLibraryQueryCoordinator::finishImport() {
-    requestReset(
+    // A completed import can replace the membership of Recent Imports.
+    if (requested_filter_.recent_imports || requested_filter_ != active_filter_)
+        stopKeepingUnloadedSelection();
+    queueReset(
         requested_filter_,
         requested_order_,
         std::max<int>(REVIEW_PAGE_SIZE, model_->rowCount()),
@@ -164,6 +175,27 @@ void ReviewLibraryQueryCoordinator::finishImport() {
 }
 
 void ReviewLibraryQueryCoordinator::requestReset(
+    BackendLibraryPhotoFilter filter,
+    const BackendLibraryPhotoOrder order,
+    const int target_rows,
+    const bool retain_import_window
+) {
+    stopKeepingUnloadedSelection();
+    queueReset(std::move(filter), order, target_rows, retain_import_window);
+}
+
+void ReviewLibraryQueryCoordinator::requestReorder(
+    BackendLibraryPhotoFilter filter,
+    const BackendLibraryPhotoOrder order
+) {
+    // A queued filter reset may still have the old rows on screen. Sorting
+    // must not treat those rows as belonging to the newly requested scope.
+    keep_unloaded_selection_ = active_filter_presented_ && filter == active_filter_
+                               && (!reset_pending_ || keep_unloaded_selection_);
+    queueReset(std::move(filter), order, REVIEW_PAGE_SIZE, false);
+}
+
+void ReviewLibraryQueryCoordinator::queueReset(
     BackendLibraryPhotoFilter filter,
     const BackendLibraryPhotoOrder order,
     const int target_rows,
@@ -189,6 +221,7 @@ void ReviewLibraryQueryCoordinator::scheduleReset(
     BackendLibraryPhotoFilter filter,
     const BackendLibraryPhotoOrder order
 ) {
+    stopKeepingUnloadedSelection();
     request_clock_.start();
     requested_filter_ = std::move(filter);
     requested_order_ = order;
@@ -382,6 +415,8 @@ void ReviewLibraryQueryCoordinator::beginReset() {
         return;
     }
     reset_pending_ = false;
+    if (requested_filter_ != active_filter_)
+        active_filter_presented_ = false;
     active_filter_ = requested_filter_;
     active_order_ = requested_order_;
     ++generation_;
@@ -559,6 +594,7 @@ void ReviewLibraryQueryCoordinator::finishPage() {
         return;
     }
 
+    active_filter_presented_ = true;
     if (decision_reconciler_) {
         for (auto& state : decision_states) {
             decision_reconciler_(std::move(state));

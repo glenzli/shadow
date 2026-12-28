@@ -10,6 +10,7 @@ Rectangle {
     required property var controller
     required property var semanticSearchController
     signal advancedFilterRequested()
+    signal orderChosen()
 
     readonly property bool anyFilterActive:
         filterBar.controller.filterHideOfflineUncached === true
@@ -70,6 +71,7 @@ Rectangle {
     MainLibrarySortMenu {
         id: sortMenu
         controller: filterBar.controller
+        onOrderChosen: filterBar.orderChosen()
     }
 
     Row {

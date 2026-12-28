@@ -86,6 +86,10 @@ Rectangle {
             controller: statusBar.controller
             semanticSearchController: statusBar.semanticSearchController
             onAdvancedFilterRequested: advancedFilterPopup.open()
+            onOrderChosen: {
+                if (visible && !statusBar.reviewWorkspace.textInputActive)
+                    statusBar.reviewWorkspace.focusGallery()
+            }
         }
 
         Label {

@@ -118,24 +118,35 @@ void ReviewController::loadMore() {
 
 QVariantList ReviewController::currentSelectionTargets(const QVariantList& targets) const {
     QSet<QPair<QString, QString>> identities;
+    QVector<int> loaded_rows;
+    QVariantList unloaded;
+    const bool keep_unloaded = query_coordinator_.keepsUnloadedSelection();
     for (const QVariant& value : targets) {
         const QVariantMap target = value.toMap();
-        identities.insert(
-            {target.value(QStringLiteral("photoId")).toString(),
-             target.value(QStringLiteral("representationId")).toString()}
-        );
-    }
-    QVariantList current;
-    for (int row = 0; row < filtered_model_.rowCount() && !identities.isEmpty(); ++row) {
-        const QModelIndex index = filtered_model_.index(row, 0);
         const QPair<QString, QString> identity{
-            filtered_model_.data(index, ReviewModel::PhotoIdRole).toString(),
-            filtered_model_.data(index, ReviewModel::RepresentationIdRole).toString(),
+            target.value(QStringLiteral("photoId")).toString(),
+            target.value(QStringLiteral("representationId")).toString(),
         };
-        if (identities.remove(identity)) {
-            current.push_back(selectionTarget(filtered_model_, row));
-        }
+        if (identity.first.isEmpty() || identity.second.isEmpty() || identities.contains(identity))
+            continue;
+        identities.insert(identity);
+        const int row = filtered_model_.indexOfPhoto(identity.first, identity.second);
+        if (row >= 0)
+            loaded_rows.push_back(row);
+        else if (
+            keep_unloaded && !target.value(QStringLiteral("isRemote")).toBool()
+            && !model_.containsPhoto(identity.first)
+        )
+            unloaded.push_back(value);
     }
+    // Preserve projection order for visible photos, without scanning the
+    // filtered prefix again for every streamed page or selection change.
+    std::ranges::sort(loaded_rows);
+    QVariantList current;
+    current.reserve(loaded_rows.size() + unloaded.size());
+    for (const int row : loaded_rows)
+        current.push_back(selectionTarget(filtered_model_, row));
+    current.append(unloaded);
     return current;
 }
 
@@ -297,33 +308,28 @@ void ReviewController::setFilterRecentImports(const bool enabled) {
 }
 
 void ReviewController::setLibrarySortKey(const QString& sort_key) {
-    const QString normalized = sort_key.trimmed().toLower();
-    if ((normalized != QStringLiteral("capture_time") && normalized != QStringLiteral("name"))
-        || library_sort_key_ == normalized) {
-        return;
-    }
-    library_sort_key_ = normalized;
-    model_.setPresentationOrder(
-        normalized == QStringLiteral("name") ? ReviewModel::PresentationSortKey::Name
-                                             : ReviewModel::PresentationSortKey::CaptureTime,
-        library_sort_descending_
-    );
-    emit libraryOrderChanged();
-    requestLibraryReset();
+    setLibraryOrder(sort_key, library_sort_descending_);
 }
 
 void ReviewController::setLibrarySortDescending(const bool descending) {
-    if (library_sort_descending_ == descending) {
+    setLibraryOrder(library_sort_key_, descending);
+}
+
+void ReviewController::setLibraryOrder(const QString& sort_key, const bool descending) {
+    const QString normalized = sort_key.trimmed().toLower();
+    if ((normalized != QStringLiteral("capture_time") && normalized != QStringLiteral("name"))
+        || (library_sort_key_ == normalized && library_sort_descending_ == descending)) {
         return;
     }
+    library_sort_key_ = normalized;
     library_sort_descending_ = descending;
     model_.setPresentationOrder(
-        library_sort_key_ == QStringLiteral("name") ? ReviewModel::PresentationSortKey::Name
-                                                    : ReviewModel::PresentationSortKey::CaptureTime,
+        normalized == QStringLiteral("name") ? ReviewModel::PresentationSortKey::Name
+                                             : ReviewModel::PresentationSortKey::CaptureTime,
         descending
     );
     emit libraryOrderChanged();
-    requestLibraryReset();
+    query_coordinator_.requestReorder(currentLibraryFilter(), currentLibraryOrder());
 }
 
 void ReviewController::setFilterExcludedFlag(const QString& flag) {

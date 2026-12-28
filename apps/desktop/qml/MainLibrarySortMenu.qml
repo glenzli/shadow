@@ -12,6 +12,8 @@ Popup {
     id: root
 
     required property var controller
+    signal orderChosen()
+    property bool committed: false
 
     parent: Overlay.overlay
     width: 244
@@ -30,9 +32,16 @@ Popup {
     }
 
     function choose(key, descending) {
-        controller.librarySortKey = key
-        controller.librarySortDescending = descending
+        controller.setLibraryOrder(key, descending)
+        committed = true
         close()
+    }
+
+    onClosed: {
+        if (committed) {
+            committed = false
+            orderChosen()
+        }
     }
 
     background: Rectangle {

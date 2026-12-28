@@ -128,6 +128,22 @@ Rectangle {
         justifiedGrid.contentY += scrollAnchorOffset
     }
 
+    function revealGridSelection() {
+        if (!justifiedGrid.visible || workspace.selectedPhotoId.length === 0)
+            return
+        if (justifiedGrid.positionAtPhoto(workspace.selectedPhotoId,
+                workspace.selectedRepresentationId, ListView.Contain))
+            ++scrollAnchorRevision
+    }
+
+    Connections {
+        target: gallery.workspace
+        function onGalleryPresentationChanged() {
+            if (gallery.workspace.galleryPresentation === ReviewWorkspace.JustifiedGrid)
+                Qt.callLater(gallery.revealGridSelection)
+        }
+    }
+
     Connections {
         target: gallery.workspace.justifiedReviewLayout
         function onModelAboutToBeReset() {
@@ -259,6 +275,15 @@ Rectangle {
     }
 
     Rectangle {
+        id: galleryStatus
+        readonly property string selectionStatus: justifiedGrid.visible
+            ? gallery.workspace.selectionOutsideLoadedRangeMessage : ""
+        readonly property bool reviewStatusVisible: gallery.workspace.reviewClusteringController.hasStatus
+            || gallery.workspace.similarReviewController.busy
+            || gallery.workspace.similarReviewStatus.length > 0
+            || gallery.workspace.similarReviewController.errorText.length > 0
+            || gallery.workspace.similarReviewController.hasResults
+                && gallery.workspace.similarReviewController.shownResultCount <= 1
         anchors.top: reviewToolBar.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(0, Math.min(parent.width - 36,
@@ -269,12 +294,7 @@ Rectangle {
         border.width: 1
         border.color: Theme.borderStrong
         z: 4
-        visible: gallery.workspace.reviewClusteringController.hasStatus
-            || gallery.workspace.similarReviewController.busy
-            || gallery.workspace.similarReviewStatus.length > 0
-            || gallery.workspace.similarReviewController.errorText.length > 0
-            || gallery.workspace.similarReviewController.hasResults
-                && gallery.workspace.similarReviewController.shownResultCount <= 1
+        visible: reviewStatusVisible || selectionStatus.length > 0
 
         Label {
             id: statusLabel
@@ -286,7 +306,9 @@ Rectangle {
                 ? gallery.workspace.similarReviewStatus
                 : gallery.workspace.similarReviewController.errorText.length > 0
                     ? gallery.workspace.similarReviewController.errorText
-                    : gallery.workspace.similarReviewController.statusText
+                    : galleryStatus.reviewStatusVisible
+                        ? gallery.workspace.similarReviewController.statusText
+                        : galleryStatus.selectionStatus
             color: gallery.workspace.textPrimary
             elide: Text.ElideRight
             font.pixelSize: Theme.fontMeta
@@ -384,12 +406,12 @@ Rectangle {
         property bool automaticPagingEnabled: true
         model: gallery.workspace.justifiedReviewLayout
 
-        function positionAtPhoto(photoId, representationId) {
+        function positionAtPhoto(photoId, representationId, mode = ListView.Beginning) {
             const target = gallery.workspace.justifiedReviewLayout.navigationTarget(
                 photoId, representationId, 0, 0)
             if (!target || String(target.photoId) !== photoId)
                 return false
-            positionViewAtIndex(Number(target.layoutRow), ListView.Beginning)
+            positionViewAtIndex(Number(target.layoutRow), mode)
             return true
         }
 

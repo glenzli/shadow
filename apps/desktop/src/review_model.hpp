@@ -251,6 +251,9 @@ class ReviewModel final : public QAbstractListModel {
     void setPresentationOrder(PresentationSortKey key, bool descending);
     [[nodiscard]] bool isGenerationCurrent(quint64 generation) const noexcept;
     [[nodiscard]] int rowOfPhoto(const QString& photo_id, const QString& representation_id) const;
+    [[nodiscard]] bool containsPhoto(const QString& photo_id) const {
+        return rowForPhoto(photo_id).has_value();
+    }
     /// Builds a generation-bound comparison source. Grid roles use their own
     /// immutable lifetime contract when projected through data().
     [[nodiscard]] QString visualSourceFor(const QString& ticket) const;

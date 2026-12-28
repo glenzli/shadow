@@ -13443,6 +13443,11 @@ Details: %3</source>
 <context>
     <name>ReviewWorkspace</name>
     <message>
+        <location filename="../qml/ReviewWorkspace.qml" line="223"/>
+        <source>Selection is outside the loaded photos.</source>
+        <translation>已选照片不在当前加载范围内。</translation>
+    </message>
+    <message>
         <location filename="../qml/ReviewGalleryToolbar.qml" line="335"/>
         <source>Auto advance is on · click to turn off</source>
         <translation>已开启自动下一张 · 点击关闭</translation>

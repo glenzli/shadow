@@ -81,6 +81,88 @@ void run_projection_pagination_contracts() {
     }
 
     {
+        auto reordering = std::make_shared<QueryBackendState>();
+        ReviewModel reorder_model;
+        ReviewLibraryQueryCoordinator reorder(operations(reordering), reorder_model);
+        reorder.requestReset(filter, BackendLibraryPhotoOrder::FileNameAscending);
+        wait_until(
+            [&]() { return !reorder.refreshing() && reorder.hasMore(); },
+            "the ordinary first page has a continuation"
+        );
+        require(
+            !reorder.keepsUnloadedSelection(),
+            "an ordinary reset does not retain unmatched selection targets"
+        );
+
+        reorder.requestReorder(filter, BackendLibraryPhotoOrder::FileNameDescending);
+        wait_until(
+            [&]() { return !reorder.refreshing() && reorder.hasMore(); },
+            "an atomic reorder presents a new first page"
+        );
+        require(
+            reorder.keepsUnloadedSelection(),
+            "reordering the same scope retains unloaded selections while a continuation exists"
+        );
+        {
+            std::lock_guard lock(reordering->mutex);
+            require(
+                reordering->page_calls.size() == 2
+                    && reordering->page_calls.back().order
+                           == BackendLibraryPhotoOrder::FileNameDescending,
+                "reordering schedules one page with the final order"
+            );
+        }
+        reorder.setScanRunning(true);
+        reorder.finishImport();
+        reorder.setScanRunning(false);
+        wait_until(
+            [&]() { return !reorder.refreshing() && reorder.hasMore(); },
+            "the background import reconciles the same ordered scope"
+        );
+        require(
+            reorder.keepsUnloadedSelection(),
+            "finishing an import in the same scope preserves the reorder selection"
+        );
+        require(reorder.loadMore(true), "the reordered continuation can be loaded");
+        wait_until(
+            [&]() { return !reorder.loadingMore() && !reorder.hasMore(); },
+            "the complete reordered scope replaces the partial observation"
+        );
+        require(!reorder.keepsUnloadedSelection(), "a complete scope needs no pending selection");
+
+        reorder.requestReorder(filter, BackendLibraryPhotoOrder::FileNameAscending);
+        wait_until(
+            [&]() { return !reorder.refreshing() && reorder.hasMore(); },
+            "a second reorder again has an incomplete result"
+        );
+        BackendLibraryPhotoFilter different_scope = filter;
+        different_scope.has_minimum_rating = true;
+        different_scope.minimum_rating = 5;
+        reorder.scheduleReset(different_scope, BackendLibraryPhotoOrder::FileNameAscending);
+        require(
+            !reorder.keepsUnloadedSelection(),
+            "requesting a filter immediately drops retention from the old scope"
+        );
+        {
+            std::lock_guard lock(reordering->mutex);
+            reordering->blocked_page_call = static_cast<int>(reordering->page_calls.size()) + 1;
+            reordering->block_first_page = true;
+        }
+        reorder.requestReset(different_scope, BackendLibraryPhotoOrder::FileNameAscending);
+        wait_for_first_page(reordering);
+        reorder.requestReorder(different_scope, BackendLibraryPhotoOrder::FileNameDescending);
+        release_first_page(reordering);
+        wait_until(
+            [&]() { return !reorder.refreshing() && reorder.hasMore(); },
+            "the newest order presents the new filter scope"
+        );
+        require(
+            !reorder.keepsUnloadedSelection(),
+            "sorting before the new filter is presented cannot retain the previous scope"
+        );
+    }
+
+    {
         auto live = std::make_shared<QueryBackendState>();
         live->bulk_rows = 300;
         ReviewModel live_model;

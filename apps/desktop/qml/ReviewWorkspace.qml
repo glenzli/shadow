@@ -215,7 +215,13 @@ Item {
     property bool locationCompletionActive: false
     property string precisionOpenStatus: ""
 
-    readonly property bool admitsDecision: selectedPhotoId.length > 0
+    readonly property bool selectedPhotoLoaded: selectedPhotoId.length > 0
+        && controller.filteredItemCount > 0
+        && controller.model.indexOfPhoto(selectedPhotoId, selectedRepresentationId) >= 0
+    readonly property string selectionOutsideLoadedRangeMessage: selectedPhotoId.length > 0
+        && !selectedPhotoLoaded && controller.hasMore && !controller.refreshing
+        ? qsTr("Selection is outside the loaded photos.") : ""
+    readonly property bool admitsDecision: selectedPhotoLoaded
         && selectedPhotoCount === 1
         && !locationCompletionActive
         && !comparison.compareMode

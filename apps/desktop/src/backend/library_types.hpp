@@ -65,6 +65,8 @@ struct BackendLibraryPhotoFilter final {
     QString album_id;
     QStringList keyword_ids_all;
     QStringList excluded_keyword_ids_any;
+
+    bool operator==(const BackendLibraryPhotoFilter&) const = default;
 };
 
 /// Indexed, photo-first Library aggregation dimensions. A source directory is

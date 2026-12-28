@@ -596,8 +596,9 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 6
-            text: qsTr("%1 / %2 photos").arg(Math.max(0, filmstrip.currentIndex + 1))
-                .arg(String(filmstrip.count) + (root.review.controller.hasMore ? "+" : ""))
+            text: String(root.review.selectionOutsideLoadedRangeMessage || "")
+                || qsTr("%1 / %2 photos").arg(Math.max(0, filmstrip.currentIndex + 1))
+                    .arg(String(filmstrip.count) + (root.review.controller.hasMore ? "+" : ""))
             color: Theme.textSecondary
             font.pixelSize: Theme.fontMeta
         }

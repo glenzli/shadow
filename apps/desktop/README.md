@@ -1153,7 +1153,11 @@ Review presentation keeps the workspace focused on selection and orchestration:
   [`qml/ReviewSinglePreview.qml`](qml/ReviewSinglePreview.qml) own grid-card and filmstrip
   geometry. Filmstrip selection resolves against `ReviewFilterModel` identities, independently of
   delegate residency, and restores visibility after view, filter, or ordering changes while keeping
-  pointer-selected cards stationary. It keeps one screen in reserve by requesting another Catalog
+  pointer-selected cards stationary. Returning from the filmstrip reveals the current photo in the
+  grid. Library ordering changes as one request and preserves local selections within the same
+  filter scope while pages load. A selected photo outside the loaded range stays identified, and
+  rating and flag shortcuts become available when its row is present. The filmstrip keeps one screen in
+  reserve by requesting another Catalog
   page near the loaded end. Forward arrows at the boundary accumulate until photos arrive, then
   resolve to the last reachable photo in one layout lookup. Reversing cancels pending steps.
   Changing scope or selecting another photo clears that intent. The filmstrip keeps its keyboard

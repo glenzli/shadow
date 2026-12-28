@@ -47,6 +47,7 @@ class ReviewLibraryQueryCoordinator final : public QObject {
     [[nodiscard]] bool loadingMore() const noexcept;
     [[nodiscard]] bool pageRunning() const noexcept;
     [[nodiscard]] bool hasMore() const noexcept;
+    [[nodiscard]] bool keepsUnloadedSelection() const noexcept;
     [[nodiscard]] int itemCount() const noexcept;
     [[nodiscard]] quint64 totalItems() const noexcept;
     [[nodiscard]] quint64 generation() const noexcept;
@@ -63,6 +64,8 @@ class ReviewLibraryQueryCoordinator final : public QObject {
         int target_rows = 96,
         bool retain_import_window = false
     );
+    void requestReorder(BackendLibraryPhotoFilter filter, BackendLibraryPhotoOrder order);
+    void stopKeepingUnloadedSelection() noexcept;
     void scheduleReset(BackendLibraryPhotoFilter filter, BackendLibraryPhotoOrder order);
     [[nodiscard]] bool loadMore(bool admitted);
     [[nodiscard]] bool refreshStreamingPrefix(bool admitted);
@@ -79,6 +82,13 @@ class ReviewLibraryQueryCoordinator final : public QObject {
     void readyStatusRequested();
 
   private:
+    void queueReset(
+        BackendLibraryPhotoFilter filter,
+        BackendLibraryPhotoOrder order,
+        int target_rows,
+        bool retain_import_window
+    );
+
     enum class PageKind : std::uint8_t {
         InitialReset,
         StreamingPrefix,
@@ -156,6 +166,8 @@ class ReviewLibraryQueryCoordinator final : public QObject {
     bool has_more_ = false;
     bool append_pending_ = false;
     bool retained_import_window_ = false;
+    bool active_filter_presented_ = false;
+    bool keep_unloaded_selection_ = false;
     bool initial_import_visual_pending_ = false;
     int reset_target_rows_ = 96;
     PageKind active_page_kind_ = PageKind::InitialReset;
