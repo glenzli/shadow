@@ -12,7 +12,7 @@
 
 Shadow 是一款处于开发阶段的照片管理与 RAW 编辑应用。调色、蒙版与局部处理以节点组织，使各项调整具有明确的顺序和作用范围，并可独立修改或组合。
 
-Shadow 同时面向 AI 参与的摄影工作流设计。长期目标是在用户控制下学习选片、调色与局部处理偏好，并将其用于图库管理与照片处理。相关能力仍处于设计与建设阶段；当前版本主要提供节点化编辑，以及人物、语义、降噪和选择性蒙版等基础能力。
+Shadow 的 AI 会话可以在授权的照片范围内协助选片、提出标记和结果相册，也可以生成供确认的调色草稿。根据用户历史学习选片、调色和局部处理偏好，是独立的长期方向。
 
 ![Shadow 图库工作区](docs/media/shadow-gallery.png)
 
@@ -44,8 +44,9 @@ Shadow 同时面向 AI 参与的摄影工作流设计。长期目标是在用户
 ### 从选片到交付
 
 1. 导入文件夹时，图库优先加载当前屏幕的缩略图。用方向键浏览，按 `P` 标为选中、`X` 标为拒选、`U` 清除标记。
-2. 在精修中用「上一张」「下一张」连续看图，加载期间也能继续选择。打开参考片后选择「复制风格或参考片…」，勾选「按此参考片匹配曝光和白平衡」。回到图库选中目标照片并应用。Shadow 根据每张照片的亮度和可用 RAW 中性色估计调整，应用结果会显示实际处理情况。
-3. 在导出面板启用「同时导出多个预设」，一次交付同批照片的多个格式或尺寸。目标文件夹暂时不可用时，受影响的文件会在渲染前标记为失败。恢复目标目录后，使用「重试失败的输出」续跑失败项，保留已经交付的文件。
+2. 需要协助选片时，打开标题栏的「AI 会话」图标，从当前选择、筛选结果、文件夹或相册准备照片集，再授权会话查看小预览。会话使用已登录的 Codex CLI。选片、星级和结果相册先进入草稿，确认后才保存。撤回授权会结束本次访问。
+3. 在精修中用「上一张」「下一张」连续看图，加载期间也能继续选择。打开参考片后选择「复制风格或参考片…」，勾选「按此参考片匹配曝光和白平衡」。回到图库选中目标照片并应用。Shadow 根据每张照片的亮度和可用 RAW 中性色估计调整，应用结果会显示实际处理情况。
+4. 在导出面板启用「同时导出多个预设」并勾选要交付的规格。点击预设名称可查看和调整设置，实际文件数由勾选项决定。目标文件夹暂时不可用时，受影响的文件会在渲染前标记为失败。恢复目标目录后，使用「重试失败的输出」续跑失败项，保留已经交付的文件。
 
 ### 当前边界
 
@@ -83,7 +84,7 @@ Shadow 同时面向 AI 参与的摄影工作流设计。长期目标是在用户
 
 Shadow is a photo-management and RAW-editing application in development. Tone, masks, and local adjustments are organized as nodes, giving each operation an explicit order and scope while keeping it independently adjustable and composable.
 
-Shadow is also designed for photographic workflows in which AI participates. The long-term goal is to learn the user's culling, color, and local-editing preferences under user control, and apply them to Library management and image processing. These capabilities remain under design and development; the current build primarily provides node-based editing and foundational people, semantic, denoise, and selective-mask capabilities.
+Shadow's AI conversation can help cull authorized photos, propose flags and result albums, and draft a grade for review. Learning a photographer's culling, color, and local-editing preferences from their history is a separate long-term goal.
 
 ![Shadow Gallery workspace](docs/media/shadow-gallery.png)
 
@@ -115,8 +116,9 @@ Shadow is also designed for photographic workflows in which AI participates. The
 ### From culling to delivery
 
 1. During folder import, the Library prioritizes thumbnails in view. Browse with the arrow keys, press `P` to pick, `X` to reject, and `U` to clear a flag.
-2. Use **Previous photo** and **Next photo** in Precision to keep moving while photos load. Open the reference, choose **Copy style or reference…**, and enable **Match exposure and white balance to this photo**. Select targets in the Library and apply. Shadow estimates corrections from each target's brightness and available RAW neutral evidence and reports the outcome for each photo.
-3. Enable **Multiple presets** in Export to deliver several formats or sizes from one selection. Shadow marks affected files as failed before rendering if their destination folder is unavailable. When it becomes available again, use **Retry failed outputs** to finish the failed items and retain the files already delivered.
+2. For help culling, open the **AI conversation** icon in the title bar. Prepare a photo set from the selection, filtered Library, a folder, or an album, then authorize access to small previews. The conversation uses a signed-in Codex CLI. Flags, star ratings, and result albums are saved after you review and apply the draft. Withdrawing access ends the grant.
+3. Use **Previous photo** and **Next photo** in Precision to keep moving while photos load. Open the reference, choose **Copy style or reference…**, and enable **Match exposure and white balance to this photo**. Select targets in the Library and apply. Shadow estimates corrections from each target's brightness and available RAW neutral evidence and reports the outcome for each photo.
+4. Enable **Multiple presets** in Export and check the formats or sizes to deliver. Open any preset row to inspect or adjust its settings. The checked presets determine the exported files. Shadow marks affected files as failed before rendering if their destination folder is unavailable. When it becomes available again, use **Retry failed outputs** to finish the failed items and retain the files already delivered.
 
 ### Current boundaries
 
