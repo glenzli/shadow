@@ -12,7 +12,7 @@
 
 1. RAW 解码只负责交付未经处理的完整传感器 `uint16` 平面和经过验证的描述符；不能偷偷做
    黑电平、白平衡、裁切、方向、去马赛克、降噪或高光修复。
-2. 黑电平是 LibRaw 的 `black + cblack[site]`；物理编码白点是 `maximum`，不是
+2. 黑电平相加 LibRaw 的公共值、颜色分量修正和活跃区对应位置的重复校准值；物理编码白点是 `maximum`，不是
    `linear_max`。`linear_max` 只能作为可选的线性响应末端，用于降低色彩置信度。
 3. 白平衡在 CFA photosite 上、去马赛克之前应用，并保留大于 `1.0` 的 fp32 场景余量。
    物理白点拓扑必须另行携带，不能把某个独立饱和 CFA 相位重新截到公共 `1.0`。
@@ -124,13 +124,15 @@ CFA layout 与 2×2 相位、位深、每相位黑/白点、可选线性响应�
 | --- | --- | --- |
 | storage / active / margins | `sizes` 与统一 geometry owner | 仍是未旋转 RAW 坐标 |
 | CFA 颜色 | `COLOR(row, col)` + `cdesc` | X-Trans 明确拒绝 Bayer 路径 |
-| black | `color.black + color.cblack[index]` | `cblack` 是修正量，不是替代值 |
+| black | `color.black`、`color.cblack[index]`、重复校准表 | 三项相加。常量或能与 Bayer 2×2 对齐的重复值保存在四个相位中 |
 | white | `color.maximum` | 物理编码白点，各相位共享该帧校准值 |
 | linear response limit | `color.linear_max[index]` | 四相位全部合法才启用；不能代替 white |
 | as-shot neutral | DNG `AsShotNeutral`，否则 `1 / cam_mul` | fallback 以两个绿色相位均值归一化 |
 | camera → linear sRGB D65 | `rgb_cam` | 两个绿色输入合并到一个 canonical G 列 |
 | XYZ D65 → camera | `cam_xyz` | 用于把温度/色调白点投影为物理 camera neutral |
 
+遗漏重复校准值会抬高近黑像素，白平衡施加后会放大色偏。四个相位无法表达的空间重复值
+由自动模式交给 provider 的 RGB 路径处理。LibRaw provider 的 `-b` 版本区分黑电平语义。
 把小的 `cblack` 当作完整黑点会把一个 CFA 通道抬高数百 DN，在高调/剪切区域形成粉色。
 把 `linear_max` 当作 white 会过早逐通道丢弃传感器余量，也会制造颜色断层。这两条都是已经
 出现过的真实退化，不能重新引入。

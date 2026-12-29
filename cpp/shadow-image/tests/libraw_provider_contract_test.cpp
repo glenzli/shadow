@@ -55,8 +55,8 @@ void provider_identity_versions_shadow_pixel_contracts() {
         "provider identity versions the owned RAW frame and active-area contracts"
     );
     expect(
-        version.find("-n1-g3;v=") != std::string_view::npos,
-        "provider identity versions embedded DNG sensor-noise calibration"
+        version.find("-n1-g3-b1;v=") != std::string_view::npos,
+        "provider identity versions DNG sensor noise and black-level calibration"
     );
     expect(
         version.find(";v=1") != std::string_view::npos,
@@ -209,6 +209,23 @@ void known_canon_black_level_fixture_keeps_common_and_component_terms(
         frame.descriptor.black_levels == *expected,
         "known Canon fixture adds common black level and per-component "
         "correction at each CFA site"
+    );
+}
+
+void dng_repeat_black_is_preserved_when_configured(
+    const char* fixture_environment,
+    const std::array<std::uint32_t, 4U>& expected
+) {
+    const char* fixture = std::getenv(fixture_environment);
+    if (fixture == nullptr || *fixture == '\0') {
+        return;
+    }
+    const auto provider = image::make_libraw_decoder_provider();
+    const auto frame = provider->open(fixture)->decode_raw_frame();
+    expect(frame.is_bayer_2x2(), "DNG repeat-black fixture uses Bayer RAW");
+    expect(
+        frame.descriptor.black_levels == expected,
+        "DNG repeat black contributes at the correct CFA sites"
     );
 }
 
@@ -408,6 +425,13 @@ int main() {
     invalid_libraw_standard_raw_inset_falls_back_to_legacy_margins();
     libraw_height_limited_nikon_loader_excludes_unwritten_rows();
     libraw_development_settings_are_explicit_and_cache_visible();
+    // These public HDR+ and Pentax fixtures have zero common and channel corrections.
+    dng_repeat_black_is_preserved_when_configured(
+        "SHADOW_TEST_HDRPLUS_REPEAT_BLACK_DNG", {63U, 63U, 63U, 63U}
+    );
+    dng_repeat_black_is_preserved_when_configured(
+        "SHADOW_TEST_PENTAX_REPEAT_BLACK_DNG", {257U, 257U, 258U, 258U}
+    );
     real_libraw_boundary_and_neutral_preview_when_configured();
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -2,6 +2,7 @@
 
 #include "../review_controller.hpp"
 
+#include <QAbstractItemModel>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QJSValue>
@@ -17,7 +18,6 @@
 #include <QTimer>
 #include <QVariantMap>
 
-#include <algorithm>
 #include <cstdlib>
 #include <memory>
 
@@ -27,6 +27,7 @@ namespace {
 enum class Step {
     Library,
     Group,
+    NextPage,
     Marking,
     Pair,
     Zoom,
@@ -49,10 +50,12 @@ struct Acceptance {
     QStringList picks;
     QString album_id;
     QString lead, pending;
+    QString next_page_photo;
     int group_size = 0;
     qint64 group_ms = -1;
     qint64 pair_ms = -1;
     bool opened_by_shortcut = false;
+    bool checked_next_page = false;
     bool marking = false;
 };
 
@@ -101,46 +104,25 @@ bool click(QQuickWindow& window, QQuickItem* item, Qt::KeyboardModifiers modifie
     return true;
 }
 
-QList<QQuickItem*> visibleGalleryPhotos(QQuickWindow& window) {
-    auto* grid = visibleItem(window.contentItem(), QStringLiteral("reviewJustifiedGrid"));
-    if (!grid)
-        return {};
-    QList<QQuickItem*> thumbs;
-    QList<QQuickItem*> queued{grid};
-    while (!queued.isEmpty()) {
-        auto* item = queued.takeLast();
-        if (!item->isVisible())
-            continue;
-        if (item->objectName() != QStringLiteral("reviewPhotoThumbnail")) {
-            queued.append(item->childItems());
-            continue;
-        }
-        const auto position = item->mapToItem(grid, item->boundingRect().center());
-        if (item->property("status").toInt() == 1 && grid->boundingRect().contains(position))
-            thumbs.push_back(item);
+QVariantMap modelSnapshot(const QAbstractItemModel& model, int row) {
+    QVariantMap snapshot;
+    const auto roles = model.roleNames();
+    const auto index = model.index(row, 0);
+    for (auto role = roles.cbegin(); role != roles.cend(); ++role) {
+        snapshot.insert(QString::fromUtf8(role.value()), model.data(index, role.key()));
     }
-    std::ranges::sort(thumbs, [](QQuickItem* left, QQuickItem* right) {
-        const auto a = left->mapToScene(left->boundingRect().center());
-        const auto b = right->mapToScene(right->boundingRect().center());
-        return a.y() == b.y() ? a.x() < b.x() : a.y() < b.y();
-    });
-    return thumbs;
+    return snapshot;
 }
 
 void selectGalleryPhoto(
     QObject& workspace,
-    QQuickItem* thumbnail,
+    const QVariantMap& snapshot,
     Qt::KeyboardModifiers modifiers
 ) {
-    auto* card = thumbnail;
-    while (card && card->property("photoId").toString().isEmpty())
-        card = card->parentItem();
-    if (!card)
-        return;
     QMetaObject::invokeMethod(
         &workspace,
         "selectPhoto",
-        Q_ARG(QVariant, value(card->property("entry"))),
+        Q_ARG(QVariant, QVariant(snapshot)),
         Q_ARG(QVariant, QVariant(modifiers.toInt()))
     );
 }
@@ -155,9 +137,10 @@ void startGroupCulling(
     auto* timer = new QTimer(&application);
     timer->setInterval(20);
     const bool demo = qEnvironmentVariableIsSet("SHADOW_DESKTOP_GROUP_CULL_DEMO");
+    const int expected_count = qEnvironmentVariableIntValue("SHADOW_DESKTOP_GROUP_CULL_EXPECTED");
     auto state = std::make_shared<Acceptance>();
     state->progress.start();
-    const auto launch = [&, timer, state, demo] {
+    const auto launch = [&, timer, state, demo, expected_count] {
         auto fail = [&](const char* message) {
             qCritical() << "Group culling acceptance failed" << static_cast<int>(state->step)
                         << message;
@@ -209,18 +192,24 @@ void startGroupCulling(
         case Step::Library: {
             if (controller.scanning() || controller.refreshing())
                 return;
-            const auto thumbs = visibleGalleryPhotos(*window);
-            if (thumbs.size() < 5)
+            const auto* model = controller.model();
+            const int rows = model->rowCount();
+            if (rows < 5 || rows < expected_count)
                 return;
+            if (expected_count > 0 && rows != expected_count) {
+                fail("The isolated gallery contains unexpected photos");
+                return;
+            }
+            const int page_size = comparison->property("pageSize").toInt();
+            if (rows > page_size)
+                state->next_page_photo = photo(modelSnapshot(*model, page_size));
             QMetaObject::invokeMethod(workspace, "focusGallery");
-            selectGalleryPhoto(*workspace, thumbs.front(), Qt::NoModifier);
-            for (qsizetype index = 1; index < thumbs.size(); ++index)
-                selectGalleryPhoto(*workspace, thumbs.at(index), Qt::ControlModifier);
+            selectGalleryPhoto(*workspace, modelSnapshot(*model, 0), Qt::NoModifier);
+            selectGalleryPhoto(*workspace, modelSnapshot(*model, rows - 1), Qt::ShiftModifier);
             state->group_size = workspace->property("selectedPhotoCount").toInt();
-            if (state->group_size != thumbs.size()) {
-                qInfo() << "Burst selection count" << state->group_size << "visible thumbnails"
-                        << thumbs.size();
-                fail("Gallery multiselection did not select the visible RAW burst");
+            if (state->group_size != rows) {
+                qInfo() << "Burst selection count" << state->group_size << "imported rows" << rows;
+                fail("Gallery range selection did not select the full RAW burst");
                 return;
             }
             state->interval.start();
@@ -250,11 +239,34 @@ void startGroupCulling(
             state->group_ms = state->interval.elapsed();
             if (demo) {
                 timer->stop();
-                qInfo() << "Group culling demo ready" << state->group_ms;
+                qInfo() << "Group culling demo ready" << state->group_ms << "group members"
+                        << state->group_size;
+                return;
+            }
+            if (!state->next_page_photo.isEmpty()) {
+                const int page_size = comparison->property("pageSize").toInt();
+                for (int index = 0; index < page_size; ++index)
+                    key(*window, Qt::Key_Right);
+                state->step = Step::NextPage;
                 return;
             }
             state->step = Step::Marking;
             return;
+        case Step::NextPage: {
+            const int page_size = comparison->property("pageSize").toInt();
+            if (!ready(view, "activeImageReady"))
+                return;
+            if (comparison->property("pageStart").toInt() != page_size
+                || photo(view->property("activePhoto")) != state->next_page_photo) {
+                fail("The next page did not show the next photo in the selected range");
+                return;
+            }
+            state->checked_next_page = true;
+            for (int index = 0; index < page_size; ++index)
+                key(*window, Qt::Key_Left);
+            state->step = Step::Marking;
+            return;
+        }
         case Step::Marking:
             if (!ready(view, "activeImageReady") || controller.decisionBusy())
                 return;
@@ -386,26 +398,28 @@ void startGroupCulling(
                 fail("The backup round replaced the winner or the deferred photo");
                 return;
             }
-            qInfo().noquote() << "SHADOW_GROUP_CULL "
-                                     + QString::fromUtf8(
-                                         QJsonDocument(
-                                             QJsonObject{
-                                                 {QStringLiteral("group_first_preview_ms"),
-                                                  state->group_ms},
-                                                 {QStringLiteral("opened_by_shortcut"),
-                                                  state->opened_by_shortcut},
-                                                 {QStringLiteral("pair_detail_ms"), state->pair_ms},
-                                                 {QStringLiteral("album_id"), state->album_id},
-                                                 {QStringLiteral("picks"),
-                                                  QJsonArray::fromStringList(state->picks)},
-                                                 {QStringLiteral("leader"), state->lead},
-                                                 {QStringLiteral("linked_zoom"), true},
-                                                 {QStringLiteral("resumed"), true},
-                                                 {QStringLiteral("retained_deferred"), true},
-                                             }
-                                         )
-                                             .toJson(QJsonDocument::Compact)
-                                     );
+            qInfo().noquote()
+                << "SHADOW_GROUP_CULL "
+                       + QString::fromUtf8(
+                           QJsonDocument(
+                               QJsonObject{
+                                   {QStringLiteral("group_first_preview_ms"), state->group_ms},
+                                   {QStringLiteral("opened_by_shortcut"),
+                                    state->opened_by_shortcut},
+                                   {QStringLiteral("group_members"), state->group_size},
+                                   {QStringLiteral("checked_next_page"), state->checked_next_page},
+                                   {QStringLiteral("pair_detail_ms"), state->pair_ms},
+                                   {QStringLiteral("album_id"), state->album_id},
+                                   {QStringLiteral("picks"),
+                                    QJsonArray::fromStringList(state->picks)},
+                                   {QStringLiteral("leader"), state->lead},
+                                   {QStringLiteral("linked_zoom"), true},
+                                   {QStringLiteral("resumed"), true},
+                                   {QStringLiteral("retained_deferred"), true},
+                               }
+                           )
+                               .toJson(QJsonDocument::Compact)
+                       );
             timer->stop();
             application.quit();
             return;

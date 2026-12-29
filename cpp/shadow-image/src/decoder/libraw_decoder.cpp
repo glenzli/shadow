@@ -25,6 +25,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -40,6 +41,7 @@ using ProcessedImage =
 // It is deliberately separate from the raw-frame and rendered-RGB contracts: the JPEG bytes do
 // not change, but their catalog geometry must match the auto-oriented image that Qt presents.
 inline constexpr std::uint32_t libraw_embedded_preview_geometry_contract_version = 1U;
+inline constexpr std::uint32_t libraw_black_pattern_contract_version = 1U;
 // LibRaw parses Nikon's MakerNote compression tag even when its public decoder cannot safely
 // develop that bitstream.  Values 13 and 14 are Nikon High Efficiency and High Efficiency*,
 // respectively (see LibRaw's libraw_makernotes_t documentation).  Treating either as a normal
@@ -173,6 +175,44 @@ raw_frame_black_level(const libraw_colordata_t& color, const int color_index) no
     // as the complete black level lifts that CFA channel by hundreds of DN
     // and turns clipped/high-key regions pink after white balance.
     return combined_black_level(color.black, color.cblack[index]);
+}
+
+[[nodiscard]] std::array<std::uint32_t, 4U>
+raw_frame_black_pattern(const libraw_colordata_t& color, const RawFrameCfaLayout layout) {
+    const std::size_t rows = color.cblack[4];
+    const std::size_t columns = color.cblack[5];
+    if (rows == 0U || columns == 0U) {
+        return {};
+    }
+    const auto storage = std::span{color.cblack}.subspan(6U);
+    if (rows > storage.size() / columns) {
+        throw DecodeError(
+            DecodeErrorCode::unsupported_layout,
+            LIBRAW_NOT_IMPLEMENTED,
+            "LibRaw returned an invalid black-level repeat size"
+        );
+    }
+    const auto pattern = storage.first(rows * columns);
+    if (layout == RawFrameCfaLayout::bayer_2x2 && rows <= 2U && columns <= 2U) {
+        // Both grids start at the active image's top-left photosite.
+        const auto second_row = (rows - 1U) * columns;
+        const auto second_column = columns - 1U;
+        return {
+            pattern[0],
+            pattern[second_column],
+            pattern[second_row],
+            pattern[second_row + second_column]
+        };
+    }
+    const auto baseline = pattern.front();
+    if (std::ranges::all_of(pattern, [baseline](const auto value) { return value == baseline; })) {
+        return {baseline, baseline, baseline, baseline};
+    }
+    throw DecodeError(
+        DecodeErrorCode::unsupported_layout,
+        LIBRAW_NOT_IMPLEMENTED,
+        "LibRaw black-level repeat cannot be represented by four RAW sites"
+    );
 }
 
 [[nodiscard]] std::uint32_t raw_frame_white_level(const libraw_colordata_t& color) noexcept {
@@ -834,8 +874,12 @@ class LibRawSession final : public DecodeSession {
             );
         }
         const auto& color = decoder_.imgdata.color;
+        const auto black_pattern = raw_frame_black_pattern(color, descriptor.cfa_layout);
         for (std::size_t site = 0U; site < descriptor.black_levels.size(); ++site) {
-            descriptor.black_levels[site] = raw_frame_black_level(color, color_indices[site]);
+            descriptor.black_levels[site] = combined_black_level(
+                raw_frame_black_level(color, color_indices[site]),
+                black_pattern[site]
+            );
             descriptor.white_levels[site] = raw_frame_white_level(color);
         }
         if (const auto limits = raw_frame_linear_response_limits(
@@ -968,7 +1012,7 @@ class LibRawProvider final : public DecoderProvider {
         info_.id = "libraw";
         // Provider version participates in generated-proxy/cache identity. Its compact field
         // names retain every contract dimension under the Catalog's bounded identity limit:
-        // c=reference, l=linear RGB, r=receipt, p=plan, f=RawFrame/noise/geometry, v=preview,
+        // c=reference, l=linear RGB, r=receipt, p=plan, f=RawFrame source, v=preview,
         // d=display.
         // Thus a transfer or gamut-mapping change cannot reuse bytes generated under the same
         // linked LibRaw release.
@@ -981,6 +1025,7 @@ class LibRawProvider final : public DecoderProvider {
                         + ";f=" + std::to_string(raw_frame_schema_version) + "-n"
                         + std::to_string(dng_noise_profile_contract_version) + "-g"
                         + std::to_string(detail::libraw_raw_frame_geometry_contract_version)
+                        + "-b" + std::to_string(libraw_black_pattern_contract_version)
                         + ";v=" + std::to_string(libraw_embedded_preview_geometry_contract_version)
                         + ";d=" + std::to_string(display_srgb8_output_transform_version)
                         + ";s=" + compact_libraw_development_settings_identity(settings_);
