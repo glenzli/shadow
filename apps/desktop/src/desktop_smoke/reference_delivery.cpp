@@ -121,6 +121,7 @@ class ReferenceDelivery final : public QObject {
         }
         connect(exporter_, &ExportController::exportFinished, this, &ReferenceDelivery::delivered);
         connect(&tick_, &QTimer::timeout, this, &ReferenceDelivery::measureTick);
+        connect(&app_, &QCoreApplication::aboutToQuit, this, &ReferenceDelivery::stopMeasurement);
         if (qEnvironmentVariableIsSet("SHADOW_REFERENCE_STALL_PROBE"))
             startStallProbe();
         timer_.start();
@@ -159,9 +160,9 @@ class ReferenceDelivery final : public QObject {
     }
 
     void fail(const char* message) {
+        stopMeasurement();
         qCritical() << "Reference delivery stage" << static_cast<int>(stage_) << message
                     << (transfer_ ? transfer_->statusText() : QString{}) << editor_.statusText();
-        tick_.stop();
         app_.exit(EXIT_FAILURE);
     }
 
@@ -171,6 +172,7 @@ class ReferenceDelivery final : public QObject {
     bool decided() const;
     void measureTick();
     void startStallProbe();
+    void stopMeasurement();
     void step(qint64 now);
     void delivered(
         int completed,
@@ -280,6 +282,8 @@ void ReferenceDelivery::startStallProbe() {
             const auto now = steady_ms();
             if (tick == 0 || tick == reported_tick || now - tick < 180)
                 continue;
+            if (stop.stop_requested() || !state->armed.load())
+                break;
             reported_tick = tick;
             ++reports;
             const auto render_tick = state->render_tick.load();
@@ -291,6 +295,13 @@ void ReferenceDelivery::startStallProbe() {
                               << "window_exposed=" << state->window_exposed.load();
         }
     });
+}
+
+void ReferenceDelivery::stopMeasurement() {
+    if (stall_state_)
+        stall_state_->armed.store(false);
+    stall_probe_.request_stop();
+    tick_.stop();
 }
 
 void ReferenceDelivery::measureTick() {
@@ -502,6 +513,8 @@ void ReferenceDelivery::delivered(
 ) {
     if (stage_ != Stage::Delivery)
         return;
+    const auto export_ms = timer_.elapsed() - phase_started_;
+    stopMeasurement();
     if (cancelled || failed || completed != 2 * picked_.size() || paths.size() != completed
         || exporter_->totalCount() != completed) {
         qCritical() << completed << failed << cancelled << errors;
@@ -538,7 +551,7 @@ void ReferenceDelivery::delivered(
          {"reference_preview_ms", reference_preview_ms_},
          {"reference_copy_ms", copy_ms_},
          {"match_ms", match_ms_},
-         {"export_ms", timer_.elapsed() - phase_started_},
+         {"export_ms", export_ms},
          {"max_event_loop_tick_gap_ms", longest_tick_gap_},
          {"max_event_loop_tick_gap_stage", QString::fromLatin1(stageName(longest_tick_gap_stage_))},
          {"max_delivery_tick_gap_ms", longest_delivery_tick_gap_},
@@ -552,7 +565,6 @@ void ReferenceDelivery::delivered(
     );
     qInfo().noquote() << "SHADOW_REFERENCE_DELIVERY"
                       << QJsonDocument(metrics).toJson(QJsonDocument::Compact);
-    tick_.stop();
     app_.quit();
 }
 

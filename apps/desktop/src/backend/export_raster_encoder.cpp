@@ -215,9 +215,9 @@ void writeEncodedOutputRaster(
         writer.setQuality(options.jpeg_quality);
         writer.setOptimizedWrite(true);
     } else if (options.format == QStringLiteral("png")) {
-        // Qt's 0–100 PNG ratio controls lossless Deflate effort. A moderate
-        // setting keeps full-resolution photo batches moving.
-        writer.setCompression(50);
+        // A lower Deflate effort shortens full-resolution photo batches while
+        // preserving the raster and its color profile.
+        writer.setCompression(30);
     }
     if (options.metadata_policy == QStringLiteral("copyright-only")) {
         if (!options.creator.isEmpty()) {

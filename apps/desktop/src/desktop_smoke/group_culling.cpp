@@ -79,9 +79,8 @@ QQuickItem* visibleItem(QQuickItem* item, const QString& name) {
 }
 
 void key(QQuickWindow& window, Qt::Key code) {
-    const QString text = code >= Qt::Key_A && code <= Qt::Key_Z
-        ? QString(QChar(code - Qt::Key_A + 'a'))
-        : QString{};
+    const QString text =
+        code >= Qt::Key_A && code <= Qt::Key_Z ? QString(QChar(code - Qt::Key_A + 'a')) : QString{};
     QKeyEvent press(QEvent::KeyPress, code, Qt::NoModifier, text);
     QKeyEvent release(QEvent::KeyRelease, code, Qt::NoModifier, text);
     QApplication::sendEvent(&window, &press);
@@ -191,8 +190,8 @@ void startGroupCulling(
         if (state->progress.elapsed() > 18'000) {
             qInfo() << "Group culling state" << window->isActive()
                     << comparison->property("groupCount") << bool(view)
-                    << (view && view->property("activeImageReady").toBool())
-                    << bool(arena) << (arena && arena->property("canJudge").toBool());
+                    << (view && view->property("activeImageReady").toBool()) << bool(arena)
+                    << (arena && arena->property("canJudge").toBool());
             fail("Timed out waiting for the expected UI state");
             return;
         }
@@ -219,8 +218,8 @@ void startGroupCulling(
                 selectGalleryPhoto(*workspace, thumbs.at(index), Qt::ControlModifier);
             state->group_size = workspace->property("selectedPhotoCount").toInt();
             if (state->group_size != thumbs.size()) {
-                qInfo() << "Burst selection count" << state->group_size
-                        << "visible thumbnails" << thumbs.size();
+                qInfo() << "Burst selection count" << state->group_size << "visible thumbnails"
+                        << thumbs.size();
                 fail("Gallery multiselection did not select the visible RAW burst");
                 return;
             }
