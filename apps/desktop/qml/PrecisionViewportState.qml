@@ -15,6 +15,7 @@ QtObject {
     property real viewportHeight: flickable.height
     property bool fitView: true
     property real zoomFactor: 1
+    property real maximumZoom: 4
     property bool applyingTransform: false
     property bool continuousZoomActive: false
     property bool gestureAnchorValid: false
@@ -60,6 +61,24 @@ QtObject {
             0, contentHeight - flickable.height)
     }
 
+    function replaceImageGeometry(pixelWidth, pixelHeight) {
+        if (continuousZoomActive || pixelWidth <= 0 || pixelHeight <= 0
+                || (pixelWidth === imagePixelWidth && pixelHeight === imagePixelHeight))
+            return false
+        const nx = centerX
+        const ny = centerY
+        const renderedWidth = imageWidth
+        applyingTransform = true
+        imagePixelWidth = pixelWidth
+        imagePixelHeight = pixelHeight
+        if (!fitView) {
+            zoomFactor = renderedWidth * deviceScale / pixelWidth
+            place(nx, ny, flickable.width / 2, flickable.height / 2)
+        }
+        applyingTransform = false
+        return true
+    }
+
     function zoomAt(x, y, value) {
         if (!isFinite(value) || value <= 0)
             return
@@ -76,7 +95,7 @@ QtObject {
         // These bindings are synchronous. Deferring placement to callLater
         // allowed the next gesture sample to read a half-applied transform.
         fitView = false
-        zoomFactor = clamp(value, 0.05, 4)
+        zoomFactor = clamp(value, 0.05, Math.max(maximumZoom, zoomFactor))
         place(nx, ny, x, y)
         applyingTransform = false
     }

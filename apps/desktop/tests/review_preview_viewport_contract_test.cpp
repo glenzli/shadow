@@ -8,7 +8,9 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSemaphore>
 #include <QTest>
+#include <QVariantMap>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -19,9 +21,16 @@ class PreviewProvider final : public QQuickImageProvider {
   public:
     PreviewProvider() : QQuickImageProvider(Image) {}
     std::atomic<int> requests{0};
-    QImage requestImage(const QString&, QSize* size, const QSize&) override {
+    QSemaphore finish_replacement;
+    QSemaphore finish_original;
+    QImage requestImage(const QString& id, QSize* size, const QSize&) override {
         ++requests;
-        QImage image(1200, 800, QImage::Format_RGB32);
+        const bool replacing = id == QStringLiteral("replacement");
+        if (replacing)
+            (void)finish_replacement.tryAcquire(1, 3'000);
+        if (id == QStringLiteral("original-delayed"))
+            (void)finish_original.tryAcquire(1, 3'000);
+        QImage image(replacing ? QSize(1800, 1200) : QSize(1200, 800), QImage::Format_RGB32);
         image.fill(Qt::darkBlue);
         *size = image.size();
         return image;
@@ -48,11 +57,22 @@ import Shadow.ReviewPreviewContract
 ReviewPreviewViewport {
     id: mainViewport
     property alias peer: peerViewport
+    property alias detailFixture: detailFixture
     width: 800; height: 500
     source: "image://filmstrip-test/one"
     autoTransform: false
     selectionKey: "photo-one/representation-one"
     onViewChanged: transform => peerViewport.applyView(transform)
+    QtObject {
+        id: detailFixture
+        property var viewportDetail: ({})
+        function requestViewportDetail(photoId, path, key, x, y, width, height) {
+            viewportDetail = ({ key: key, busy: true })
+        }
+        function clearViewportDetail() {
+            viewportDetail = ({})
+        }
+    }
     ReviewPreviewViewport {
         id: peerViewport
         parent: null
@@ -130,6 +150,21 @@ ReviewPreviewViewport {
         "native trackpad pinch did not reach the review preview"
     );
     check(provider->requests == 2, "linked display-only zoom re-requested image pixels");
+    auto* image = root->findChild<QQuickItem*>(QStringLiteral("reviewPreviewImage"));
+    const double magnified_width = image->width();
+    const double magnified_center = root->property("centerX").toDouble();
+    root->setProperty("source", QUrl(QStringLiteral("image://filmstrip-test/replacement")));
+    check(QTest::qWaitFor([&] { return provider->requests > 2; }, 1'000),
+          "replacement raster did not begin loading");
+    check(image->isVisible() && std::abs(image->width() - magnified_width) < 1e-6,
+          "same-photo preview load shrank the enlarged canvas");
+    provider->finish_replacement.release();
+    const bool replacement_ready = QTest::qWaitFor(
+        [&] { return image->implicitWidth() == 1800; }, 3'000);
+    check(replacement_ready, "higher-resolution preview did not arrive");
+    check(std::abs(image->width() - magnified_width) < 1e-6
+        && std::abs(root->property("centerX").toDouble() - magnified_center) < 1e-6,
+        "same-photo texture upgrade changed the enlarged framing");
     auto* fit =
         qobject_cast<QQuickItem*>(root->findChild<QObject*>(QStringLiteral("reviewPreviewFit")));
     const QPoint fit_point =
@@ -143,5 +178,52 @@ ReviewPreviewViewport {
         root->property("fitView").toBool() && pan->property("contentX").toDouble() == 0,
         "a newly selected photo inherited the previous zoom or pan"
     );
+
+    auto* detail = root->property("detailFixture").value<QObject*>();
+    root->setProperty("detailController", QVariant::fromValue(detail));
+    root->setProperty("detailPhotoId", QStringLiteral("photo-two"));
+    root->setProperty("detailPath", QStringLiteral("/fixture.nef"));
+    root->setProperty("source", QUrl(QStringLiteral("image://filmstrip-test/one")));
+    check(QTest::qWaitFor([&] { return root->property("detailedImageReady").toBool(); }, 3'000),
+          "the current preview did not open for original-detail inspection");
+    auto* actual = root->findChild<QQuickItem*>(QStringLiteral("reviewPreviewActualSize"));
+    if (!actual || !detail)
+        return EXIT_FAILURE;
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+        actual->mapToScene(QPointF(actual->width() / 2, actual->height() / 2)).toPoint());
+    detail->setProperty("viewportDetail", QVariantMap{
+        {QStringLiteral("key"), root->property("selectionKey")},
+        {QStringLiteral("busy"), true},
+    });
+
+    const auto* zoom_controls = root->findChild<QQuickItem*>(QStringLiteral("reviewPreviewZoomControls"));
+    const auto* detail_status = root->findChild<QQuickItem*>(QStringLiteral("reviewDetailStatus"));
+    if (!zoom_controls || !detail_status)
+        return EXIT_FAILURE;
+    const auto* detail_text = detail_status->findChild<QObject*>(QStringLiteral("reviewDetailStatusText"));
+    if (!detail_text)
+        return EXIT_FAILURE;
+    check(QTest::qWaitFor([&] {
+        return detail_status->isVisible()
+            && detail_status->y() > zoom_controls->y() + zoom_controls->height()
+            && std::abs(detail_status->x() + detail_status->width()
+                - zoom_controls->x() - zoom_controls->width()) < 0.5;
+    }, 1'000), "original-detail progress is visible immediately below the zoom controls");
+    detail->setProperty("viewportDetail", QVariantMap{
+        {QStringLiteral("key"), root->property("selectionKey")},
+        {QStringLiteral("busy"), false},
+        {QStringLiteral("source"), QStringLiteral("image://filmstrip-test/original-delayed")},
+        {QStringLiteral("x"), 0}, {QStringLiteral("y"), 0},
+        {QStringLiteral("width"), 1200}, {QStringLiteral("height"), 800},
+        {QStringLiteral("fullWidth"), 1200}, {QStringLiteral("fullHeight"), 800},
+    });
+    check(QTest::qWaitFor([&] { return root->property("originalDetailPending").toBool(); }, 1'000)
+        && detail_status->isVisible()
+        && detail_text->property("text").toString() == QStringLiteral("Loading original detail…"),
+        "progress remains visible after the backend finishes while Qt loads the image");
+    provider->finish_original.release();
+    check(QTest::qWaitFor([&] { return root->property("showingOriginalDetail").toBool(); }, 3'000)
+        && detail_text->property("text").toString() == QStringLiteral("Original detail"),
+        "the current original tile replaces the progress label only after presentation readiness");
     return ok && !warnings ? EXIT_SUCCESS : EXIT_FAILURE;
 }

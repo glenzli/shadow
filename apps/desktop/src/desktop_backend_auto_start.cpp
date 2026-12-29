@@ -8,7 +8,9 @@ std::vector<shadow::desktop::FfiAutoStartMask>
 bindings(const QVector<BackendAutoStartMask>& masks) {
     std::vector<shadow::desktop::FfiAutoStartMask> result;
     for (const auto& mask : masks)
-        result.push_back({mask.proposal_token, mask.generation, mask.node_id.toStdString()});
+        result.push_back(
+            {mask.proposal_token, mask.generation, mask.node_id.toStdString(), mask.invert}
+        );
     return result;
 }
 } // namespace

@@ -31,7 +31,8 @@
             qml/ShadowIconButton.qml qml/Theme.qml)
     qt_add_resources(shadow-shared-grade-link-panel-test shared-grade-link-panel-icons
         PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
-        FILES icons/close.svg icons/check.svg icons/shared-link.svg icons/chevron-down.svg)
+        FILES icons/close.svg icons/check.svg icons/shared-link.svg icons/chevron-down.svg
+            icons/clipboard-list.svg)
     add_test(NAME shadow-desktop-shared-grade-link-panel COMMAND shadow-shared-grade-link-panel-test)
     set_tests_properties(shadow-desktop-shared-grade-link-panel PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=Basic"
@@ -1617,7 +1618,7 @@
     )
     qt_add_resources(shadow-precision-color-mixer-contract-test color-mixer-contract-icons
         PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
-        FILES icons/chevron-down.svg icons/reset-all.svg icons/settings.svg
+        FILES icons/chevron-down.svg icons/reset-all.svg icons/sliders-horizontal.svg
             icons/color-mixer-colors.svg icons/color-mixer-curves.svg)
     if(MSVC)
         target_compile_options(
@@ -1814,7 +1815,7 @@ if(BUILD_TESTING)
         qml/ShadowIconButton.qml qml/ShadowIcon.qml qml/Theme.qml)
     qt_add_resources(shadow-tone-curve-editor-contract-test curve-test-icons
         PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
-        FILES icons/eyedropper.svg icons/trash.svg icons/redo.svg)
+        FILES icons/eyedropper.svg icons/trash.svg icons/reset-all.svg)
     add_test(NAME shadow-desktop-tone-curve-editor-contract COMMAND shadow-tone-curve-editor-contract-test)
     set_tests_properties(shadow-desktop-tone-curve-editor-contract PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
@@ -1829,7 +1830,7 @@ if(BUILD_TESTING)
         QML_FILES qml/PrecisionTargetedCurveOverlay.qml qml/ShadowIconButton.qml qml/ShadowIcon.qml qml/Theme.qml)
     qt_add_resources(shadow-targeted-curve-contract-test targeted-curve-test-icons
         PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
-        FILES icons/close.svg icons/redo.svg)
+        FILES icons/close.svg icons/refresh.svg)
     add_test(NAME shadow-desktop-targeted-curve-contract COMMAND shadow-targeted-curve-contract-test)
     set_tests_properties(shadow-desktop-targeted-curve-contract PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=Basic" TIMEOUT 30 LABELS "desktop;grading")
@@ -1871,7 +1872,7 @@ if(BUILD_TESTING)
         PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
         FILES icons/grade-node-add.svg icons/grade-node.svg
         icons/overlay-show.svg icons/overlay-hide.svg icons/move-up.svg
-        icons/move-down.svg icons/duplicate.svg icons/trash.svg)
+        icons/move-down.svg icons/duplicate.svg icons/more-horizontal.svg icons/swap.svg icons/trash.svg)
     target_compile_definitions(shadow-grade-node-pane-order-contract-test PRIVATE
         SHADOW_COMPLETION_TRANSLATION="${CMAKE_CURRENT_BINARY_DIR}/shadow_zh_CN.qm")
     add_dependencies(shadow-grade-node-pane-order-contract-test shadow-desktop-release-translations)
@@ -1884,13 +1885,15 @@ endif()
 
 if(BUILD_TESTING)
     qt_add_executable(shadow-precision-ai-completion-tools-contract-test
-        tests/precision_ai_completion_tools_contract_test.cpp)
+        tests/precision_ai_completion_tools_contract_test.cpp
+        tests/precision_ai_completion_brush_contract.cpp)
     target_compile_features(shadow-precision-ai-completion-tools-contract-test PRIVATE cxx_std_20)
     target_link_libraries(shadow-precision-ai-completion-tools-contract-test PRIVATE
         Qt6::Quick Qt6::Qml Qt6::QuickControls2 Qt6::Test)
     qt_add_qml_module(shadow-precision-ai-completion-tools-contract-test
         URI Shadow.CompletionContract VERSION 1.0 RESOURCE_PREFIX "/qt/qml" NO_PLUGIN
-        QML_FILES qml/ShadowDialog.qml qml/PrecisionAiCompletionTools.qml qml/ShadowButton.qml
+        QML_FILES qml/ShadowDialog.qml qml/PrecisionAiCompletionTools.qml
+        qml/PrecisionAiCompletionOverlay.qml qml/ShadowButton.qml
         qml/ShadowIconButton.qml qml/ShadowIcon.qml qml/ShadowSlider.qml
         qml/ShadowInlineSlider.qml qml/ShadowSwitch.qml qml/Theme.qml)
     qt_add_resources(shadow-precision-ai-completion-tools-contract-test completion-test-icons
@@ -1903,7 +1906,7 @@ if(BUILD_TESTING)
     add_test(NAME shadow-desktop-precision-ai-completion-tools-contract
         COMMAND shadow-precision-ai-completion-tools-contract-test)
     set_tests_properties(shadow-desktop-precision-ai-completion-tools-contract PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=Basic"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic"
         TIMEOUT 30 LABELS "desktop;completion")
 endif()
 
@@ -1944,7 +1947,7 @@ if(BUILD_TESTING)
             qml/ShadowIconButton.qml qml/ShadowIcon.qml qml/ShadowSlider.qml
             qml/ShadowInlineSlider.qml qml/Theme.qml)
     qt_add_resources(shadow-color-warper-interaction-test warper-icons PREFIX "/icons"
-        BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons" FILES icons/redo.svg icons/reset-all.svg icons/close.svg)
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons" FILES icons/reset-all.svg icons/close.svg)
     add_test(NAME shadow-desktop-color-warper-interaction COMMAND shadow-color-warper-interaction-test)
     set_tests_properties(shadow-desktop-color-warper-interaction PROPERTIES TIMEOUT 30 LABELS "desktop;grading"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=Basic")

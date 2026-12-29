@@ -176,7 +176,10 @@
         src/review_focus_detail_coordinator.hpp
         src/review_focus_detail_provider.cpp
         src/review_focus_detail_provider.hpp
+        src/edit_task_runner.cpp
+        src/edit_performance_diagnostics.cpp
         src/desktop_backend.cpp
+        src/desktop_backend_document.cpp
         src/desktop_backend.hpp
         src/desktop_backend_edit.cpp
         src/backend/rust_owned_edit_preview_frame.cpp
@@ -1096,6 +1099,7 @@
         QML_FILES
             qml/ShadowTextField.qml
             qml/LibraryLocationCompletionGallery.qml
+            qml/ShadowButton.qml
             qml/ShadowIconButton.qml
             qml/ShadowIcon.qml
             qml/Theme.qml
@@ -1105,7 +1109,11 @@
         shadow-library-location-completion-gallery-test-icons
         PREFIX "/icons"
         BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
-        FILES icons/back-to-library.svg
+        FILES
+            icons/add-folder.svg
+            icons/back-to-library.svg
+            icons/folder-open.svg
+            icons/refresh.svg
     )
     if(MSVC)
         target_compile_options(

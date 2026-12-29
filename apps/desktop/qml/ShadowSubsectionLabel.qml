@@ -22,9 +22,9 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: root.text
         color: Theme.textMuted
-        font.pixelSize: Theme.fontCaption
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontMeta
         font.weight: Font.DemiBold
-        font.letterSpacing: 0.7
         elide: Text.ElideRight
 
         HoverHandler { id: captionHover }

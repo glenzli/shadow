@@ -13,7 +13,7 @@ use super::{
     local_metadata,
 };
 use crate::{
-    CancellationToken, MaskPointPolarity, MaskPromptPoint, RasterExtent,
+    CancellationToken, MaskPointPolarity, MaskPromptPoint, NormalizedMaskBox, RasterExtent,
     providers::infer_runtime::SemanticGroundedRegion,
 };
 
@@ -60,7 +60,44 @@ impl InferRuntimeClient {
         points: &[MaskPromptPoint],
         cancellation: &CancellationToken,
     ) -> Result<Option<InferSubjectMaskEvidence>, InferRuntimeClientError> {
-        if points.is_empty() || points.len() > 16 {
+        self.segment_guided_soft_mask(image, source_revision, points, None, cancellation)
+    }
+
+    /// Retains a user's box while adding positive and negative SAM points.
+    pub fn segment_subject_box_and_points_soft_mask_cancellable(
+        &self,
+        image: &[u8],
+        source_revision: &str,
+        bounds: NormalizedMaskBox,
+        points: &[MaskPromptPoint],
+        cancellation: &CancellationToken,
+    ) -> Result<Option<InferSubjectMaskEvidence>, InferRuntimeClientError> {
+        bounds
+            .validate()
+            .map_err(|error| InferRuntimeClientError::Input(error.to_string()))?;
+        self.segment_guided_soft_mask(
+            image,
+            source_revision,
+            points,
+            Some(infer_runtime_client::NormalizedBoundingBox {
+                x: bounds.left.get() as f32,
+                y: bounds.top.get() as f32,
+                width: (bounds.right.get() - bounds.left.get()) as f32,
+                height: (bounds.bottom.get() - bounds.top.get()) as f32,
+            }),
+            cancellation,
+        )
+    }
+
+    fn segment_guided_soft_mask(
+        &self,
+        image: &[u8],
+        source_revision: &str,
+        points: &[MaskPromptPoint],
+        bounds: Option<infer_runtime_client::NormalizedBoundingBox>,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<InferSubjectMaskEvidence>, InferRuntimeClientError> {
+        if (points.is_empty() && bounds.is_none()) || points.len() > 16 {
             return Err(InferRuntimeClientError::Input(
                 "subject-mask requires 1 through 16 prompt points".into(),
             ));
@@ -88,7 +125,7 @@ impl InferRuntimeClient {
             media_type,
             source_revision,
             &points,
-            None,
+            bounds,
             &metadata,
         );
         let cancellation = cancellation.clone();
@@ -112,12 +149,8 @@ impl InferRuntimeClient {
         box_prompt: SemanticGroundedRegion,
         cancellation: &CancellationToken,
     ) -> Result<Option<InferSubjectMaskEvidence>, InferRuntimeClientError> {
-        let input_extent = image_extent(image, ImageFormat::Jpeg)?;
-        let (staged, media_type) = Self::stage_image(image, "image/jpeg", source_revision)?;
-        let metadata = local_metadata("interactive", None);
-        let request = self.sdk().segment_subject_soft_mask(
-            staged.path(),
-            media_type,
+        self.segment_guided_soft_mask(
+            image,
             source_revision,
             &[],
             Some(infer_runtime_client::NormalizedBoundingBox {
@@ -126,18 +159,8 @@ impl InferRuntimeClient {
                 width: box_prompt.width,
                 height: box_prompt.height,
             }),
-            &metadata,
-        );
-        let cancellation = cancellation.clone();
-        let response = self.runtime.block_on(async {
-            tokio::select! {
-                response = request => response.map(Some),
-                () = wait_for_cancellation(cancellation) => Ok(None),
-            }
-        })?;
-        response
-            .map(|response| admit_soft_mask(response, source_revision, input_extent))
-            .transpose()
+            cancellation,
+        )
     }
 }
 

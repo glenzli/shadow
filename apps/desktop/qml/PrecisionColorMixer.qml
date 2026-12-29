@@ -75,7 +75,7 @@ ShadowAdjustmentSection {
 
         ShadowIconButton {
             objectName: "colorMixerParameterView"
-            source: "qrc:/icons/settings.svg"
+            source: "qrc:/icons/sliders-horizontal.svg"
             buttonSize: 26
             iconSize: 16
             checkable: true

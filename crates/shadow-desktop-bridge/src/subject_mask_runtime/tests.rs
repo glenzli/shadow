@@ -12,9 +12,7 @@ fn input_validation_keeps_provider_payload_bounded() {
 #[test]
 fn semantic_stage_maps_not_found_without_string_matching() {
     assert!(matches!(
-        SubjectMaskRuntime::classify_semantic_stage(Err(
-            SubjectMaskRuntimeError::SemanticQueryNotFound
-        )),
+        SubjectMaskRuntime::classify_semantic_stage(Err(SubjectMaskRuntimeError::SubjectNotFound)),
         SemanticMaskStageOutcome::NotFound
     ));
 }

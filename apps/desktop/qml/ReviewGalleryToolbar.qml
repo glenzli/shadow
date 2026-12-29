@@ -100,14 +100,6 @@ Rectangle {
         toolbar.workspace.preferences.libraryThumbnailScale = next
     }
 
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 1
-        color: toolbar.workspace.border
-    }
-
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 14
@@ -118,16 +110,17 @@ Rectangle {
             visible: toolbar.width >= 1100
             text: toolbar.workspace.currentLibraryScopeName
             color: toolbar.workspace.textMuted
-            font.pixelSize: Theme.fontCaption
-            font.weight: Font.DemiBold
-            font.letterSpacing: 0.8
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontMeta
         }
 
         Label {
             text: qsTr("%L1 visible").arg(
                 toolbar.workspace.controller.filteredItemCount)
             color: toolbar.workspace.textPrimary
-            font.pixelSize: Theme.fontSection
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontBody
+            font.weight: Font.Medium
         }
 
         SemanticSearchControl {
@@ -152,33 +145,53 @@ Rectangle {
 
         Item { Layout.fillWidth: true }
 
-        ShadowIconButton {
-            source: "qrc:/icons/review-grid.svg"
-            selected: toolbar.workspace.galleryPresentation
-                === ReviewWorkspace.JustifiedGrid
-            toolTipText: qsTr("Browse as a photo grid")
-            accessibleName: toolTipText
-            onClicked: toolbar.workspace.galleryPresentation
-                = ReviewWorkspace.JustifiedGrid
-        }
+        Rectangle {
+            Layout.preferredWidth: viewButtons.implicitWidth + 4
+            Layout.preferredHeight: viewButtons.implicitHeight + 4
+            radius: Theme.controlRadius
+            color: Theme.tabTrack
+            border.color: Theme.tabTrackBorder
 
-        ShadowIconButton {
-            source: "qrc:/icons/filmstrip.svg"
-            selected: toolbar.workspace.galleryPresentation
-                === ReviewWorkspace.SinglePhotoFilmstrip
-            toolTipText: qsTr("Review one photo with a filmstrip")
-            accessibleName: toolTipText
-            onClicked: toolbar.workspace.galleryPresentation
-                = ReviewWorkspace.SinglePhotoFilmstrip
+            RowLayout {
+                id: viewButtons
+                anchors.centerIn: parent
+                spacing: 2
+
+                ShadowIconButton {
+                    objectName: "reviewGridViewButton"
+                    source: "qrc:/icons/review-grid.svg"
+                    iconSize: Theme.compactIconSize
+                    buttonSize: 28
+                    selected: toolbar.workspace.galleryPresentation === ReviewWorkspace.JustifiedGrid
+                    selectedSurfaceColor: Theme.surfaceNeutralSelected
+                    toolTipText: qsTr("Browse as a photo grid")
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: toolbar.workspace.galleryPresentation = ReviewWorkspace.JustifiedGrid
+                }
+
+                ShadowIconButton {
+                    objectName: "reviewFilmstripViewButton"
+                    source: "qrc:/icons/filmstrip.svg"
+                    iconSize: Theme.compactIconSize
+                    buttonSize: 28
+                    selected: toolbar.workspace.galleryPresentation === ReviewWorkspace.SinglePhotoFilmstrip
+                    selectedSurfaceColor: Theme.surfaceNeutralSelected
+                    toolTipText: qsTr("Review one photo with a filmstrip")
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: toolbar.workspace.galleryPresentation = ReviewWorkspace.SinglePhotoFilmstrip
+                }
+            }
         }
 
         Label {
             visible: toolbar.showThumbnailScale
             text: qsTr("SCALE")
             color: toolbar.workspace.textMuted
-            font.pixelSize: Theme.fontCaption
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontMeta
             font.weight: Font.DemiBold
-            font.letterSpacing: 0.7
         }
 
         ShadowInlineSlider {

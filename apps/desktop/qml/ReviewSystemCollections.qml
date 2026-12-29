@@ -12,58 +12,17 @@ ColumnLayout {
     readonly property var systemCounts:
         workspace.controller.librarySystemCollectionCounts
 
-    spacing: 8
-
-    Rectangle {
-        Layout.fillWidth: true
-        Layout.preferredHeight: 34
-        radius: 7
-        color: collections.workspace.isSystemCollectionActive("all")
-            ? Theme.accentSurface : Theme.transparent
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: 3
-            width: 3
-            height: 18
-            radius: 1.5
-            color: collections.workspace.isSystemCollectionActive("all")
-                ? collections.workspace.accent : Theme.transparent
-        }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 10
-
-            Label {
-                text: qsTranslate("ReviewWorkspace", "All Photos")
-                color: collections.workspace.textPrimary
-            }
-
-            Label {
-                objectName: "allPhotosCount"
-                Layout.fillWidth: true
-                text: qsTranslate("ReviewWorkspace", "%L1").arg(
-                    collections.systemCounts.available
-                        ? collections.systemCounts.all
-                        : collections.workspace.controller.itemCount)
-                color: collections.workspace.textMuted
-                horizontalAlignment: Text.AlignRight
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: collections.workspace.applySystemCollection("all")
-        }
-    }
+    spacing: 3
 
     Repeater {
         model: [
+            {
+                id: "all",
+                title: qsTranslate("ReviewWorkspace", "All Photos"),
+                icon: "qrc:/icons/review-grid.svg",
+                count: collections.systemCounts.available ? collections.systemCounts.all
+                    : collections.workspace.controller.itemCount
+            },
             {
                 id: "recent-imports",
                 title: qsTranslate("ReviewWorkspace", "Recent Imports"),
@@ -84,77 +43,51 @@ ColumnLayout {
             }
         ]
 
-        delegate: Rectangle {
+        delegate: ShadowButton {
             id: collectionRow
 
             required property var modelData
-            readonly property bool selected:
-                collections.workspace.isSystemCollectionActive(
-                    String(modelData.id))
+            readonly property string collectionId: String(modelData.id)
 
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
-            radius: Theme.compactControlRadius
-            color: selected
-                ? Theme.accentSurface
-                : collectionMouse.containsMouse
-                    ? Theme.buttonGhostHover : Theme.transparent
+            compact: true
+            variant: ShadowButton.Ghost
+            text: String(modelData.title)
+            selected: collections.workspace.isSystemCollectionActive(collectionId)
+            Accessible.checkable: true
+            Accessible.checked: selected
+            onClicked: collections.workspace.applySystemCollection(collectionId)
 
-            Rectangle {
-                anchors.left: parent.left
-                anchors.leftMargin: 3
-                anchors.verticalCenter: parent.verticalCenter
-                width: 2
-                height: 16
-                radius: 1
-                color: collectionRow.selected
-                    ? collections.workspace.accent : Theme.transparent
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 13
-                anchors.rightMargin: 9
-                spacing: 7
+            contentItem: RowLayout {
+                spacing: 8
 
                 ShadowIcon {
                     source: String(collectionRow.modelData.icon)
-                    color: String(collectionRow.modelData.id) === "liked"
-                        ? Theme.likeAccent
-                        : String(collectionRow.modelData.id) === "five-star"
-                            ? Theme.labelYellow
-                            : collectionRow.selected
-                                ? collections.workspace.accent
-                                : collections.workspace.textMuted
-                    size: 14
+                    color: collectionRow.collectionId === "liked" ? Theme.likeAccent
+                        : collectionRow.collectionId === "five-star" ? Theme.labelYellow
+                        : collectionRow.resolvedForegroundColor
+                    size: 15
                 }
 
                 Label {
                     Layout.fillWidth: true
-                    text: String(collectionRow.modelData.title)
-                    color: collectionRow.selected
-                        ? collections.workspace.textPrimary
-                        : collections.workspace.textSecondary
-                    font.pixelSize: Theme.fontSection
+                    text: collectionRow.text
+                    color: collectionRow.resolvedForegroundColor
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontBody
+                    font.weight: collectionRow.selected ? Font.DemiBold : Font.Medium
                     elide: Text.ElideRight
                 }
+
                 Label {
-                    visible: collections.systemCounts.available
-                    text: qsTranslate("ReviewWorkspace", "%L1").arg(
-                        collectionRow.modelData.count)
-                    color: collections.workspace.textMuted
+                    objectName: collectionRow.collectionId === "all" ? "allPhotosCount" : ""
+                    visible: collectionRow.collectionId === "all" || collections.systemCounts.available
+                    text: qsTranslate("ReviewWorkspace", "%L1").arg(collectionRow.modelData.count)
+                    color: collectionRow.selected ? Theme.accentSelectionText : Theme.textMuted
+                    renderType: Theme.controlTextRenderType
                     font.pixelSize: Theme.fontMeta
+                    horizontalAlignment: Text.AlignRight
                 }
-
-            }
-
-            MouseArea {
-                id: collectionMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: collections.workspace.applySystemCollection(
-                    String(collectionRow.modelData.id))
             }
         }
     }

@@ -82,6 +82,7 @@ int main(int argc, char* argv[]) {
         {QStringLiteral("zoomFactor"), 1.0},
         {QStringLiteral("detailImageReady"), false},
         {QStringLiteral("detailImageLoadFailed"), false},
+        {QStringLiteral("detailHudTopMargin"), 48.0},
         {QStringLiteral("beforeReady"), false},
         {QStringLiteral("beforeFrameReady"), false},
         {QStringLiteral("previewFrameReady"), true},
@@ -200,6 +201,10 @@ int main(int argc, char* argv[]) {
         || !require(
             !retained_busy_indicator->property("visible").toBool(),
             "the foreground detail wait does not duplicate the overview spinner"
+        )
+        || !require(
+            std::abs(detail_wait_hint->property("y").toDouble() - 48.0) < 0.001,
+            "foreground detail progress is anchored immediately below the toolbar"
         )) {
         return EXIT_FAILURE;
     }

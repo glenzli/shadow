@@ -240,6 +240,57 @@ prepare_materialized_source(PreparedReferenceRgb reference) {
     };
 }
 
+[[nodiscard]] PreparedFullEditDetailSource prepare_raw_detail_source(
+    raw_pipeline_detail::PreparedRawFrameSource prepared,
+    const DecodeSession& metadata_session,
+    const FullEditDetailSourceRequirements& requirements,
+    const OpticsProvider* optics_provider,
+    const OpticsSettings& optics_settings
+) {
+    const auto materialize = [&](raw_pipeline_detail::PreparedRawFrameSource source) {
+        validate_full_detail_source_preflight(
+            metadata_session.metadata(),
+            FullDetailSourceStorage::materialized_scene_linear
+        );
+        return prepare_materialized_source(finish_reference_rgb(
+            raw_pipeline_detail::materialize_prepared_raw_frame_source(std::move(source)),
+            metadata_session,
+            optics_provider,
+            optics_settings
+        ));
+    };
+
+    auto region_optics = prepared.prepare_region_optics(optics_provider, optics_settings);
+    if (raw_pipeline_detail::cpu_resident_raw_source_supported(prepared, region_optics)) {
+        auto resident = raw_pipeline_detail::prepare_resident_raw_source(
+            std::move(prepared),
+            std::move(region_optics)
+        );
+        return prepare_resident_source(std::move(resident), metadata_session.metadata());
+    }
+    if (prepared.development().requested_backend() != RawDevelopmentBackendMode::cpu
+        && full_detail_source_allows_metal_publication(requirements)) {
+        auto resident = raw_pipeline_detail::try_prepare_metal_resident_raw_source(
+            std::move(prepared),
+            std::move(region_optics)
+        );
+        if (resident.published()) {
+            return prepare_resident_source(std::move(*resident.source), metadata_session.metadata());
+        }
+        if (!resident.fallback_source.has_value()) {
+            throw DecodeError(
+                DecodeErrorCode::internal,
+                0,
+                resident.diagnostic.empty()
+                    ? "Metal resident RAW preparation returned no source or fallback"
+                    : std::move(resident.diagnostic)
+            );
+        }
+        return materialize(std::move(*resident.fallback_source));
+    }
+    return materialize(std::move(prepared));
+}
+
 [[nodiscard]] bool can_fallback_from_raw_frame(const DecodeError& error) noexcept {
     return error.code() == DecodeErrorCode::unsupported
            || error.code() == DecodeErrorCode::unsupported_layout;
@@ -301,52 +352,13 @@ PreparedFullEditDetailSource prepare_full_edit_detail_source(
             raw_fallback_reason = error.what();
         }
         if (prepared.has_value()) {
-            detail::PreparedSceneLinearRegionOptics region_optics =
-                prepared->prepare_region_optics(optics_provider, optics_settings);
-            // Ordinary Bayer highlight recovery is photosite-owned and bounded to the region's
-            // existing CFA dependency halo. It therefore preserves exact detail/export semantics
-            // without forcing a complete scene-RGB materialization.
-            if (raw_pipeline_detail::cpu_resident_raw_source_supported(*prepared, region_optics)) {
-                auto resident = raw_pipeline_detail::prepare_resident_raw_source(
-                    std::move(*prepared),
-                    std::move(region_optics)
-                );
-                return prepare_resident_source(std::move(resident), session.metadata());
-            }
-            if (prepared->development().requested_backend() != RawDevelopmentBackendMode::cpu
-                && full_detail_source_allows_metal_publication(requirements)) {
-                auto metal_resident = raw_pipeline_detail::try_prepare_metal_resident_raw_source(
-                    std::move(*prepared),
-                    std::move(region_optics)
-                );
-                if (metal_resident.published()) {
-                    return prepare_resident_source(
-                        std::move(*metal_resident.source),
-                        session.metadata()
-                    );
-                }
-                if (!metal_resident.fallback_source.has_value()) {
-                    throw DecodeError(
-                        DecodeErrorCode::internal,
-                        0,
-                        metal_resident.diagnostic.empty()
-                            ? "Metal resident RAW preparation returned no source or fallback"
-                            : std::move(metal_resident.diagnostic)
-                    );
-                }
-                prepared.reset();
-                prepared.emplace(std::move(*metal_resident.fallback_source));
-            }
-            validate_full_detail_source_preflight(
-                session.metadata(),
-                FullDetailSourceStorage::materialized_scene_linear
-            );
-            return prepare_materialized_source(finish_reference_rgb(
-                raw_pipeline_detail::materialize_prepared_raw_frame_source(std::move(*prepared)),
+            return prepare_raw_detail_source(
+                std::move(*prepared),
                 session,
+                requirements,
                 optics_provider,
                 optics_settings
-            ));
+            );
         }
     }
     RawPipelinePolicy fallback_policy = raw_policy;
@@ -389,10 +401,11 @@ PreparedFullEditDetailSource prepare_full_edit_detail_source(
         raw_development_plan.intent == RawDevelopmentIntent::detail ? "staged RAW full edit detail"
                                                                     : "staged RAW full image export"
     );
-    static_cast<void>(requirements);
+    const bool viewport_detail = raw_development_plan.intent == RawDevelopmentIntent::detail;
     validate_full_detail_source_preflight(
         metadata_session.metadata(),
-        FullDetailSourceStorage::materialized_scene_linear
+        viewport_detail ? FullDetailSourceStorage::resident_raw_candidate
+                        : FullDetailSourceStorage::materialized_scene_linear
     );
     const RawPipelinePolicy policy = raw_pipeline_policy_from_environment();
     if (policy.mode == RawPipelineMode::require_provider_processed) {
@@ -409,6 +422,15 @@ PreparedFullEditDetailSource prepare_full_edit_detail_source(
         std::nullopt,
         default_camera_profile_catalog()
     );
+    if (viewport_detail) {
+        return prepare_raw_detail_source(
+            std::move(prepared),
+            metadata_session,
+            requirements,
+            optics_provider,
+            optics_settings
+        );
+    }
     return prepare_materialized_source(finish_reference_rgb(
         raw_pipeline_detail::materialize_prepared_raw_frame_source(std::move(prepared)),
         metadata_session,

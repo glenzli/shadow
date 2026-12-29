@@ -37,7 +37,8 @@ pub(crate) use native_admission::{
 pub(crate) use persistent_evidence::IsolatedDecodeObservation;
 pub use provider_inventory::{ProviderHostInventory, inspect_provider_host};
 pub(crate) use raw_frame_staging::{
-    IsolatedRawFrameDescriptor, IsolatedRawFrameStaging, stage_isolated_raw_frame,
+    EditRawFrameHandoff, IsolatedRawFrameDescriptor, IsolatedRawFrameStaging,
+    stage_isolated_raw_frame,
 };
 pub(crate) use reference_proxy::{
     render_isolated_photo_reference_proxy, render_isolated_photo_reference_proxy_to_file,

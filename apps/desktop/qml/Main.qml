@@ -87,10 +87,10 @@ ApplicationWindow {
     // margins and delegates drags on its empty surface to the window manager.
     flags: Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
     visible: !profileRestartPending
-    color: Theme.window
+    color: Theme.chrome
     // Propagate the same design tokens into any remaining Qt Quick Control
     // that has not yet been promoted to a Shadow semantic component.
-    palette.window: Theme.window
+    palette.window: Theme.chrome
     palette.windowText: Theme.textPrimary
     palette.base: Theme.panelRaised
     palette.alternateBase: Theme.panel

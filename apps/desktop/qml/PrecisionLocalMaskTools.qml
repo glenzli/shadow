@@ -106,54 +106,51 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 14
-            spacing: 8
+            spacing: 4
             visible: !localMask.inspector.editor.aiMaskFaceRegionMode
                 && !localMask.inspector.editor.aiMaskSemanticMode
 
-            ShadowButton {
-                compact: true
-                Layout.fillWidth: true
+            ShadowIconButton {
+                source: "qrc:/icons/mask-add.svg"
                 text: qsTr("Add selection (+)")
-                variant: localMask.inspector.editor.aiMaskForegroundMode ? ShadowButton.Primary : ShadowButton.Ghost
+                toolTipText: text
+                selected: localMask.inspector.editor.aiMaskForegroundMode
                 enabled: !localMask.inspector.editor.aiMaskBusy
                 onClicked: localMask.inspector.editor.aiMaskForegroundMode = true
             }
 
-            ShadowButton {
-                compact: true
-                Layout.fillWidth: true
+            ShadowIconButton {
+                source: "qrc:/icons/mask-subtract.svg"
                 text: qsTr("Subtract selection (−)")
-                variant: !localMask.inspector.editor.aiMaskForegroundMode ? ShadowButton.Primary : ShadowButton.Ghost
+                toolTipText: text
+                selected: !localMask.inspector.editor.aiMaskForegroundMode
                 enabled: !localMask.inspector.editor.aiMaskBusy
                 onClicked: localMask.inspector.editor.aiMaskForegroundMode = false
             }
-        }
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 14
-            Layout.rightMargin: 14
-            spacing: 8
-            visible: !localMask.inspector.editor.aiMaskFaceRegionMode
-                && !localMask.inspector.editor.aiMaskSemanticMode
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 16
+                color: Theme.borderStrong
+            }
 
-            ShadowButton {
-                compact: true
-                Layout.fillWidth: true
+            ShadowIconButton {
+                source: "qrc:/icons/undo.svg"
                 text: qsTr("Undo point")
-                variant: ShadowButton.Ghost
+                toolTipText: text
                 enabled: !localMask.inspector.editor.aiMaskBusy && localMask.inspector.editor.aiMaskPromptPoints.length > 0
                 onClicked: localMask.inspector.editor.undoAiMaskPromptPoint()
             }
 
-            ShadowButton {
-                compact: true
-                Layout.fillWidth: true
+            ShadowIconButton {
+                source: "qrc:/icons/clear.svg"
                 text: qsTr("Clear")
-                variant: ShadowButton.Ghost
+                toolTipText: text
                 enabled: !localMask.inspector.editor.aiMaskBusy && localMask.inspector.editor.aiMaskPromptPoints.length > 0
                 onClicked: localMask.inspector.editor.clearAiMaskPromptPoints()
             }
+
+            Item { Layout.fillWidth: true }
         }
 
         RowLayout {

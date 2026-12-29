@@ -153,12 +153,12 @@ Rectangle {
             spacing: 8
             ShadowIcon {
                 source: "qrc:/icons/ai-conversation.svg"
-                size: 18
                 color: Theme.textSecondary
             }
             Label {
                 text: panel.Accessible.name
-                font.pixelSize: Theme.fontSubheading
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontTitle
                 font.weight: Font.DemiBold
                 color: Theme.textPrimary
                 Layout.fillWidth: true
@@ -397,21 +397,23 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 6
 
-            ShadowButton {
+            ShadowIconButton {
+                source: "qrc:/icons/folder-open.svg"
+                toolTipText: text
                 objectName: "photoConversationOpenResultAlbum"
                 visible: panel.assistant.resultAlbumId.length > 0
                 enabled: !panel.assistant.applying
-                compact: true
-                variant: ShadowButton.Tinted
+                variant: ShadowIconButton.Tinted
                 text: qsTr("Open result album")
                 onClicked: panel.resultAlbumRequested(panel.assistant.resultAlbumId)
             }
-            ShadowButton {
+            ShadowIconButton {
+                source: "qrc:/icons/undo.svg"
+                toolTipText: text
                 objectName: "codexUndoBatch"
                 visible: panel.assistant.undoBatchId.length > 0
                 enabled: panel.idle && panel.assistant.authorized
-                compact: true
-                variant: ShadowButton.Ghost
+                variant: ShadowIconButton.Ghost
                 text: qsTr("Undo last AI batch…")
                 onClicked: {
                     undoDialog.batchId = panel.assistant.undoBatchId
@@ -439,11 +441,12 @@ Rectangle {
                     font.pixelSize: Theme.fontSection
                     wrapMode: Text.WordWrap
                 }
-                ShadowButton {
+                ShadowIconButton {
+                    source: "qrc:/icons/clipboard-list.svg"
+                    toolTipText: text
                     objectName: "codexReviewBatch"
                     text: qsTr("Review batch…")
-                    variant: ShadowButton.Tinted
-                    compact: true
+                    variant: ShadowIconButton.Tinted
                     enabled: !panel.assistant.busy && !panel.assistant.applying
                     onClicked: review.present()
                 }
@@ -455,9 +458,9 @@ Rectangle {
             Layout.fillWidth: true
             padding: 8
             background: Rectangle {
-                radius: 11
-                color: Theme.panelRaised
-                border.color: composer.activeFocus ? Theme.accentBorder : Theme.borderStrong
+                radius: Theme.controlRadius
+                color: Theme.controlQuiet
+                border.color: composer.activeFocus ? Theme.focusRing : Theme.borderStrong
             }
 
             contentItem: ColumnLayout {
@@ -569,12 +572,13 @@ Rectangle {
                         font.pixelSize: Theme.fontMeta
                         Layout.fillWidth: true
                     }
-                    ShadowButton {
+                    ShadowIconButton {
+                        source: "qrc:/icons/refresh.svg"
+                        toolTipText: text
                         objectName: "photoConversationRetryPreviews"
                         visible: panel.lastMessage.length > 0
                         enabled: panel.idle
-                        compact: true
-                        variant: ShadowButton.Ghost
+                        variant: ShadowIconButton.Ghost
                         text: qsTr("Retry previews")
                         onClicked: panel.continueReview(true, text)
                     }
@@ -597,7 +601,8 @@ Rectangle {
                         placeholderTextColor: Theme.textMuted
                         selectionColor: Theme.accent
                         selectedTextColor: Theme.selectionForeground
-                        font.pixelSize: Theme.fontBody + 1
+                        renderType: Theme.controlTextRenderType
+                        font.pixelSize: Theme.fontBody
                         padding: 6
                         background: Item {}
                         Keys.onPressed: event => {
@@ -629,8 +634,8 @@ Rectangle {
                         Layout.alignment: Qt.AlignRight
                         variant: ShadowIconButton.Primary
                         source: "qrc:/icons/send-up.svg"
-                        buttonSize: 34
-                        cornerRadius: 17
+                        buttonSize: Theme.controlHeight
+                        cornerRadius: Theme.controlRadius
                         toolTipText: qsTr("Send")
                         enabled: panel.canSubmit
                         onClicked: panel.submit()

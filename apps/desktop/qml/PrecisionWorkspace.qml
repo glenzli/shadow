@@ -91,7 +91,6 @@ Item {
         editor.active && editor.fullResolutionPreparing
         && (precisionCanvas.detailLoupeVisible
             || (!precisionCanvas.fitView
-                && precisionCanvas.zoomFactor >= 1.0
                 && !precisionCanvas.comparisonActive
                 && editor.detailMode))
     // Page-level consumers (including the headless acceptance path) need the
@@ -473,6 +472,7 @@ Item {
     }
 
     Row {
+        id: editSequence
         objectName: "precisionEditSequence"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
@@ -486,31 +486,48 @@ Item {
                 || Boolean(precision.editNeighborPreheater.nextTarget.photoId))
         z: 2
 
-        ShadowButton {
+        ShadowIconButton {
             objectName: "previousEditPhoto"
-            compact: true
+            source: "qrc:/icons/chevron-left.svg"
+            variant: ShadowIconButton.Secondary
             text: qsTr("Previous photo")
+            toolTipText: text
             enabled: Boolean(precision.editNeighborPreheater.previousTarget.photoId)
             onClicked: precision.adjacentEditRequested(-1)
         }
 
-        Label {
-            anchors.verticalCenter: parent.verticalCenter
-            text: precision.editNeighborPreheater.preparing
-                ? qsTr("Preparing next photo…")
-                : precision.editNeighborPreheater.prepared
-                    ? qsTr("Next photo prepared") : ""
-            visible: text.length > 0
-            color: Theme.textMuted
-            font.pixelSize: Theme.fontCaption
-        }
-
-        ShadowButton {
+        ShadowIconButton {
             objectName: "nextEditPhoto"
-            compact: true
+            source: "qrc:/icons/chevron-right.svg"
+            variant: ShadowIconButton.Secondary
             text: qsTr("Next photo")
+            accessibleName: text
+            toolTipText: precision.editNeighborPreheater.prepared
+                ? text + "\n" + qsTr("Next photo prepared") : text
             enabled: Boolean(precision.editNeighborPreheater.nextTarget.photoId)
             onClicked: precision.adjacentEditRequested(1)
+        }
+    }
+
+    Label {
+        anchors.horizontalCenter: editSequence.horizontalCenter
+        anchors.bottom: editSequence.top
+        anchors.bottomMargin: 5
+        z: editSequence.z
+        text: qsTr("Preparing next photo…")
+        visible: editSequence.visible && precision.editNeighborPreheater.preparing
+        color: Theme.textPrimary
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontMeta
+        horizontalAlignment: Text.AlignHCenter
+        padding: 5
+        leftPadding: 9
+        rightPadding: 9
+
+        background: Rectangle {
+            color: Theme.chrome
+            border.color: Theme.borderStrong
+            radius: Theme.compactControlRadius
         }
     }
 

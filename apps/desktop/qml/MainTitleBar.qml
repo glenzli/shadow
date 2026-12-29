@@ -36,6 +36,7 @@ ShadowTitleBar {
     signal conversationRequested()
 
     Accessible.name: descriptiveTitle
+    bottomDividerVisible: false
 
     Item {
         anchors.fill: parent
@@ -50,11 +51,12 @@ ShadowTitleBar {
             visible: Qt.platform.os !== "windows"
 
             Label {
-                text: "SHADOW"
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Shadow"
                 color: Theme.textPrimary
-                font.pixelSize: Theme.fontSubheading
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontTitle
                 font.weight: Font.DemiBold
-                font.letterSpacing: 2.5
             }
 
             ShadowButton {
@@ -73,19 +75,13 @@ ShadowTitleBar {
                     text: libraryButton.text
                     textFormat: Text.PlainText
                     color: libraryButton.hovered ? Theme.textPrimary : Theme.textMuted
-                    font.pixelSize: Theme.fontCaption
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontSection
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                 }
                 toolTipText: qsTr("Manage Libraries")
                 onClicked: titleBar.manageLibrariesRequested()
-            }
-
-            Rectangle {
-                width: 1
-                height: 18
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.border
             }
         }
 
@@ -97,75 +93,82 @@ ShadowTitleBar {
             anchors.rightMargin: 14
             height: parent.height
 
-            Row {
+            Rectangle {
+                id: workspaceSelector
+                readonly property bool showLabels: navigationArea.width >= 370
+                readonly property int tabMinimum: showLabels ? 72 : 40
                 anchors.verticalCenter: parent.verticalCenter
                 // Keep workspace targets in the same place when editor-only
                 // status and undo actions appear on the right.
                 x: Math.max(0, Math.min(parent.width - width,
                     (titleBar.width - width) / 2 - titleBar.leftPadding - navigationArea.x))
-                height: titleBar.availableHeight
-                spacing: 12
+                width: workspaceTabs.implicitWidth + 6
+                height: Theme.compactControlHeight + 6
+                radius: Theme.controlRadius + 1
+                color: Theme.tabTrack
+                border.color: Theme.tabTrackBorder
 
-                ShadowTabButton {
-                    height: parent.height
-                    active: titleBar.workspaceIndex
-                        === titleBar.reviewWorkspaceIndex
-                    iconSource: "qrc:/icons/review-grid.svg"
-                    iconSize: 18
-                    showLabelWithIcon: false
-                    minimumTabWidth: 46
-                    underlineInset: 22
-                    underlineBottomMargin: -titleBar.bottomPadding
-                    text: qsTr("REVIEW")
-                    toolTipText: text
-                    onClicked: titleBar.reviewRequested()
-                }
+                Row {
+                    id: workspaceTabs
+                    anchors.centerIn: parent
+                    height: Theme.compactControlHeight
+                    spacing: 2
 
-                ShadowTabButton {
-                    height: parent.height
-                    active: titleBar.workspaceIndex
-                        === titleBar.precisionWorkspaceIndex
-                    iconSource: "qrc:/icons/edit.svg"
-                    iconSize: 18
-                    showLabelWithIcon: false
-                    minimumTabWidth: 46
-                    underlineInset: 22
-                    underlineBottomMargin: -titleBar.bottomPadding
-                    text: qsTr("PRECISION")
-                    toolTipText: text
-                    enabled: titleBar.editor.active || titleBar.editor.busy
-                        || titleBar.canOpenSelectedPhoto
-                    onClicked: titleBar.precisionRequested()
-                }
+                    ShadowTabButton {
+                        objectName: "reviewWorkspaceTab"
+                        height: parent.height
+                        active: titleBar.workspaceIndex === titleBar.reviewWorkspaceIndex
+                        filled: true
+                        compact: true
+                        iconSource: "qrc:/icons/review-grid.svg"
+                        showLabelWithIcon: workspaceSelector.showLabels
+                        minimumTabWidth: workspaceSelector.tabMinimum
+                        text: qsTr("Review")
+                        toolTipText: text
+                        onClicked: titleBar.reviewRequested()
+                    }
 
-                ShadowTabButton {
-                    height: parent.height
-                    active: titleBar.workspaceIndex
-                        === titleBar.mapWorkspaceIndex
-                    iconSource: "qrc:/icons/map.svg"
-                    iconSize: 18
-                    showLabelWithIcon: false
-                    minimumTabWidth: 46
-                    underlineInset: 22
-                    underlineBottomMargin: -titleBar.bottomPadding
-                    text: qsTr("MAP")
-                    toolTipText: text
-                    onClicked: titleBar.mapRequested()
-                }
+                    ShadowTabButton {
+                        objectName: "precisionWorkspaceTab"
+                        height: parent.height
+                        active: titleBar.workspaceIndex === titleBar.precisionWorkspaceIndex
+                        filled: true
+                        compact: true
+                        iconSource: "qrc:/icons/edit.svg"
+                        showLabelWithIcon: workspaceSelector.showLabels
+                        minimumTabWidth: workspaceSelector.tabMinimum
+                        text: qsTr("Precision")
+                        toolTipText: text
+                        enabled: titleBar.editor.active || titleBar.editor.busy
+                            || titleBar.canOpenSelectedPhoto
+                        onClicked: titleBar.precisionRequested()
+                    }
 
-                ShadowTabButton {
-                    height: parent.height
-                    active: titleBar.workspaceIndex
-                        === titleBar.peopleWorkspaceIndex
-                    iconSource: "qrc:/icons/people.svg"
-                    iconSize: 18
-                    showLabelWithIcon: false
-                    minimumTabWidth: 46
-                    underlineInset: 22
-                    underlineBottomMargin: -titleBar.bottomPadding
-                    text: qsTr("PEOPLE")
-                    toolTipText: text
-                    onClicked: titleBar.peopleRequested()
+                    ShadowTabButton {
+                        height: parent.height
+                        active: titleBar.workspaceIndex === titleBar.mapWorkspaceIndex
+                        filled: true
+                        compact: true
+                        iconSource: "qrc:/icons/map.svg"
+                        showLabelWithIcon: workspaceSelector.showLabels
+                        minimumTabWidth: workspaceSelector.tabMinimum
+                        text: qsTr("Map")
+                        toolTipText: text
+                        onClicked: titleBar.mapRequested()
+                    }
+
+                    ShadowTabButton {
+                        height: parent.height
+                        active: titleBar.workspaceIndex === titleBar.peopleWorkspaceIndex
+                        filled: true
+                        compact: true
+                        iconSource: "qrc:/icons/people.svg"
+                        showLabelWithIcon: workspaceSelector.showLabels
+                        minimumTabWidth: workspaceSelector.tabMinimum
+                        text: qsTr("People")
+                        toolTipText: text
+                        onClicked: titleBar.peopleRequested()
+                    }
                 }
             }
         }
@@ -211,9 +214,9 @@ ShadowTitleBar {
                         color: !titleBar.editor.dirty ? Theme.savedText
                             : titleBar.editor.autosaveFailed
                                 ? Theme.errorText : Theme.warningText
-                        font.pixelSize: Theme.fontCaption
+                        font.pixelSize: Theme.fontMeta
                         font.weight: Font.DemiBold
-                        font.letterSpacing: 0.65
+                        renderType: Theme.controlTextRenderType
                     }
                 }
 
@@ -297,7 +300,6 @@ ShadowTitleBar {
                 id: settingsButton
                 objectName: "settingsButton"
                 anchors.verticalCenter: parent.verticalCenter
-                buttonSize: 28
                 source: "qrc:/icons/settings.svg"
                 text: qsTr("Settings")
                 toolTipText: text

@@ -95,9 +95,9 @@ ColumnLayout {
     Label {
         text: qsTr("WATERMARK")
         color: Theme.textMuted
-        font.pixelSize: Theme.fontCaption
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontMeta
         font.weight: Font.DemiBold
-        font.letterSpacing: 0.7
     }
 
     RowLayout {
@@ -161,12 +161,21 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 7
-                ShadowButton {
+                Label {
                     Layout.fillWidth: true
                     text: pane.watermarkPath.length > 0
                           ? pane.watermarkPath.split("/").pop()
                           : qsTr("CHOOSE PNG")
-                    variant: ShadowButton.Secondary
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    color: pane.watermarkPath.length > 0 ? Theme.textPrimary : Theme.textMuted
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontBody
+                }
+                ShadowIconButton {
+                    source: "qrc:/icons/folder-open.svg"
+                    variant: ShadowIconButton.Secondary
+                    toolTipText: qsTr("CHOOSE PNG")
                     onClicked: watermarkFileDialog.open()
                 }
                 ShadowIconButton {

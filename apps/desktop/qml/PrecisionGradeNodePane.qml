@@ -155,14 +155,6 @@ Rectangle {
         }
     }
 
-    Rectangle {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        width: 1
-        color: pane.borderColor
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.panelPadding
@@ -174,10 +166,13 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 text: qsTr("ADJUSTMENT LAYERS")
-                color: pane.textSecondary
-                font.pixelSize: Theme.fontSection
+                color: pane.textPrimary
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontBody
                 font.weight: Font.DemiBold
-                font.letterSpacing: 0.35
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
             ShadowIconButton {
                 id: addGradeNodeButton
@@ -190,6 +185,15 @@ Rectangle {
                 onClicked: pane.editor.addGradeNode()
             }
             ShadowIconButton {
+                id: gradingExchangeButton
+                objectName: "gradingExchangeButton"
+                source: "qrc:/icons/swap.svg"
+                text: qsTr("Import / export grading…")
+                toolTipText: text
+                enabled: pane.editor.active && !pane.editor.stateBusy
+                onClicked: gradeNodeMenus.openExchange(gradingExchangeButton)
+            }
+            ShadowIconButton {
                 id: layerToolsButton
                 source: "qrc:/icons/more-horizontal.svg"
                 enabled: pane.editor.active && !pane.editor.stateBusy
@@ -197,15 +201,6 @@ Rectangle {
                 accessibleName: toolTipText
                 onClicked: gradeNodeMenus.openAdd(layerToolsButton)
             }
-        }
-
-        ShadowButton {
-            id: gradingExchangeButton
-            objectName: "gradingExchangeButton"
-            Layout.fillWidth: true
-            text: qsTr("Import / export grading…")
-            enabled: pane.editor.active && !pane.editor.stateBusy
-            onClicked: gradeNodeMenus.openExchange(gradingExchangeButton)
         }
 
         StructuralNodeRow {

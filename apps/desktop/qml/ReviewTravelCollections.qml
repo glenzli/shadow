@@ -20,51 +20,43 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
+        Layout.leftMargin: 10
         Layout.topMargin: 6
         Layout.bottomMargin: 3
         text: qsTr("TRAVEL")
         color: Theme.textMuted
-        font.pixelSize: Theme.fontCaption
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontMeta
         font.weight: Font.DemiBold
-        font.letterSpacing: 1.2
     }
 
     Rectangle {
         id: allTravelRow
+        readonly property bool selected: travel.workspace.isTravelCollectionActive("", "")
         Layout.fillWidth: true
-        Layout.preferredHeight: 32
+        Layout.preferredHeight: Theme.compactControlHeight
         radius: Theme.compactControlRadius
-        color: travel.workspace.isTravelCollectionActive("", "")
-            ? Theme.accentSurface
+        color: selected ? Theme.accentSelectionSurface
             : allTravelMouse.containsMouse ? Theme.buttonGhostHover : Theme.transparent
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.leftMargin: 3
-            anchors.verticalCenter: parent.verticalCenter
-            width: 2
-            height: 16
-            radius: 1
-            color: travel.workspace.isTravelCollectionActive("", "")
-                ? Theme.accent : Theme.transparent
-        }
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
+            anchors.leftMargin: 10
             anchors.rightMargin: 9
             spacing: 7
 
             ShadowIcon {
                 source: "qrc:/icons/map.svg"
                 size: 14
-                color: Theme.textSecondary
+                color: allTravelRow.selected ? Theme.accentSelectionText : Theme.textSecondary
             }
             Label {
                 Layout.fillWidth: true
                 text: qsTr("Travel")
-                color: Theme.textPrimary
+                color: allTravelRow.selected ? Theme.accentSelectionText : Theme.textSecondary
+                renderType: Theme.controlTextRenderType
                 font.pixelSize: Theme.fontBody
+                font.weight: allTravelRow.selected ? Font.DemiBold : Font.Medium
             }
             BusyIndicator {
                 visible: travel.workspace.controller.travelCollectionsBusy
@@ -76,6 +68,7 @@ ColumnLayout {
                 visible: !travel.workspace.controller.travelCollectionsBusy
                 text: qsTr("%L1").arg(travel.workspace.controller.travelPhotoCount)
                 color: Theme.textMuted
+                renderType: Theme.controlTextRenderType
                 font.pixelSize: Theme.fontMeta
             }
         }
@@ -95,6 +88,7 @@ ColumnLayout {
         visible: String(travel.workspace.controller.travelCollectionsErrorText).length > 0
         text: travel.workspace.controller.travelCollectionsErrorText
         color: Theme.errorText
+        renderType: Theme.controlTextRenderType
         font.pixelSize: Theme.fontMeta
         wrapMode: Text.Wrap
     }
@@ -133,12 +127,14 @@ ColumnLayout {
                         Layout.fillWidth: true
                         text: String(countryGroup.modelData.label)
                         color: Theme.textPrimary
+                        renderType: Theme.controlTextRenderType
                         font.pixelSize: Theme.fontBody
                         elide: Text.ElideRight
                     }
                     Label {
                         text: qsTr("%L1").arg(countryGroup.modelData.photoCount)
                         color: Theme.textMuted
+                        renderType: Theme.controlTextRenderType
                         font.pixelSize: Theme.fontMeta
                     }
                 }
@@ -183,12 +179,14 @@ ColumnLayout {
                             Layout.fillWidth: true
                             text: String(destinationRow.modelData.label)
                             color: Theme.textSecondary
+                            renderType: Theme.controlTextRenderType
                             font.pixelSize: Theme.fontMeta
                             elide: Text.ElideRight
                         }
                         Label {
                             text: qsTr("%L1").arg(destinationRow.modelData.photoCount)
                             color: Theme.textMuted
+                            renderType: Theme.controlTextRenderType
                             font.pixelSize: Theme.fontMeta
                         }
                     }

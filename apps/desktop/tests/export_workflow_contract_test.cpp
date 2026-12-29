@@ -1,3 +1,4 @@
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -294,6 +295,16 @@ int main(int argc, char* argv[]) {
             click(window, "retryExportOutputButton")
                 && exporter->property("retryItem") == QStringLiteral("older-frozen-item"),
             "the actual Retry button dispatches the selected frozen item"
+        ))
+        return EXIT_FAILURE;
+    const auto* retryAll = visual_item(window->contentItem(), QStringLiteral("retryFailedExportsButton"));
+    if (!require(
+            retryAll && QFile::exists(QStringLiteral(":/icons/refresh.svg"))
+                && retryAll->property("source").toUrl() == QUrl(QStringLiteral("qrc:/icons/refresh.svg"))
+                && qFuzzyCompare(retryAll->width(), retryAll->height())
+                && retryAll->property("accessibleName").toString() == QStringLiteral("Retry failed outputs")
+                && retryAll->property("toolTipText") == retryAll->property("accessibleName"),
+            "the compact retry control exposes a packaged icon and its full action label"
         ))
         return EXIT_FAILURE;
     if (!require(

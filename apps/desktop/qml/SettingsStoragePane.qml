@@ -258,7 +258,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        ShadowButton {
+                        ShadowIconButton {
+                            source: "qrc:/icons/refresh.svg"
+                            toolTipText: text
+                            variant: ShadowIconButton.Secondary
                             text: qsTr("Refresh")
                             enabled: !root.cacheMaintenanceController.busy
                             onClicked: root.cacheMaintenanceController.refreshInventory()
@@ -281,9 +284,11 @@ Item {
 
                         Item { Layout.fillWidth: true }
 
-                        ShadowButton {
+                        ShadowIconButton {
+                            source: "qrc:/icons/folder-open.svg"
+                            toolTipText: text
                             text: qsTr("Show Cache Folder")
-                            variant: ShadowButton.Ghost
+                            variant: ShadowIconButton.Ghost
                             onClicked: Qt.openUrlExternally(root.cachePreferences.cacheRootUrl)
                         }
                     }

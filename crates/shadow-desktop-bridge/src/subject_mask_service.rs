@@ -39,6 +39,7 @@ const MAX_STAGED_SUBJECT_MASK_PROPOSALS: usize = 32;
 const MAX_SUBJECT_MASK_INPUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SUBJECT_MASK_SESSION_RESIDENT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SUBJECT_MASK_PREVIEW_BYTES: usize = 64 * 1024 * 1024;
+const MAX_RESIDENT_PROPOSAL_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug)]
 pub(crate) struct SubjectMaskService {
@@ -48,7 +49,15 @@ pub(crate) struct SubjectMaskService {
     next_input_session_token: AtomicU64,
     input_sessions: Mutex<BTreeMap<u64, SubjectMaskInputSession>>,
     next_proposal_token: AtomicU64,
-    proposals: Mutex<BTreeMap<u64, StagedDerivedRasterProposal>>,
+    proposals: Mutex<BTreeMap<u64, SubjectMaskProposal>>,
+}
+
+#[derive(Debug)]
+struct SubjectMaskProposal {
+    staged: StagedDerivedRasterProposal,
+    // At most 32 MiB across the 32 outstanding proposals. A live grade
+    // slider should not reread the identical staged raster on every frame.
+    preview: Option<SubjectMaskProposalPreview>,
 }
 
 #[derive(Debug)]
@@ -587,7 +596,13 @@ impl SubjectMaskService {
             return Err(SubjectMaskServiceError::TooManyStagedProposals);
         }
         let token = next_token(&self.next_proposal_token)?;
-        proposals.insert(token, staged);
+        proposals.insert(
+            token,
+            SubjectMaskProposal {
+                staged,
+                preview: None,
+            },
+        );
         Ok(token)
     }
 
@@ -602,9 +617,13 @@ impl SubjectMaskService {
                 .proposals
                 .lock()
                 .map_err(|_| SubjectMaskServiceError::StatePoisoned)?;
-            let staged = proposals
+            let proposal = proposals
                 .get(&proposal_token)
                 .ok_or(SubjectMaskServiceError::UnknownProposal(proposal_token))?;
+            if let Some(preview) = &proposal.preview {
+                return Ok(preview.clone());
+            }
+            let staged = &proposal.staged;
             let AiGeneratedPayload::SoftMask(mask) = staged.payload() else {
                 return Err(SubjectMaskServiceError::ExpectedSoftMaskProposal);
             };
@@ -642,13 +661,24 @@ impl SubjectMaskService {
                 actual: u64::try_from(samples.len()).unwrap_or(u64::MAX),
             });
         }
-        Ok(SubjectMaskProposalPreview {
+        let preview = SubjectMaskProposalPreview {
             generation,
             raster_extent: mask.raster_extent,
             coordinate_extent: mask.coordinate_extent,
             encoding: mask.encoding,
             samples,
-        })
+        };
+        if preview_len <= MAX_RESIDENT_PROPOSAL_BYTES {
+            let mut proposals = self
+                .proposals
+                .lock()
+                .map_err(|_| SubjectMaskServiceError::StatePoisoned)?;
+            let proposal = proposals
+                .get_mut(&proposal_token)
+                .ok_or(SubjectMaskServiceError::UnknownProposal(proposal_token))?;
+            proposal.preview = Some(preview.clone());
+        }
+        Ok(preview)
     }
 
     /// Consumes runtime authority without publishing a durable object.
@@ -683,7 +713,7 @@ impl SubjectMaskService {
         let proposal = proposals
             .get(&proposal_token)
             .ok_or(SubjectMaskServiceError::UnknownProposal(proposal_token))?;
-        if proposal.target() != &(shadow_ai::ObservationTarget::Photo { photo_id }) {
+        if proposal.staged.target() != &(shadow_ai::ObservationTarget::Photo { photo_id }) {
             return Err(SubjectMaskServiceError::ProposalPhotoMismatch);
         }
         Ok(())
@@ -703,7 +733,8 @@ impl SubjectMaskService {
             .lock()
             .map_err(|_| SubjectMaskServiceError::StatePoisoned)?
             .remove(&proposal_token)
-            .ok_or(SubjectMaskServiceError::UnknownProposal(proposal_token))?;
+            .ok_or(SubjectMaskServiceError::UnknownProposal(proposal_token))?
+            .staged;
         let mut store = self.store.clone();
         let managed =
             promote_staged_derived_raster_if_current(&mut store, current_generation, staged)?;

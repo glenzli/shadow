@@ -1,7 +1,10 @@
 //! Prompt-coordinate projection from the displayed final canvas back into the
 //! original-image space where Grade Node masks are evaluated.
 
-use shadow_ai::{MaskPointPolarity, MaskPromptPoint, RasterExtent, UnitInterval as AiUnitInterval};
+use shadow_ai::{
+    MaskPointPolarity, MaskPromptPoint, NormalizedMaskBox, RasterExtent,
+    UnitInterval as AiUnitInterval,
+};
 use shadow_domain::{PhotoGeometry, PhotoQuarterTurn};
 
 /// Maps one normalized point from the cropped/oriented/straightened output
@@ -74,6 +77,74 @@ pub(crate) fn map_output_prompt_to_original(
         x: AiUnitInterval::new(normalized_x).expect("clamped original-space prompt x is valid"),
         y: AiUnitInterval::new(normalized_y).expect("clamped original-space prompt y is valid"),
         polarity: point.polarity,
+    }
+}
+
+/// SAM takes an original-space axis-aligned box. Use all four displayed
+/// corners so a rotated or flipped crop cannot mirror or collapse the box.
+pub(crate) fn map_output_box_to_original(
+    bounds: NormalizedMaskBox,
+    geometry: PhotoGeometry,
+    extent: RasterExtent,
+) -> NormalizedMaskBox {
+    let corners = [
+        (bounds.left, bounds.top),
+        (bounds.right, bounds.top),
+        (bounds.left, bounds.bottom),
+        (bounds.right, bounds.bottom),
+    ]
+    .map(|(x, y)| map_output_prompt_to_original(foreground_point(x, y), geometry, extent));
+    NormalizedMaskBox {
+        left: corners
+            .iter()
+            .min_by(|a, b| a.x.get().total_cmp(&b.x.get()))
+            .unwrap()
+            .x,
+        top: corners
+            .iter()
+            .min_by(|a, b| a.y.get().total_cmp(&b.y.get()))
+            .unwrap()
+            .y,
+        right: corners
+            .iter()
+            .max_by(|a, b| a.x.get().total_cmp(&b.x.get()))
+            .unwrap()
+            .x,
+        bottom: corners
+            .iter()
+            .max_by(|a, b| a.y.get().total_cmp(&b.y.get()))
+            .unwrap()
+            .y,
+    }
+}
+
+/// Stratified samples of the actual displayed crop in original-image
+/// coordinates. Weight the center slightly for automatic foreground choice.
+pub(super) fn visible_canvas_samples(
+    geometry: PhotoGeometry,
+    extent: RasterExtent,
+) -> impl Iterator<Item = (MaskPromptPoint, f64)> {
+    const SIDE: u32 = 48;
+    (0..SIDE * SIDE).map(move |index| {
+        let x = (f64::from(index % SIDE) + 0.5) / f64::from(SIDE);
+        let y = (f64::from(index / SIDE) + 0.5) / f64::from(SIDE);
+        let weight = 1.0 - 0.9 * ((x - 0.5).powi(2) + (y - 0.5).powi(2));
+        let point = foreground_point(
+            AiUnitInterval::new(x).expect("sample x is normalized"),
+            AiUnitInterval::new(y).expect("sample y is normalized"),
+        );
+        (
+            map_output_prompt_to_original(point, geometry, extent),
+            weight,
+        )
+    })
+}
+
+fn foreground_point(x: AiUnitInterval, y: AiUnitInterval) -> MaskPromptPoint {
+    MaskPromptPoint {
+        x,
+        y,
+        polarity: MaskPointPolarity::Foreground,
     }
 }
 

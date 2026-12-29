@@ -94,32 +94,58 @@ fn append_subject_mask_rejects_an_operation_that_breaks_component_topology() {
 
 #[test]
 fn point_prompt_requires_one_foreground_point() {
-    let error = subject_mask_points(&[ffi::FfiSubjectMaskPoint {
-        x: 0.5,
-        y: 0.5,
-        foreground: false,
-    }])
+    let error = subject_mask_points(
+        &[ffi::FfiSubjectMaskPoint {
+            x: 0.5,
+            y: 0.5,
+            foreground: false,
+        }],
+        None,
+    )
     .expect_err("background-only prompt must fail");
 
     assert!(error.to_string().contains("point prompt is invalid"));
 }
 
 #[test]
+fn a_box_can_supply_positive_evidence_for_an_exclude_only_refinement() {
+    let bounds = NormalizedMaskBox {
+        left: UnitInterval::ZERO,
+        top: UnitInterval::ZERO,
+        right: UnitInterval::ONE,
+        bottom: UnitInterval::ONE,
+    };
+    let points = subject_mask_points(
+        &[ffi::FfiSubjectMaskPoint {
+            x: 0.1,
+            y: 0.5,
+            foreground: false,
+        }],
+        Some(bounds),
+    )
+    .expect("the box supplies the foreground location");
+    assert_eq!(points[0].polarity, MaskPointPolarity::Background);
+}
+
+#[test]
 // Prompt coordinates are exact UnitInterval projections of literal inputs.
 #[allow(clippy::float_cmp)]
 fn point_prompt_preserves_order_and_polarity() {
-    let points = subject_mask_points(&[
-        ffi::FfiSubjectMaskPoint {
-            x: 0.25,
-            y: 0.75,
-            foreground: true,
-        },
-        ffi::FfiSubjectMaskPoint {
-            x: 0.8,
-            y: 0.2,
-            foreground: false,
-        },
-    ])
+    let points = subject_mask_points(
+        &[
+            ffi::FfiSubjectMaskPoint {
+                x: 0.25,
+                y: 0.75,
+                foreground: true,
+            },
+            ffi::FfiSubjectMaskPoint {
+                x: 0.8,
+                y: 0.2,
+                foreground: false,
+            },
+        ],
+        None,
+    )
     .expect("valid points");
 
     assert_eq!(points.len(), 2);

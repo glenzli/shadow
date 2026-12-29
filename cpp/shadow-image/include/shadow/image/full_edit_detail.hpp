@@ -24,6 +24,9 @@ struct PhotoLiquify;
 namespace detail {
 class FullEditDetailGpuCache;
 }
+namespace proxy_detail {
+struct PreparedFullEditDetailSource;
+}
 namespace raw_pipeline_detail {
 class ResidentRawSource;
 }
@@ -156,6 +159,11 @@ class FullEditDetailSession final {
     ) const;
 
   private:
+    static FullEditDetailSession publish_prepared_source(
+        proxy_detail::PreparedFullEditDetailSource prepared,
+        const FullEditDetailSourceRequirements& requirements
+    );
+
     FullEditDetailSession(
         DevelopedSourcePixels reference_source,
         std::uint64_t retained_bytes,

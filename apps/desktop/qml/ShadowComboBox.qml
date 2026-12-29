@@ -16,6 +16,7 @@ ComboBox {
     contentItem: Text {
         text: control.displayText
         font: control.font
+        renderType: Theme.controlTextRenderType
         color: control.enabled ? Theme.textPrimary : Theme.textDisabled
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
@@ -34,10 +35,11 @@ ComboBox {
         radius: Theme.controlRadius
         color: !control.enabled ? Theme.controlDisabled
             : control.down ? Theme.buttonPressedSurface
-            : control.hovered ? Theme.buttonHoverSurface : Theme.control
+            : Theme.controlQuiet
         border.width: 1
         border.color: control.activeFocus ? Theme.focusRing
-            : control.enabled ? Theme.borderStrong : Theme.borderDisabled
+            : !control.enabled ? Theme.borderDisabled
+            : control.hovered ? Theme.borderEmphasis : Theme.borderStrong
     }
 
     delegate: ItemDelegate {
@@ -51,6 +53,7 @@ ComboBox {
         contentItem: Text {
             text: option.text
             font: control.font
+            renderType: Theme.controlTextRenderType
             color: option.highlighted ? Theme.accentSelectionText : Theme.textPrimary
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight

@@ -7,8 +7,8 @@
 
 use anyhow::{Context, Result as AnyResult, bail};
 use shadow_ai::{
-    MAX_MASK_PROMPT_POINTS, MaskPointPolarity, MaskPrompt, MaskPromptPoint, RasterExtent,
-    UnitInterval,
+    MAX_MASK_PROMPT_POINTS, MaskPointPolarity, MaskPrompt, MaskPromptPoint, NormalizedMaskBox,
+    RasterExtent, UnitInterval,
 };
 use shadow_domain::{
     EntityId, MaskComponentId, MaskComponentOperation, SemanticMaskAggregation, SemanticMaskIntent,
@@ -24,7 +24,9 @@ use super::{
     subject_mask_runtime::{
         SemanticMaskInvocation, SemanticMaskStageOutcome, SubjectMaskInvocation,
         SubjectMaskSelection,
-        geometry::{map_output_prompt_to_original, project_gray8_mask_to_output},
+        geometry::{
+            map_output_box_to_original, map_output_prompt_to_original, project_gray8_mask_to_output,
+        },
     },
     subject_mask_service::{
         SubjectMaskCompletion, SubjectMaskInputAdmission, SubjectMaskPersonSnapshot,
@@ -112,12 +114,31 @@ impl DesktopSession {
         if request.kind == ffi::FfiSubjectMaskKind::SubjectAnalysis {
             return self.analyze_subject_emphasis(photo_id, source_path, request);
         }
+        let geometry = grade_stack.canvas.effective_geometry();
+        let display_bounds = match request.kind {
+            ffi::FfiSubjectMaskKind::SubjectEmphasisGuided if request.bounds.present => {
+                let bounds = NormalizedMaskBox {
+                    left: UnitInterval::new(request.bounds.left)?,
+                    top: UnitInterval::new(request.bounds.top)?,
+                    right: UnitInterval::new(request.bounds.right)?,
+                    bottom: UnitInterval::new(request.bounds.bottom)?,
+                };
+                bounds.validate()?;
+                Some(bounds)
+            }
+            _ if request.bounds.present => bail!("this mask selection does not accept a box"),
+            _ => None,
+        };
         let display_points = match request.kind {
-            ffi::FfiSubjectMaskKind::PromptedSubject => subject_mask_points(&request.points)?,
+            ffi::FfiSubjectMaskKind::PromptedSubject
+            | ffi::FfiSubjectMaskKind::SubjectEmphasisGuided => {
+                subject_mask_points(&request.points, display_bounds)?
+            }
             ffi::FfiSubjectMaskKind::PeopleDiscovery
             | ffi::FfiSubjectMaskKind::PeopleRegions
             | ffi::FfiSubjectMaskKind::SemanticQuery
-            | ffi::FfiSubjectMaskKind::SubjectEmphasis => Vec::new(),
+            | ffi::FfiSubjectMaskKind::SubjectEmphasis
+            | ffi::FfiSubjectMaskKind::SubjectEmphasisAuto => Vec::new(),
             _ => bail!("subject-mask selection kind is unsupported"),
         };
         let input_identity = SubjectMaskRenderInputIdentity {
@@ -271,17 +292,20 @@ impl DesktopSession {
         }
         let points = display_points
             .into_iter()
-            .map(|point| {
-                map_output_prompt_to_original(
-                    point,
-                    grade_stack.canvas.effective_geometry(),
-                    coordinate_extent,
-                )
-            })
+            .map(|point| map_output_prompt_to_original(point, geometry, coordinate_extent))
             .collect::<Vec<_>>();
         let selection = match request.kind {
-            ffi::FfiSubjectMaskKind::PromptedSubject => {
-                SubjectMaskSelection::PromptedSubject { points }
+            ffi::FfiSubjectMaskKind::PromptedSubject
+            | ffi::FfiSubjectMaskKind::SubjectEmphasisGuided => {
+                SubjectMaskSelection::PromptedSubject {
+                    points,
+                    bounds: display_bounds.map(|bounds| {
+                        map_output_box_to_original(bounds, geometry, coordinate_extent)
+                    }),
+                }
+            }
+            ffi::FfiSubjectMaskKind::SubjectEmphasisAuto => {
+                SubjectMaskSelection::NativeForeground { geometry }
             }
             ffi::FfiSubjectMaskKind::PeopleRegions => {
                 let regions = FaceRegionSet::from_bits(request.face_region_mask)?;
@@ -361,6 +385,9 @@ impl DesktopSession {
                         request.semantic_score_threshold_percent,
                         SemanticMaskAggregation::Union,
                     )?,
+                    visible_geometry: (request.kind == ffi::FfiSubjectMaskKind::SubjectEmphasis
+                        && !geometry.is_identity())
+                    .then_some(geometry),
                 }
             }
             _ => bail!("subject-mask selection kind is unsupported"),
@@ -374,20 +401,22 @@ impl DesktopSession {
             request.target_grade_node_id, request.job_token
         );
         let staged = match selection {
-            SubjectMaskSelection::SemanticQuery { intent } => {
-                self.subject_mask_runtime.stage_semantic_intent(
-                    self.subject_masks.store(),
-                    SemanticMaskInvocation {
-                        request_id,
-                        promotion_id,
-                        generation: request.generation,
-                        photo_id: photo_id.to_owned(),
-                        original_space_input: prepared_input.clone(),
-                        intent,
-                    },
-                    &cancellation,
-                )
-            }
+            SubjectMaskSelection::SemanticQuery {
+                intent,
+                visible_geometry,
+            } => self.subject_mask_runtime.stage_semantic_intent(
+                self.subject_masks.store(),
+                SemanticMaskInvocation {
+                    request_id,
+                    promotion_id,
+                    generation: request.generation,
+                    photo_id: photo_id.to_owned(),
+                    original_space_input: prepared_input.clone(),
+                    intent,
+                    visible_geometry,
+                },
+                &cancellation,
+            ),
             selection => match self.subject_mask_runtime.stage(
                 self.subject_masks.store(),
                 SubjectMaskInvocation {
@@ -403,6 +432,9 @@ impl DesktopSession {
                 &cancellation,
             ) {
                 Ok(receipt) => SemanticMaskStageOutcome::Staged(receipt),
+                Err(super::subject_mask_runtime::SubjectMaskRuntimeError::SubjectNotFound) => {
+                    SemanticMaskStageOutcome::NotFound
+                }
                 Err(error) => SemanticMaskStageOutcome::Unavailable(error),
             },
         };
@@ -425,7 +457,11 @@ impl DesktopSession {
                     request,
                     ffi::FfiSubjectMaskTerminal::Failed,
                     0,
-                    "semantic query did not match a visible region".into(),
+                    if request.kind == ffi::FfiSubjectMaskKind::SemanticQuery {
+                        "semantic query did not match a visible region".into()
+                    } else {
+                        String::new()
+                    },
                 ));
             }
             SemanticMaskStageOutcome::Unavailable(error) => {
@@ -484,7 +520,7 @@ impl DesktopSession {
                         &preview.samples,
                         preview.raster_extent,
                         preview.coordinate_extent,
-                        grade_stack.canvas.effective_geometry(),
+                        geometry,
                         output_extent,
                     )
                     .context("subject-mask candidate preview projection is invalid")?;
@@ -506,12 +542,28 @@ impl DesktopSession {
                 result.preview_width = output_extent.width;
                 result.preview_height = output_extent.height;
                 result.preview_samples = preview_samples;
-                if request.kind == ffi::FfiSubjectMaskKind::SubjectEmphasis {
+                if matches!(
+                    request.kind,
+                    ffi::FfiSubjectMaskKind::SubjectEmphasis
+                        | ffi::FfiSubjectMaskKind::SubjectEmphasisAuto
+                        | ffi::FfiSubjectMaskKind::SubjectEmphasisGuided
+                ) {
+                    // An out-of-crop or empty candidate must never become an
+                    // editable empty mask (or an inverted whole-photo grade).
+                    if !result.preview_samples.iter().any(|&sample| sample >= 128) {
+                        self.subject_masks.discard_proposal(proposal_token)?;
+                        return Ok(subject_mask_terminal(
+                            request,
+                            ffi::FfiSubjectMaskTerminal::Failed,
+                            0,
+                            String::new(),
+                        ));
+                    }
                     let preview = self.subject_masks.proposal_preview(proposal_token)?;
                     if let Err(error) = super::session_subject_emphasis::recommend_emphasis(
                         &prepared_input,
                         &preview,
-                        grade_stack.canvas.effective_geometry(),
+                        geometry,
                         &mut result,
                     ) {
                         let _ = self.subject_masks.discard_proposal(proposal_token);
@@ -716,7 +768,13 @@ pub(crate) fn append_subject_mask_component(
     Ok(component_id)
 }
 
-fn subject_mask_points(points: &[ffi::FfiSubjectMaskPoint]) -> AnyResult<Vec<MaskPromptPoint>> {
+fn subject_mask_points(
+    points: &[ffi::FfiSubjectMaskPoint],
+    bounds: Option<NormalizedMaskBox>,
+) -> AnyResult<Vec<MaskPromptPoint>> {
+    if points.is_empty() && bounds.is_some() {
+        return Ok(Vec::new());
+    }
     if points.is_empty() || points.len() > MAX_MASK_PROMPT_POINTS {
         bail!("subject-mask prompt requires between 1 and {MAX_MASK_PROMPT_POINTS} points");
     }
@@ -737,11 +795,18 @@ fn subject_mask_points(points: &[ffi::FfiSubjectMaskPoint]) -> AnyResult<Vec<Mas
             })
         })
         .collect::<AnyResult<Vec<_>>>()?;
-    MaskPrompt::Points {
-        points: points.clone(),
-    }
-    .validate()
-    .context("subject-mask point prompt is invalid")?;
+    let prompt = match bounds {
+        Some(bounds) => MaskPrompt::BoxAndPoints {
+            bounds,
+            points: points.clone(),
+        },
+        None => MaskPrompt::Points {
+            points: points.clone(),
+        },
+    };
+    prompt
+        .validate()
+        .context("subject-mask point prompt is invalid")?;
     Ok(points)
 }
 
@@ -780,7 +845,6 @@ pub(crate) fn subject_mask_terminal(
         people: Vec::new(),
         description: String::new(),
         subject_queries: Vec::new(),
-        analysis_preview_jpeg: Vec::new(),
         analysis_model: String::new(),
         emphasis_exposure: 0.0,
         emphasis_saturation: 1.0,

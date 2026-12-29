@@ -472,7 +472,7 @@ Item {
             ShadowIconButton {
                 buttonSize: 26
                 iconSize: 16
-                source: "qrc:/icons/redo.svg"
+                source: "qrc:/icons/reset-all.svg"
                 variant: ShadowIconButton.Ghost
                 toolTipText: qsTr("Reset color map")
                 accessibleName: toolTipText

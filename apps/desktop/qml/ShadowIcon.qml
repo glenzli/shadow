@@ -8,7 +8,7 @@ Item {
 
     property url source
     property color color: Theme.textSecondary
-    property int size: 18
+    property int size: Theme.controlIconSize
     property bool mirrored: false
 
     readonly property alias status: image.status
@@ -24,13 +24,14 @@ Item {
         width: Math.min(root.width, root.size)
         height: Math.min(root.height, root.size)
         source: root.source
+        // Rasterize the mask for the space it actually occupies, including
+        // smaller slots such as dropdown chevrons.
         sourceSize: Qt.size(
-            Math.ceil(root.size * Screen.devicePixelRatio),
-            Math.ceil(root.size * Screen.devicePixelRatio)
+            Math.ceil(width * Screen.devicePixelRatio),
+            Math.ceil(height * Screen.devicePixelRatio)
         )
         fillMode: Image.PreserveAspectFit
         smooth: true
-        mipmap: true
         mirror: root.mirrored
         visible: root.source.toString().length > 0
 

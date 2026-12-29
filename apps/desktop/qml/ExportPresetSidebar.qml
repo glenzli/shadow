@@ -133,9 +133,9 @@ Item {
                 Layout.bottomMargin: 10
                 text: qsTr("EXPORT PRESETS")
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontCaption
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontMeta
                 font.weight: Font.DemiBold
-                font.letterSpacing: 0.7
             }
 
             ShadowCheckBox {

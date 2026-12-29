@@ -14,31 +14,37 @@ Rectangle {
     Layout.fillHeight: true
     color: sidebar.workspace.panel
 
-    Rectangle {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        width: 1
-        color: sidebar.workspace.border
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: Theme.panelPadding
-        anchors.rightMargin: Theme.panelPadding + 1
+        anchors.rightMargin: Theme.panelPadding
         anchors.topMargin: Theme.panelPadding
         anchors.bottomMargin: Theme.panelPadding
         spacing: 8
 
-        Label {
-            text: qsTranslate("ReviewWorkspace", "LIBRARY")
-            color: sidebar.workspace.textMuted
-            font.pixelSize: Theme.fontMeta
-            font.weight: Font.DemiBold
-            font.letterSpacing: 1.6
-        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.bottomMargin: 4
 
-        Item { Layout.preferredHeight: 6 }
+            Label {
+                Layout.fillWidth: true
+                text: qsTranslate("ReviewWorkspace", "Library")
+                color: sidebar.workspace.textPrimary
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontTitle
+                font.weight: Font.DemiBold
+            }
+
+            ShadowIconButton {
+                objectName: "reviewSidebarImportFolder"
+                source: "qrc:/icons/add-folder.svg"
+                variant: ShadowIconButton.Secondary
+                toolTipText: qsTranslate("ReviewWorkspace", "Add Photo Folder…")
+                enabled: sidebar.workspace.canChoosePhotoFolder
+                onClicked: sidebar.workspace.choosePhotoFolderRequested()
+            }
+        }
 
         ReviewSystemCollections {
             Layout.fillWidth: true

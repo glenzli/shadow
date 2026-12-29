@@ -22,11 +22,12 @@ ColumnLayout {
 
         Label {
             Layout.fillWidth: true
+            Layout.leftMargin: 10
             text: qsTr("SMART CATEGORIES")
             color: smartCategories.workspace.textMuted
-            font.pixelSize: Theme.fontCaption
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontMeta
             font.weight: Font.DemiBold
-            font.letterSpacing: 1.1
         }
         BusyIndicator {
             visible: smartCategories.controller.busy
@@ -44,7 +45,7 @@ ColumnLayout {
             onClicked: smartCategories.controller.refresh()
         }
         ShadowIconButton {
-            source: "qrc:/icons/settings.svg"
+            source: "qrc:/icons/sliders-horizontal.svg"
             buttonSize: 22
             iconSize: 13
             toolTipText: qsTr("Manage smart categories")
@@ -107,6 +108,7 @@ ColumnLayout {
             Label {
                 text: smartCategories.controller.uncertainCount
                 color: Theme.warningText
+                renderType: Theme.controlTextRenderType
                 font.pixelSize: Theme.fontMeta
             }
         }
@@ -137,44 +139,38 @@ ColumnLayout {
             required property var modelData
             readonly property bool selected: Boolean(modelData.selected)
             width: categoryList.width
-            height: Boolean(modelData.enabled) ? 30 : 0
+            height: Boolean(modelData.enabled) ? Theme.compactControlHeight : 0
             visible: Boolean(modelData.enabled)
             radius: Theme.compactControlRadius
-            color: selected ? Theme.accentSurface
+            color: selected ? Theme.accentSelectionSurface
                 : mouse.containsMouse ? Theme.buttonGhostHover : Theme.transparent
 
-            Rectangle {
-                anchors.left: parent.left
-                anchors.leftMargin: 3
-                anchors.verticalCenter: parent.verticalCenter
-                width: 2
-                height: 14
-                radius: 1
-                color: categoryRow.selected
-                    ? smartCategories.workspace.accent : Theme.transparent
-            }
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 11
+                anchors.leftMargin: 10
                 anchors.rightMargin: 7
                 spacing: 7
                 ShadowIcon {
                     source: "qrc:/icons/filter.svg"
-                    color: categoryRow.selected ? smartCategories.workspace.accent
+                    color: categoryRow.selected ? Theme.accentSelectionText
                         : smartCategories.workspace.textMuted
                     size: 13
                 }
                 Label {
                     Layout.fillWidth: true
                     text: String(categoryRow.modelData.name)
-                    color: smartCategories.workspace.textPrimary
-                    font.pixelSize: Theme.fontSection
+                    color: categoryRow.selected ? Theme.accentSelectionText
+                        : smartCategories.workspace.textSecondary
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontBody
+                    font.weight: categoryRow.selected ? Font.DemiBold : Font.Medium
                     elide: Text.ElideRight
                 }
                 Label {
                     text: String(categoryRow.modelData.count)
                     color: categoryRow.selected ? smartCategories.workspace.accent
                         : smartCategories.workspace.textMuted
+                    renderType: Theme.controlTextRenderType
                     font.pixelSize: Theme.fontMeta
                 }
             }

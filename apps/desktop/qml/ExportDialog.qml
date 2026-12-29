@@ -73,6 +73,7 @@ Popup {
                 Label {
                     text: qsTr("EXPORT")
                     color: Theme.textPrimary
+                    renderType: Theme.controlTextRenderType
                     font.pixelSize: Theme.fontTitle
                     font.weight: Font.DemiBold
                 }
@@ -86,12 +87,14 @@ Popup {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: Theme.textMuted
-                    font.pixelSize: Theme.fontMeta
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontSection
                 }
                 Label {
                     text: qsTr("Saved locally · unfinished exports resume automatically")
                     color: Theme.textMuted
-                    font.pixelSize: Theme.fontCaption
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontMeta
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -111,7 +114,7 @@ Popup {
             }
 
             ShadowIconButton {
-                source: "qrc:/icons/clear.svg"
+                source: "qrc:/icons/close.svg"
                 toolTipText: qsTr("Close")
                 accessibleName: toolTipText
                 onClicked: dialog.close()
@@ -176,10 +179,11 @@ Popup {
                     font.weight: Font.DemiBold
                 }
 
-                ShadowButton {
+                ShadowIconButton {
+                    source: "qrc:/icons/refresh.svg"
+                    toolTipText: text
                     objectName: "retryFailedExportsButton"
                     text: qsTr("Retry failed outputs")
-                    compact: true
                     visible: dialog.exportController.retryableOutputs.some(
                         output => !output.destinationConflict)
                     enabled: !dialog.exportController.busy
@@ -222,10 +226,11 @@ Popup {
                         font.pixelSize: Theme.fontMeta
                     }
 
-                    ShadowButton {
+                    ShadowIconButton {
+                        source: "qrc:/icons/refresh.svg"
+                        toolTipText: text
                         objectName: "retryExportOutputButton"
                         text: qsTr("Retry")
-                        compact: true
                         enabled: !dialog.exportController.busy
                         onClicked: dialog.exportController.retryOutput(pendingRow.modelData.itemId)
                     }

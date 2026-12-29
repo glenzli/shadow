@@ -82,9 +82,11 @@ Item {
                 }
             }
 
-            ShadowButton {
+            ShadowIconButton {
+                source: "qrc:/icons/folder-open.svg"
+                toolTipText: text
+                variant: ShadowIconButton.Secondary
                 visible: sourceKind.currentValue === 2
-                compact: true
                 text: qsTr("Choose folder…")
                 onClicked: folderPicker.open()
             }

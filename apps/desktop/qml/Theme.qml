@@ -19,13 +19,18 @@ QtObject {
     // drifting into slightly different heights, radii and type scales.
     readonly property int compactControlHeight: 30
     readonly property int controlHeight: 34
-    readonly property int compactControlRadius: 5
-    readonly property int controlRadius: 6
+    readonly property int compactControlRadius: 6
+    readonly property int controlRadius: 8
+    readonly property int controlIconSize: 18
+    readonly property int compactIconSize: 16
+    readonly property int controlColorTransitionMs: 100
     readonly property int sectionSpacing: 14
     readonly property int panelPadding: 16
     readonly property int reviewThumbnailEdge: 128
-    // Micro type is reserved for plot coordinates and thumbnail badges.
-    // Readable UI copy starts at Caption; field values use Body.
+    // Keep fixed chrome legible at the native window scale. Photos, gallery
+    // delegates and canvas overlays own their existing text presentation.
+    readonly property int controlTextRenderType:
+        Qt.platform.os === "osx" ? Text.NativeRendering : Text.QtRendering
     readonly property int fontMicro: 8
     readonly property int fontCaption: 10
     readonly property int fontMeta: 11
@@ -36,50 +41,54 @@ QtObject {
     readonly property int fontHeading: 18
     readonly property int fontHero: 20
 
-    // Base surfaces
-    readonly property color window: effectiveDark ? "#0f1114" : "#f1f3f5"
-    readonly property color chrome: effectiveDark ? "#121519" : "#fcfcfd"
-    readonly property color panel: effectiveDark ? "#171a1f" : "#f8f9fb"
-    readonly property color panelRaised: effectiveDark ? "#1e2329" : "#ffffff"
-    readonly property color panelInset: effectiveDark ? "#13171b" : "#f3f5f7"
-    readonly property color menuSurface: effectiveDark ? "#20252b" : "#ffffff"
-    readonly property color surfaceSubtle: effectiveDark ? "#20252b" : "#f3f5f7"
-    readonly property color surfaceSelected: effectiveDark ? "#252b32" : "#e9eef3"
-    readonly property color surfaceSelectedStrong: effectiveDark ? "#2a3037" : "#e1e7ed"
-    readonly property color surfaceNeutralSelected: effectiveDark ? "#343b43" : "#d9e0e7"
-    readonly property color control: effectiveDark ? "#1d2228" : "#ffffff"
-    readonly property color controlQuiet: effectiveDark ? "#20252b" : "#f3f5f7"
-    readonly property color actionSurface: effectiveDark ? "#282e35" : "#e9edf1"
-    readonly property color actionPressedSurface: effectiveDark ? "#27384a" : "#e0eaf4"
-    readonly property color controlPressed: effectiveDark ? "#2b323a" : "#e9edf2"
-    readonly property color controlQuietPressed: effectiveDark ? "#2d343c" : "#e7ebef"
-    readonly property color controlPressedStrong: effectiveDark ? "#303740" : "#dfe5eb"
-    readonly property color controlDisabled: effectiveDark ? "#242a30" : "#f1f3f5"
+    // Fixed panels share chrome. The workspace provides the other base surface.
+    readonly property color window: effectiveDark ? "#121214" : "#f2f2f4"
+    readonly property color chrome: effectiveDark ? "#19191b" : "#ffffff"
+    readonly property color panel: chrome
+    readonly property color panelRaised: effectiveDark ? "#232325" : chrome
+    readonly property color panelInset: window
+    readonly property color menuSurface: effectiveDark ? "#262628" : chrome
+    readonly property color surfaceSubtle: window
+    readonly property color surfaceSelected: effectiveDark ? "#2d2d30" : "#ebebee"
+    readonly property color surfaceSelectedStrong: effectiveDark ? "#36363a" : "#e4e4e7"
+    readonly property color surfaceNeutralSelected: effectiveDark ? "#3d3d42" : "#dedee2"
+    readonly property color control: effectiveDark ? "#232325" : chrome
+    readonly property color controlQuiet: effectiveDark ? "#252527" : window
+    readonly property color actionSurface: surfaceSelected
+    readonly property color actionPressedSurface: surfaceSelectedStrong
+    readonly property color controlPressed: effectiveDark ? "#303033" : "#eaeaed"
+    readonly property color controlQuietPressed: effectiveDark ? "#333336" : "#e7e7ea"
+    readonly property color controlPressedStrong: effectiveDark ? "#39393c" : "#dfdfe3"
+    readonly property color controlDisabled: effectiveDark ? "#242426" : window
     readonly property color photoCanvas: effectiveDark ? "#090b0d" : "#555a5f"
     readonly property color comparisonCanvas: effectiveDark ? "#08090a" : "#4d5257"
     readonly property color plot: effectiveDark ? "#0b0e11" : "#e8ebee"
     readonly property color transparent: "#00000000"
 
-    // Modern controls and elevation. Shadows are deliberately reserved for
-    // primary actions and floating surfaces instead of being applied to every
-    // panel in the application.
-    readonly property color buttonSurface: effectiveDark ? "#252d36" : "#ffffff"
-    readonly property color buttonHoverSurface: effectiveDark ? "#303b47" : "#f3f6f8"
-    readonly property color buttonPressedSurface: effectiveDark ? "#3b4856" : "#e9edf2"
-    readonly property color buttonGhostHover: effectiveDark ? "#252f39" : "#f1f3f5"
-    readonly property color buttonGhostPressed: effectiveDark ? "#303c48" : "#e7ebef"
-    readonly property color buttonDisabledSurface: effectiveDark ? "#181e25" : "#f1f3f5"
-    readonly property color buttonDisabledGhostSurface: effectiveDark ? "#151a20" : "#f5f7f8"
-    readonly property color buttonBorder: effectiveDark ? "#53616e" : "#d1d8e0"
-    readonly property color focusRing: effectiveDark ? "#76a6d4" : "#5a91cb"
+    // Floating surfaces use elevation. Fixed controls use fill, outline and focus.
+    readonly property color buttonSurface: control
+    readonly property color buttonGhostHover: effectiveDark ? "#12ffffff" : "#0d19191c"
+    readonly property color buttonGhostPressed: effectiveDark ? "#22ffffff" : "#1a19191c"
+    readonly property color buttonHoverSurface: Qt.tint(buttonSurface, buttonGhostHover)
+    readonly property color buttonPressedSurface: Qt.tint(buttonSurface, buttonGhostPressed)
+    readonly property color buttonDisabledSurface: controlDisabled
+    readonly property color buttonBorder: borderStrong
+    readonly property color focusRing: effectiveDark ? "#b2b2b8" : "#60606a"
     readonly property color shadowSoft: effectiveDark ? "#8a000000" : "#1a18202a"
     readonly property color shadowStrong: effectiveDark ? "#a6000000" : "#30151b24"
 
+    readonly property color tabTrack: controlQuiet
+    readonly property color tabTrackBorder: border
+    readonly property color tabSelected: effectiveDark ? "#3d3d42" : "#222225"
+    readonly property color tabSelectedHover: effectiveDark ? "#49494d" : "#333336"
+    readonly property color tabSelectedText: "#ffffff"
+    readonly property color tabSelectedIcon: "#e1bf87"
+
     // Structure and focus
-    readonly property color border: effectiveDark ? "#323b45" : "#d9dee5"
-    readonly property color borderStrong: effectiveDark ? "#485460" : "#c8d0d8"
-    readonly property color borderEmphasis: effectiveDark ? "#5b6978" : "#aab4bf"
-    readonly property color borderDisabled: effectiveDark ? "#303943" : "#e3e7eb"
+    readonly property color border: effectiveDark ? "#333336" : "#e1e1e4"
+    readonly property color borderStrong: effectiveDark ? "#48484d" : "#d5d5da"
+    readonly property color borderEmphasis: effectiveDark ? "#636369" : "#aaaab2"
+    readonly property color borderDisabled: effectiveDark ? "#2b2b2e" : "#e5e5e8"
     readonly property color imageBorder: effectiveDark ? "#252b32" : "#c9d0d7"
     readonly property color track: effectiveDark ? "#3b4652" : "#d0d6dd"
     readonly property color separatorStrong: effectiveDark ? "#404852" : "#bbc4cd"
@@ -87,45 +96,43 @@ QtObject {
     readonly property color previewCompareDivider: effectiveDark ? "#dce8f2" : "#273746"
 
     // Text and icons
-    readonly property color textPrimary: effectiveDark ? "#f1f4f6" : "#20252a"
-    readonly property color textSecondary: effectiveDark ? "#cbd3d9" : "#4f5964"
-    readonly property color textMuted: effectiveDark ? "#9ea9b4" : "#626e79"
+    readonly property color textPrimary: effectiveDark ? "#f3f3f5" : "#19191c"
+    readonly property color textSecondary: effectiveDark ? "#cfcfd4" : "#46464d"
+    readonly property color textMuted: effectiveDark ? "#aaaab2" : "#67676f"
     readonly property color textSubtle: effectiveDark ? "#7f8b97" : "#65717d"
     readonly property color textQuiet: effectiveDark ? "#707d89" : "#68737e"
     readonly property color textPending: effectiveDark ? "#6d7781" : "#87919b"
     readonly property color textFaint: effectiveDark ? "#5f6b77" : "#929ba4"
-    readonly property color navigationTextDisabled: effectiveDark ? "#6b7783" : "#a1a8af"
-    readonly property color textDisabled: effectiveDark ? "#74818d" : "#a4acb5"
+    readonly property color navigationTextDisabled: textDisabled
+    readonly property color textDisabled: effectiveDark ? "#77777d" : "#98989f"
     readonly property color textDisabledQuiet: effectiveDark ? "#687480" : "#aab1b9"
-    readonly property color textPlaceholder: effectiveDark ? "#68727c" : "#7f8992"
+    readonly property color textPlaceholder: effectiveDark ? "#97979f" : "#6c6c75"
     readonly property color rawPlaceholderText: effectiveDark ? "#727d88" : "#67727c"
 
-    // Selection uses a restrained accent, while filled primary actions use a
-    // slightly deeper surface so navigation state and calls to action do not
-    // compete at the same visual weight.
-    readonly property color accent: effectiveDark ? "#70a3d6" : "#3574b9"
-    readonly property color accentPressed: effectiveDark ? "#5d91c6" : "#285f9c"
-    readonly property color accentHover: effectiveDark ? "#82b0df" : "#407fc2"
+    // Neutral controls leave room for photo labels, status, and color tools.
+    readonly property color accent: effectiveDark ? "#d4d4d9" : "#414147"
+    readonly property color accentPressed: effectiveDark ? "#bfbfc6" : "#2c2c31"
+    readonly property color accentHover: effectiveDark ? "#e5e5e9" : "#34343a"
     readonly property color accentForeground: "#ffffff"
     readonly property color selectionForeground: effectiveDark ? "#15191d" : "#ffffff"
-    readonly property color primaryAction: effectiveDark ? "#3977b3" : "#2f6ead"
-    readonly property color primaryActionHover: effectiveDark ? "#4382c0" : "#397aba"
-    readonly property color primaryActionPressed: effectiveDark ? "#2e659b" : "#255b91"
-    readonly property color primaryActionForeground: "#ffffff"
-    readonly property color accentHandleBorder: effectiveDark ? "#16263a" : "#204a73"
-    readonly property color accentSurface: effectiveDark ? "#223d58" : "#eaf2fa"
-    readonly property color accentSurfacePressed: effectiveDark ? "#294a68" : "#dce9f6"
-    readonly property color accentSurfaceQuiet: effectiveDark ? "#1b2a39" : "#f4f8fc"
-    readonly property color accentBorder: effectiveDark ? "#5e95c4" : "#91b4d8"
-    readonly property color accentTextMuted: effectiveDark ? "#b5d1ea" : "#345f89"
-    readonly property color accentTextQuiet: effectiveDark ? "#98bad7" : "#597997"
-    readonly property color accentSelectionSurface: effectiveDark ? "#28445f" : "#dfebf7"
-    readonly property color accentSelectionText: effectiveDark ? "#b9d6ee" : "#285f9c"
-    readonly property color sharedNodeBorder: effectiveDark ? "#4d7194" : "#9bb6d1"
-    readonly property color switchOnSurface: effectiveDark ? "#2b4c6c" : "#c8dcef"
-    readonly property color switchOnBorder: effectiveDark ? "#5684b0" : "#739cc4"
-    readonly property color switchOffSurface: effectiveDark ? "#282e34" : "#dfe4e8"
-    readonly property color switchOffBorder: effectiveDark ? "#4a535c" : "#9ca6af"
+    readonly property color primaryAction: effectiveDark ? "#ededee" : "#19191c"
+    readonly property color primaryActionHover: effectiveDark ? "#f8f8fa" : "#333338"
+    readonly property color primaryActionPressed: effectiveDark ? "#d5d5da" : "#101012"
+    readonly property color primaryActionForeground: effectiveDark ? "#202022" : "#ffffff"
+    readonly property color accentHandleBorder: effectiveDark ? "#24262a" : "#5a5e69"
+    readonly property color accentSurface: surfaceSelected
+    readonly property color accentSurfacePressed: surfaceSelectedStrong
+    readonly property color accentSurfaceQuiet: controlQuiet
+    readonly property color accentBorder: effectiveDark ? "#757984" : "#989da8"
+    readonly property color accentTextMuted: effectiveDark ? "#c6cad3" : "#555a66"
+    readonly property color accentTextQuiet: effectiveDark ? "#aab0bc" : "#686e7b"
+    readonly property color accentSelectionSurface: effectiveDark ? "#333337" : "#e7e7eb"
+    readonly property color accentSelectionText: effectiveDark ? "#f0f0f3" : "#27272c"
+    readonly property color sharedNodeBorder: effectiveDark ? "#6f737d" : "#aaafb9"
+    readonly property color switchOnSurface: effectiveDark ? "#4b4f59" : "#cfd2d9"
+    readonly property color switchOnBorder: effectiveDark ? "#7f8490" : "#8c929e"
+    readonly property color switchOffSurface: effectiveDark ? "#2b2c31" : "#e3e5e9"
+    readonly property color switchOffBorder: effectiveDark ? "#51545e" : "#a0a4ae"
 
     // Lightroom-style local color labels. Their identities stay stable across
     // themes while the surrounding focus treatment comes from the controls.
@@ -135,9 +142,7 @@ QtObject {
     readonly property color labelBlue: effectiveDark ? "#72a9e5" : "#397fca"
     readonly property color labelPurple: effectiveDark ? "#b18ae3" : "#8158bd"
 
-    // A Like is personal curation rather than an error/rejection state. Keep
-    // it recognizably warm, but softer than destructive red and independent
-    // from the blue navigation accent.
+    // Likes use a separate warm color for personal curation.
     readonly property color likeAccent: effectiveDark ? "#e58a91" : "#cd5b65"
     readonly property color likeSurface: effectiveDark ? "#3e292f" : "#f9e7e9"
     readonly property color likeHoverSurface: effectiveDark ? "#4b3037" : "#f4dadd"

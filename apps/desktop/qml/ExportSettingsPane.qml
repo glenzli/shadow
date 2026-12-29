@@ -92,9 +92,9 @@ Item {
                 Label {
                     text: qsTr("FILE")
                     color: Theme.textMuted
-                    font.pixelSize: Theme.fontCaption
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontMeta
                     font.weight: Font.DemiBold
-                    font.letterSpacing: 0.7
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -302,9 +302,9 @@ Item {
                 Label {
                     text: qsTr("METADATA")
                     color: Theme.textMuted
-                    font.pixelSize: Theme.fontCaption
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontMeta
                     font.weight: Font.DemiBold
-                    font.letterSpacing: 0.7
                 }
                 RowLayout {
                     Layout.fillWidth: true

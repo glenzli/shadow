@@ -67,6 +67,7 @@ Switch {
         rightPadding: control.indicator.implicitWidth + control.spacing
         text: control.text
         color: control.enabled ? Theme.textSecondary : Theme.textDisabled
+        renderType: Theme.controlTextRenderType
         font.pixelSize: control.compact ? Theme.fontMeta : Theme.fontBody
         font.weight: Font.Medium
         verticalAlignment: Text.AlignVCenter

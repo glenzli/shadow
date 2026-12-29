@@ -67,7 +67,7 @@ import QtQuick.Layouts
 
                                 ShadowIconButton {
                                     visible: inspector.editor.autosaveFailed
-                                    source: "qrc:/icons/redo.svg"
+                                    source: "qrc:/icons/refresh.svg"
                                     iconSize: 15
                                     buttonSize: Theme.compactControlHeight
                                     toolTipText: qsTr("Retry autosave")

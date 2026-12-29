@@ -45,6 +45,10 @@ ffi_subject_mask_kind(const BackendSubjectMaskKind kind) {
         return shadow::desktop::FfiSubjectMaskKind::SubjectAnalysis;
     case BackendSubjectMaskKind::SubjectEmphasis:
         return shadow::desktop::FfiSubjectMaskKind::SubjectEmphasis;
+    case BackendSubjectMaskKind::SubjectEmphasisAuto:
+        return shadow::desktop::FfiSubjectMaskKind::SubjectEmphasisAuto;
+    case BackendSubjectMaskKind::SubjectEmphasisGuided:
+        return shadow::desktop::FfiSubjectMaskKind::SubjectEmphasisGuided;
     case BackendSubjectMaskKind::SemanticQuery:
         return shadow::desktop::FfiSubjectMaskKind::SemanticQuery;
     }
@@ -90,6 +94,13 @@ BackendSubjectMaskResult DesktopBackend::executeSubjectMaskJob(
     ffi_request.semantic_query = request.semantic_query.toStdString();
     ffi_request.semantic_maximum_regions = request.semantic_maximum_regions;
     ffi_request.semantic_score_threshold_percent = request.semantic_score_threshold_percent;
+    ffi_request.bounds = {
+        request.bounds.isValid(),
+        request.bounds.left(),
+        request.bounds.top(),
+        request.bounds.right(),
+        request.bounds.bottom()
+    };
     ffi_request.points.reserve(static_cast<std::size_t>(request.points.size()));
     for (const auto& point : request.points) {
         ffi_request.points.push_back({
@@ -114,7 +125,6 @@ BackendSubjectMaskResult DesktopBackend::executeSubjectMaskJob(
         .preview_samples = qbytes(result.preview_samples),
     };
     projected.description = qstring(result.description);
-    projected.analysis_preview_jpeg = qbytes(result.analysis_preview_jpeg);
     projected.analysis_model = qstring(result.analysis_model);
     projected.emphasis_exposure = result.emphasis_exposure;
     projected.emphasis_saturation = result.emphasis_saturation;

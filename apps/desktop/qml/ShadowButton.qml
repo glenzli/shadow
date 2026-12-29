@@ -30,7 +30,7 @@ Button {
         case ShadowButton.Ghost:
             return Theme.transparent
         case ShadowButton.Tinted:
-            return Theme.accentSurface
+            return Theme.accentSurfaceQuiet
         case ShadowButton.Danger:
             return Theme.dangerSurface
         default:
@@ -44,7 +44,7 @@ Button {
         case ShadowButton.Ghost:
             return Theme.buttonGhostHover
         case ShadowButton.Tinted:
-            return Theme.accentSurface
+            return Qt.tint(Theme.accentSurfaceQuiet, Theme.buttonGhostHover)
         case ShadowButton.Danger:
             return Theme.dangerHoverSurface
         default:
@@ -58,7 +58,7 @@ Button {
         case ShadowButton.Ghost:
             return Theme.buttonGhostPressed
         case ShadowButton.Tinted:
-            return Theme.accentSurfacePressed
+            return Qt.tint(Theme.accentSurfaceQuiet, Theme.buttonGhostPressed)
         case ShadowButton.Danger:
             return Theme.dangerPressedSurface
         default:
@@ -91,9 +91,9 @@ Button {
             return Theme.textSecondary
         }
     }
-    property color selectedSurfaceColor: Theme.accentSelectionSurface
-    property color selectedHoverSurfaceColor: selectedSurfaceColor
-    property color selectedPressedSurfaceColor: selectedSurfaceColor
+    property color selectedSurfaceColor: Theme.accentSurface
+    property color selectedHoverSurfaceColor: Qt.tint(selectedSurfaceColor, Theme.buttonGhostHover)
+    property color selectedPressedSurfaceColor: Qt.tint(selectedSurfaceColor, Theme.buttonGhostPressed)
     property color selectedOutlineColor: Theme.transparent
     property color selectedForegroundColor: Theme.accentSelectionText
 
@@ -134,7 +134,6 @@ Button {
         implicitWidth: control.minimumButtonWidth
         implicitHeight: control.compact
             ? Theme.compactControlHeight : Theme.controlHeight
-        scale: control.down ? 0.985 : 1.0
 
         Rectangle {
             anchors.fill: parent
@@ -142,6 +141,11 @@ Button {
             color: control.resolvedSurfaceColor
             border.width: 1
             border.color: control.resolvedOutlineColor
+
+            Behavior on color {
+                enabled: control.enabled
+                ColorAnimation { duration: Theme.controlColorTransitionMs }
+            }
         }
 
         // Keyboard focus is an outer ring. It never replaces or thickens the
@@ -155,25 +159,21 @@ Button {
             border.width: 1
             border.color: Theme.focusRing
         }
-
-        Behavior on scale {
-            NumberAnimation { duration: 80 }
-        }
     }
 
     contentItem: Label {
         text: control.text
         color: control.resolvedForegroundColor
-        font.pixelSize: control.compact ? Theme.fontSection : Theme.fontBody
-        font.weight: control.variant === ShadowButton.Primary
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontBody
+        font.weight: control.variant === ShadowButton.Primary || control.selected
             ? Font.DemiBold : Font.Medium
-        font.letterSpacing: control.compact ? 0.1 : 0.2
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
 
         Behavior on color {
-            ColorAnimation { duration: 90 }
+            ColorAnimation { duration: Theme.controlColorTransitionMs }
         }
     }
 
@@ -197,6 +197,7 @@ Button {
         contentItem: Label {
             text: toolTip.text
             color: Theme.textPrimary
+            renderType: Theme.controlTextRenderType
             font.pixelSize: Theme.fontMeta
             font.weight: Font.Medium
         }

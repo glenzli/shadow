@@ -167,8 +167,9 @@ Rectangle {
                     font.pixelSize: Theme.fontMeta
                 }
 
-                ShadowButton {
-                    compact: true
+                ShadowIconButton {
+                    source: "qrc:/icons/folder-open.svg"
+                    toolTipText: text
                     text: qsTr("Reference folders")
                     enabled: !root.workspace.controller.locationReferenceBusy
                     onClicked: referencePopup.open()
@@ -218,9 +219,10 @@ Rectangle {
                     onEditingFinished: root.endDay = text.trim()
                 }
 
-                ShadowButton {
-                    compact: true
-                    variant: ShadowButton.Primary
+                ShadowIconButton {
+                    source: "qrc:/icons/refresh.svg"
+                    toolTipText: text
+                    variant: ShadowIconButton.Primary
                     objectName: "locationCompletionRefreshButton"
                     text: qsTr("Refresh")
                     enabled: !root.workspace.controller.locationCompletionBusy
@@ -443,9 +445,10 @@ Rectangle {
                     font.weight: Font.DemiBold
                 }
 
-                ShadowButton {
-                    compact: true
-                    variant: ShadowButton.Tinted
+                ShadowIconButton {
+                    source: "qrc:/icons/add-folder.svg"
+                    toolTipText: text
+                    variant: ShadowIconButton.Tinted
                     objectName: "locationReferenceAddButton"
                     text: qsTr("Add folder")
                     enabled: !root.workspace.controller.locationReferenceBusy
@@ -531,8 +534,9 @@ Rectangle {
                             Accessible.name: qsTr("Clock offset seconds")
                         }
 
-                        ShadowButton {
-                            compact: true
+                        ShadowIconButton {
+                            source: "qrc:/icons/refresh.svg"
+                            toolTipText: text
                             text: qsTr("Rescan")
                             enabled: !root.workspace.controller.locationReferenceBusy
                             onClicked: root.workspace.controller.addLocationReferenceLibrary(

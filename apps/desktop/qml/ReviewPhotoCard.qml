@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import QtQuick.Layouts
 
 Item {
@@ -119,24 +118,6 @@ Item {
     Accessible.role: Accessible.ListItem
     Accessible.name: title
     Accessible.selected: selected
-
-    RectangularShadow {
-        x: 5
-        y: 5
-        width: parent.width - 10
-        height: parent.height - 10
-        offset: Qt.vector2d(0, 2)
-        radius: card.surfaceRadius
-        blur: 12
-        spread: -2
-        color: Theme.shadowSoft
-        opacity: card.selected ? 0.9 : cardMouse.containsMouse ? 0.35 : 0.0
-        cached: true
-
-        Behavior on opacity {
-            NumberAnimation { duration: 120 }
-        }
-    }
 
     Rectangle {
         id: cardSurface
@@ -319,7 +300,7 @@ Item {
             bottomLeftRadius: card.surfaceRadius
             bottomRightRadius: card.surfaceRadius
             color: card.selected
-                ? Theme.accentSelectionSurface : Theme.thumbnailCaptionOverlay
+                ? Theme.accentSelectionSurface : Theme.panelRaised
 
             Rectangle {
                 anchors.left: parent.left
@@ -343,13 +324,14 @@ Item {
                     color: Theme.textPrimary
                     elide: Text.ElideRight
                     font.pixelSize: Theme.fontSection
+                    font.weight: card.selected ? Font.DemiBold : Font.Medium
                 }
                 Label {
                     text: card.visualWidth > 0
                         ? qsTr("%L1 × %L2").arg(card.visualWidth)
                             .arg(card.visualHeight) : "—"
                     color: Theme.textMuted
-                    font.pixelSize: Theme.fontCaption
+                    font.pixelSize: Theme.fontMeta
                 }
             }
 
@@ -508,7 +490,7 @@ Item {
         z: 2
         radius: card.surfaceRadius
         color: Theme.transparent
-        border.width: card.selected ? 3 : 0
-        border.color: card.selected ? Theme.accent : Theme.border
+        border.width: card.selected ? 2 : cardMouse.containsMouse ? 1 : 0
+        border.color: card.selected ? Theme.accent : Theme.borderStrong
     }
 }

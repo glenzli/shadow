@@ -80,6 +80,7 @@ Item {
     required property int comparisonWipeHorizontal
     required property int comparisonSideBySide
 
+    property real detailHudTopMargin: 6
     property bool detailWaitMessageVisible: false
     property bool retainedPreviewBusyVisible: false
     property bool primaryWaitVisible: false
@@ -92,7 +93,8 @@ Item {
         && editor.rendering && !detailSurfaceRelevant
 
     readonly property bool detailSurfaceRelevant:
-        !comparisonActive && !fitView && zoomFactor >= 1.0
+        !comparisonActive && !fitView && (zoomFactor >= 1.0 || editor.detailMode
+            || detailImageLoadFailed)
     readonly property bool detailImageFailedSettled:
         detailImageLoadFailed && !editor.detailRendering
     readonly property bool detailWaitActive:
@@ -206,19 +208,19 @@ Item {
             overlays.editor.detailErrorText.length > 0
             || overlays.detailImageFailedSettled
 
-        anchors.top: comparisonBadge.bottom
-        anchors.right: comparisonBadge.right
-        anchors.topMargin: 7
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: overlays.detailHudTopMargin
+        anchors.rightMargin: 12
         width: failed || overlays.detailWaitMessageVisible
-            ? Math.min(350, detailHintRow.implicitWidth + 20) : 30
+            ? Math.max(0, Math.min(overlays.width - 24, detailHintRow.implicitWidth + 20)) : 30
         height: 30
-        radius: 4
+        radius: Theme.controlRadius
         visible: overlays.detailSurfaceRelevant
             && (overlays.detailWaitActive || failed)
-        color: failed || overlays.detailWaitMessageVisible
-            ? Theme.previewHudStrongOverlay : Theme.transparent
+        color: Theme.chrome
         border.width: failed || overlays.detailWaitMessageVisible ? 1 : 0
-        border.color: failed ? Theme.errorBorder : Theme.border
+        border.color: failed ? Theme.errorBorder : Theme.borderStrong
         clip: true
 
         Behavior on width {
@@ -243,7 +245,7 @@ Item {
 
             Label {
                 objectName: "precisionDetailWaitingText"
-                width: Math.min(290, implicitWidth)
+                width: Math.min(290, Math.max(0, overlays.width - 65), implicitWidth)
                 visible: detailHint.failed
                     || overlays.detailWaitMessageVisible
                 text: detailHint.failed
@@ -252,6 +254,8 @@ Item {
                         : qsTranslate(
                             "PrecisionWorkspace",
                             "Full-detail viewport unavailable · showing proxy"))
+                    : overlays.zoomFactor < 1
+                        ? qsTranslate("ReviewPreviewViewport", "Loading original detail…")
                     : overlays.editor.fullResolutionPreparing
                         ? qsTranslate(
                             "PrecisionWorkspace",
@@ -263,8 +267,10 @@ Item {
                             : qsTranslate(
                                 "PrecisionWorkspace",
                                 "Waiting for 100% detail…")
-                color: detailHint.failed ? Theme.errorText : Theme.textMuted
-                font.pixelSize: Theme.fontCaption
+                color: detailHint.failed ? Theme.errorText : Theme.textPrimary
+                font.pixelSize: Theme.fontMeta
+                font.weight: Font.Medium
+                renderType: Theme.controlTextRenderType
                 elide: Text.ElideRight
             }
         }

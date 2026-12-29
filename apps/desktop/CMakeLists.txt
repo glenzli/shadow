@@ -114,6 +114,8 @@ file(
     "${PROJECT_SOURCE_DIR}/crates/*/build.rs"
     "${PROJECT_SOURCE_DIR}/crates/*/src/*.rs"
     "${PROJECT_SOURCE_DIR}/crates/*/src/**/*.rs"
+    "${PROJECT_SOURCE_DIR}/crates/shadow-desktop-bridge/src/subject_mask_runtime/vision.hpp"
+    "${PROJECT_SOURCE_DIR}/crates/shadow-desktop-bridge/src/subject_mask_runtime/vision.mm"
     "${PROJECT_SOURCE_DIR}/cpp/shadow-image/include/**/*.hpp"
     "${PROJECT_SOURCE_DIR}/cpp/shadow-image/src/bridge/*.cpp"
 )
@@ -195,6 +197,12 @@ target_link_libraries(
     shadow-desktop-rust
     INTERFACE Shadow::ImagePlatformRuntime
 )
+if(APPLE)
+    find_library(SHADOW_VISION_FRAMEWORK Vision REQUIRED)
+    find_library(SHADOW_COREVIDEO_FRAMEWORK CoreVideo REQUIRED)
+    target_link_libraries(shadow-desktop-rust INTERFACE
+        "${SHADOW_VISION_FRAMEWORK}" "${SHADOW_COREVIDEO_FRAMEWORK}")
+endif()
 if(WIN32)
     # Rust's MSVC static archives always use the release dynamic CRT, including
     # Cargo's dev profile. Match the native boundary and propagate the Windows
@@ -774,6 +782,7 @@ qt_add_resources(
     FILES
         icons/add-folder.svg
         icons/ai-conversation.svg
+        icons/ai-models.svg
         icons/album-add.svg
         icons/album-remove.svg
         icons/back-to-library.svg
@@ -781,8 +790,12 @@ qt_add_resources(
         icons/brush.svg
         icons/candidate.svg
         icons/chevron-down.svg
+        icons/chevron-left.svg
+        icons/chevron-right.svg
+        icons/chevron-up.svg
         icons/check.svg
         icons/clear.svg
+        icons/clipboard-list.svg
         icons/clone.svg
         icons/color-mixer-colors.svg
         icons/color-mixer-curves.svg
@@ -809,8 +822,10 @@ qt_add_resources(
         icons/grade-node-add.svg
         icons/grade-node-paste.svg
         icons/filter.svg
+        icons/filter-exclude.svg
         icons/filter-off.svg
         icons/filmstrip.svg
+        icons/folder-open.svg
         icons/history.svg
         icons/heart.svg
         icons/heart-filled.svg
@@ -847,7 +862,10 @@ qt_add_resources(
         icons/retouch.svg
         icons/review-cluster.svg
         icons/review-grid.svg
+        icons/save.svg
+        icons/save-as.svg
         icons/scopes.svg
+        icons/search.svg
         icons/settings.svg
         icons/send-up.svg
         icons/shared-link.svg
@@ -856,18 +874,20 @@ qt_add_resources(
         icons/source-stack.svg
         icons/slot-left.svg
         icons/slot-right.svg
+        icons/sliders-horizontal.svg
         icons/star.svg
         icons/star-filled.svg
         icons/storage.svg
         icons/swap.svg
         icons/tag.svg
+        icons/tag-add.svg
+        icons/tag-remove.svg
         icons/tie.svg
         icons/trash.svg
         icons/unflag.svg
         icons/undo.svg
         icons/skip.svg
         icons/zebra.svg
-        icons/zoom.svg
         icons/zoom-in.svg
         icons/zoom-out.svg
 )
@@ -1099,6 +1119,7 @@ qt_add_qml_module(
         qml/PrecisionAutoStart.qml
         qml/PrecisionSubjectEmphasisHeader.qml
         qml/PrecisionSubjectEmphasis.qml
+    qml/PrecisionSubjectEmphasisOverlay.qml
         qml/PrecisionLocalMaskTools.qml
         qml/PrecisionConditionMaskTools.qml
         qml/PrecisionMaskCreateMenu.qml

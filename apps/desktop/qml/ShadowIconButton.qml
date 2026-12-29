@@ -23,13 +23,13 @@ Button {
     property string accessibleName: toolTipText
     property bool selected: checkable && checked
     property int variant: ShadowIconButton.Ghost
-    property int iconSize: 18
+    property int iconSize: Theme.controlIconSize
     property int buttonSize: Theme.compactControlHeight
     property int cornerRadius: Theme.compactControlRadius
     property color foregroundColor: Theme.transparent
-    property color selectedSurfaceColor: Theme.accentSurfaceQuiet
-    property color selectedHoverSurfaceColor: Theme.accentSurface
-    property color selectedPressedSurfaceColor: Theme.accentSurfacePressed
+    property color selectedSurfaceColor: Theme.accentSurface
+    property color selectedHoverSurfaceColor: Qt.tint(selectedSurfaceColor, Theme.buttonGhostHover)
+    property color selectedPressedSurfaceColor: Qt.tint(selectedSurfaceColor, Theme.buttonGhostPressed)
     property color selectedOutlineColor: Theme.transparent
     property color selectedIconColor: Theme.accentSelectionText
     readonly property bool isGhostStyle: variant === ShadowIconButton.Ghost
@@ -37,10 +37,8 @@ Button {
 
     readonly property color resolvedSurfaceColor: {
         if (!enabled)
-            // Toolbar actions communicate their unavailable state through the
-            // muted glyph itself. A disabled Ghost action must not become a
-            // button-shaped grey tile, which reads as a different control.
-            return isGhostStyle ? Theme.transparent : Theme.buttonDisabledSurface
+            return isGhostStyle || variant === ShadowIconButton.Tinted
+                ? Theme.transparent : Theme.buttonDisabledSurface
         if (selected)
             return down ? selectedPressedSurfaceColor
                 : hovered ? selectedHoverSurfaceColor : selectedSurfaceColor
@@ -49,6 +47,8 @@ Button {
                 return Theme.primaryActionPressed
             if (variant === ShadowIconButton.Danger)
                 return Theme.dangerPressedSurface
+            if (variant === ShadowIconButton.Tinted)
+                return Qt.tint(Theme.accentSurfaceQuiet, Theme.buttonGhostPressed)
             return isGhostStyle
                 ? Theme.buttonGhostPressed : Theme.buttonPressedSurface
         }
@@ -57,6 +57,8 @@ Button {
                 return Theme.primaryActionHover
             if (variant === ShadowIconButton.Danger)
                 return Theme.dangerHoverSurface
+            if (variant === ShadowIconButton.Tinted)
+                return Qt.tint(Theme.accentSurfaceQuiet, Theme.buttonGhostHover)
             return isGhostStyle
                 ? Theme.buttonGhostHover : Theme.buttonHoverSurface
         }
@@ -115,7 +117,6 @@ Button {
     background: Item {
         implicitWidth: control.buttonSize
         implicitHeight: control.buttonSize
-        scale: control.down ? 0.96 : 1.0
 
         Rectangle {
             anchors.fill: parent
@@ -123,6 +124,11 @@ Button {
             color: control.resolvedSurfaceColor
             border.width: 1
             border.color: control.resolvedOutlineColor
+
+            Behavior on color {
+                enabled: control.enabled
+                ColorAnimation { duration: Theme.controlColorTransitionMs }
+            }
         }
 
         Rectangle {
@@ -134,19 +140,11 @@ Button {
             border.width: 1
             border.color: Theme.focusRing
         }
-
-        Behavior on scale {
-            NumberAnimation { duration: 70 }
-        }
     }
 
     contentItem: Item {
         implicitWidth: control.iconSize
         implicitHeight: control.iconSize
-        // Color alone is too subtle for a disabled icon in a dense toolbar.
-        // Reduce the glyph's opacity as well, while the Ghost surface stays
-        // transparent, so unavailable commands read as inactive at a glance.
-        opacity: control.enabled ? 1.0 : 0.36
 
         ShadowIcon {
             anchors.centerIn: parent
@@ -176,6 +174,7 @@ Button {
         contentItem: Label {
             text: toolTip.text
             color: Theme.textPrimary
+            renderType: Theme.controlTextRenderType
             font.pixelSize: Theme.fontMeta
             font.weight: Font.Medium
         }

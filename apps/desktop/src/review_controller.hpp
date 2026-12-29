@@ -62,6 +62,7 @@ class ReviewController final : public QObject {
     Q_PROPERTY(bool focusDetailBusy READ focusDetailBusy NOTIFY focusDetailChanged)
     Q_PROPERTY(bool focusDetailReady READ focusDetailReady NOTIFY focusDetailChanged)
     Q_PROPERTY(bool focusDetailFailed READ focusDetailFailed NOTIFY focusDetailChanged)
+    Q_PROPERTY(QVariantMap viewportDetail READ viewportDetail NOTIFY focusDetailChanged)
     Q_PROPERTY(bool comparisonBusy READ comparisonBusy NOTIFY comparisonStateChanged)
     Q_PROPERTY(bool canUndoComparison READ canUndoComparison NOTIFY comparisonStateChanged)
     Q_PROPERTY(int sessionEvidenceCount READ sessionEvidenceCount NOTIFY comparisonStateChanged)
@@ -380,6 +381,7 @@ class ReviewController final : public QObject {
     [[nodiscard]] bool focusDetailBusy() const noexcept;
     [[nodiscard]] bool focusDetailReady() const noexcept;
     [[nodiscard]] bool focusDetailFailed() const noexcept;
+    [[nodiscard]] QVariantMap viewportDetail() const;
     [[nodiscard]] bool comparisonBusy() const noexcept;
     [[nodiscard]] bool canUndoComparison() const noexcept;
     [[nodiscard]] int sessionEvidenceCount() const noexcept;
@@ -534,6 +536,16 @@ class ReviewController final : public QObject {
         double center_y
     );
     Q_INVOKABLE void clearFocusDetail();
+    Q_INVOKABLE void requestViewportDetail(
+        const QString& photo_id,
+        const QString& source_path,
+        const QString& viewport_key,
+        double center_x,
+        double center_y,
+        int width,
+        int height
+    );
+    Q_INVOKABLE void clearViewportDetail();
     /// Returns the inclusive, currently filtered Library range between two
     /// presentation identities. This keeps Shift selection stable even when a
     /// justified grid has virtualized most of its delegates.

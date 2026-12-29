@@ -49,7 +49,7 @@ pub(super) fn execute_decode_helper(
     execute_decode_helper_with_timeout(helper_path, HELPER_TIMEOUT, configure)
 }
 
-fn execute_decode_helper_with_timeout(
+pub(super) fn execute_decode_helper_with_timeout(
     helper_path: &Path,
     timeout: Duration,
     configure: impl FnOnce(&mut Command),

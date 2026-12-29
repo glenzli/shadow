@@ -310,7 +310,7 @@ class EditController final : public QObject {
             imageCompletionChanged
     )
     Q_PROPERTY(
-        QVariantList imageCompletionBrushPoints READ imageCompletionBrushPoints NOTIFY
+        bool imageCompletionHasBrushPoints READ imageCompletionHasBrushPoints NOTIFY
             imageCompletionChanged
     )
     Q_PROPERTY(
@@ -687,7 +687,7 @@ class EditController final : public QObject {
     [[nodiscard]] bool imageCompletionExecutionAllowed() const noexcept;
     [[nodiscard]] bool imageCompletionHasCandidate() const noexcept;
     [[nodiscard]] QString imageCompletionCandidateSource() const;
-    [[nodiscard]] QVariantList imageCompletionBrushPoints() const;
+    [[nodiscard]] bool imageCompletionHasBrushPoints() const noexcept;
     [[nodiscard]] double imageCompletionBrushRadius() const noexcept;
     [[nodiscard]] double imageCompletionSelectionExpansion() const noexcept;
     [[nodiscard]] bool imageCompletionEraseMode() const noexcept;
@@ -863,6 +863,7 @@ class EditController final : public QObject {
     Q_INVOKABLE bool beginImageCompletion();
     Q_INVOKABLE bool refreshImageCompletionRegion(int index);
     Q_INVOKABLE quint32 beginImageCompletionStroke();
+    Q_INVOKABLE QVariantList imageCompletionBrushPoints() const;
     Q_INVOKABLE void
     addImageCompletionBrushPoint(double normalized_x, double normalized_y, quint32 stroke_id);
     Q_INVOKABLE void undoImageCompletionStroke();
@@ -1127,6 +1128,8 @@ class EditController final : public QObject {
     void maskCoverageModeChanged();
     void aiMaskPromptChanged();
     void imageCompletionChanged();
+    void imageCompletionBrushPointAdded(double x, double y, double radius, bool erase, quint32 strokeId);
+    void imageCompletionBrushReset();
     void toneCurveChanged();
     void pointColorScopeChanged();
     void pointColorPickerActiveChanged();

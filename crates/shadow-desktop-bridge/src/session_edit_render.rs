@@ -1,12 +1,17 @@
 //! Full-detail viewport rendering lifecycle for one desktop session.
 
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+    env,
+    ffi::OsStr,
+    path::Path,
+    sync::{Arc, atomic::Ordering},
+};
 
 use anyhow::{Context, Result as AnyResult, anyhow, bail};
 use shadow_ai::CancellationToken;
 use shadow_bridge::{
-    DetailSessionRequirements, OpticsSettings, PhotoEditDetailSession, RawDevelopmentPlan,
-    photo_provider_version, raw_development_plan_identity,
+    BridgeError, DetailSessionRequirements, OpticsSettings, PhotoEditDetailSession,
+    RawDevelopmentPlan, photo_provider_version, raw_development_plan_identity,
 };
 use shadow_catalog::{RepresentationFingerprint, ReviewItemRecord};
 use shadow_core::fingerprint_source;
@@ -19,7 +24,7 @@ use super::{
         MAX_DETAIL_VIEWPORT_SIDE, detail_viewport_rects, validate_detail_viewport_request,
     },
     ffi,
-    isolated_proxy::{configured_helper_path, stage_isolated_raw_frame},
+    isolated_proxy::{EditRawFrameHandoff, configured_helper_path, stage_isolated_raw_frame},
     photo_provider::isolated_edit_raster,
     preview_cache_identity::current_source_environment_cache_identity,
     raw_foundation_render_source::{
@@ -185,7 +190,7 @@ impl DesktopSession {
         ensure_native_decode_is_admitted(&self.cache_root, &native_path)?;
         let prepared_session = if let Some(selection) = raw_foundation {
             let loaded = load_raw_foundation_for_render(selection, &native_path, source.source)?;
-            let prepared = match loaded.staging_manifest_path.as_deref() {
+            match loaded.staging_manifest_path.as_deref() {
                 Some(staging_manifest) => PhotoEditDetailSession::open_with_staged_raw_foundation(
                     &native_path,
                     staging_manifest,
@@ -202,12 +207,7 @@ impl DesktopSession {
                     requirements,
                 ),
             }
-            .context("prepare full detail from verified AI RAW foundation")?;
-            ensure_foundation_development_receipt(
-                raw_development_plan,
-                prepared.raw_pipeline_receipt(),
-            )?;
-            prepared
+            .context("prepare full detail from verified AI RAW foundation")?
         } else {
             match PhotoEditDetailSession::open_with_requirements(
                 &native_path,
@@ -215,93 +215,22 @@ impl DesktopSession {
                 &optics,
                 requirements,
             ) {
-                Ok(prepared) => {
-                    ensure_foundation_development_receipt(
-                        raw_development_plan,
-                        prepared.raw_pipeline_receipt(),
-                    )?;
-                    prepared
-                }
-                Err(public_decoder_error) => {
-                    if !raw_development_plan.white_balance.is_as_shot() {
-                        let helper_path = configured_helper_path().ok_or_else(|| {
-                            anyhow!(
-                                "manual Foundation RAW white balance requires the isolated Provider Host RawFrame route; public decoder could not prepare detail for {}: {public_decoder_error}",
-                                native_path.display()
-                            )
-                        })?;
-                        let staging_root = self
-                            .cache_root
-                            .join("decode-helper")
-                            .join("raw-frame-staging");
-                        let staging = stage_isolated_raw_frame(
-                            &helper_path,
-                            &staging_root,
-                            &native_path,
-                        )
-                        .with_context(|| {
-                            format!(
-                                "stage provider-neutral RawFrame for manual Foundation detail after public decoder could not prepare {}: {public_decoder_error}",
-                                native_path.display()
-                            )
-                        })?;
-                        let prepared = PhotoEditDetailSession::open_with_staged_raw_development_plan(
-                            &native_path,
-                            staging.manifest_path(),
-                            raw_development_plan,
-                            &optics,
-                            requirements,
-                        )
-                        .with_context(|| {
-                            format!(
-                                "prepare manual Foundation detail from the isolated RawFrame for {}",
-                                native_path.display()
-                            )
-                        })?;
-                        ensure_foundation_development_receipt(
-                            raw_development_plan,
-                            prepared.raw_pipeline_receipt(),
-                        )?;
-                        prepared
-                    } else {
-                        if let Err(policy_error) =
-                            ensure_foundation_allows_rgb_fallback(raw_development_plan)
-                        {
-                            return Err(anyhow!(
-                                "{policy_error}; public decoder could not prepare detail for {}: {public_decoder_error}",
-                                native_path.display()
-                            ));
-                        }
-                        // Preserve the same safety contract as warm previews. This is an RGB fallback,
-                        // so it may not provide native sensor-resolution detail, but it remains fully
-                        // editable and never requires a private SDK in the desktop process.
-                        let temporary_raster = isolated_edit_raster(
-                            &self.cache_root,
-                            &native_path,
-                            MAX_DETAIL_VIEWPORT_SIDE,
-                        )?;
-                        let isolated_result = PhotoEditDetailSession::open_with_requirements(
-                            &temporary_raster,
-                            raw_development_plan,
-                            &optics,
-                            requirements,
-                        );
-                        let _ = std::fs::remove_file(&temporary_raster);
-                        let prepared = isolated_result.with_context(|| {
-                        format!(
-                            "public decoder could not prepare detail for {}; isolated decoder fallback also failed: {public_decoder_error}",
-                            native_path.display()
-                        )
-                    })?;
-                        ensure_foundation_development_receipt(
-                            raw_development_plan,
-                            prepared.raw_pipeline_receipt(),
-                        )?;
-                        prepared
-                    }
-                }
+                Ok(prepared) => prepared,
+                Err(public_decoder_error) => prepare_isolated_detail(
+                    &self.cache_root,
+                    &native_path,
+                    raw_development_plan,
+                    &optics,
+                    requirements,
+                    &public_decoder_error,
+                    &self.edit_raw_frame_handoff,
+                )?,
             }
         };
+        ensure_foundation_development_receipt(
+            raw_development_plan,
+            prepared_session.raw_pipeline_receipt(),
+        )?;
         let prepared = Arc::new(CachedDetailSource::new(prepared_session));
         let decoded_source = fingerprint_source(&native_path).context(SOURCE_METADATA_CONTEXT)?;
         if decoded_source != source.source {
@@ -319,4 +248,71 @@ impl DesktopSession {
         });
         Ok(prepared)
     }
+}
+
+fn prepare_isolated_detail(
+    cache_root: &Path,
+    native_path: &Path,
+    raw_plan: RawDevelopmentPlan,
+    optics: &OpticsSettings,
+    requirements: DetailSessionRequirements,
+    public_decoder_error: &BridgeError,
+    raw_frame_handoff: &EditRawFrameHandoff,
+) -> AnyResult<PhotoEditDetailSession> {
+    let staging_root = cache_root.join("decode-helper").join("raw-frame-staging");
+    let staged = if env::var_os("SHADOW_RAW_PIPELINE").as_deref() == Some(OsStr::new("processed")) {
+        Err(anyhow!(
+            "the configured RAW pipeline requests provider-processed RGB"
+        ))
+    } else {
+        configured_helper_path()
+            .context("isolated Provider Host is unavailable")
+            .and_then(
+                |helper| match raw_frame_handoff.take_for_detail(&helper, native_path) {
+                    Some(frame) => Ok(frame),
+                    None => stage_isolated_raw_frame(&helper, &staging_root, native_path),
+                },
+            )
+    };
+
+    // Use the same native-resolution source as export whenever the isolated
+    // provider can supply a verified sensor frame. The detail session can stay
+    // resident and develop only the source regions needed for its tiles.
+    let stage_error = match staged {
+        Ok(staging) => {
+            return PhotoEditDetailSession::open_with_staged_raw_development_plan(
+                native_path,
+                staging.manifest_path(),
+                raw_plan,
+                optics,
+                requirements,
+            )
+            .with_context(|| {
+                format!(
+                    "prepare full detail from the isolated RawFrame for {}",
+                    native_path.display()
+                )
+            });
+        }
+        Err(error) => error,
+    };
+
+    let detail_error_context = || {
+        format!(
+            "public decoder could not prepare detail for {}: {public_decoder_error}; isolated RawFrame unavailable: {stage_error:#}",
+            native_path.display()
+        )
+    };
+    ensure_foundation_allows_rgb_fallback(raw_plan).with_context(detail_error_context)?;
+    // RGB-only providers retain the camera-value compatibility path.
+    let temporary_raster = isolated_edit_raster(cache_root, native_path, MAX_DETAIL_VIEWPORT_SIDE)
+        .with_context(detail_error_context)?;
+    let result = PhotoEditDetailSession::open_with_requirements(
+        &temporary_raster,
+        raw_plan,
+        optics,
+        requirements,
+    );
+    let _ = std::fs::remove_file(temporary_raster);
+    result.with_context(detail_error_context)
 }

@@ -57,13 +57,12 @@ Item {
 
         implicitHeight: Theme.compactControlHeight
         radius: Theme.controlRadius
-        color: owner.semantic.busy || owner.semantic.hasResults
-            ? Theme.accentSurfaceQuiet : Theme.surfaceSubtle
+        color: Theme.controlQuiet
         border.width: 1
         border.color: owner.semantic.errorText.length > 0
             ? Theme.dangerBorder
-            : owner.semantic.busy || semanticInput.activeFocus
-                ? Theme.accent : Theme.border
+            : semanticInput.activeFocus ? Theme.focusRing
+            : fieldHover.hovered ? Theme.borderEmphasis : Theme.borderStrong
 
         RowLayout {
             anchors.fill: parent
@@ -72,7 +71,7 @@ Item {
             spacing: 5
 
             ShadowIcon {
-                source: "qrc:/icons/zoom.svg"
+                source: "qrc:/icons/search.svg"
                 color: field.owner.semantic.busy
                     || field.owner.semantic.hasResults
                     ? Theme.accent : Theme.textMuted
@@ -92,7 +91,8 @@ Item {
                 placeholderText: qsTr("Describe a photo…")
                 color: Theme.textPrimary
                 placeholderTextColor: Theme.textPlaceholder
-                font.pixelSize: Theme.fontSection
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontBody
                 visible: true
                 selectByMouse: true
                 background: Item {}
@@ -126,7 +126,7 @@ Item {
                             !== field.owner.semantic.activeQuery)
                 buttonSize: 20
                 iconSize: 12
-                source: "qrc:/icons/zoom.svg"
+                source: "qrc:/icons/search.svg"
                 toolTipText: qsTr("Search by description")
                 accessibleName: toolTipText
                 onClicked: field.owner.submit(field.owner.draftQuery)
@@ -172,7 +172,7 @@ Item {
         enabled: true
         selected: compactPopup.visible || control.semantic.hasResults
         variant: selected ? ShadowIconButton.Tinted : ShadowIconButton.Ghost
-        source: "qrc:/icons/zoom.svg"
+        source: "qrc:/icons/search.svg"
         toolTipText: control.semantic.hasResults
             ? control.resultSummary() : qsTr("Search photos by description")
         accessibleName: qsTr("Search photos by description")

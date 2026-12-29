@@ -10,6 +10,7 @@ MenuItem {
     contentItem: Text {
         text: control.text
         font: control.font
+        renderType: Theme.controlTextRenderType
         leftPadding: control.checkable ? 24 : 4
         color: !control.enabled ? Theme.textDisabled
             : control.highlighted ? Theme.accentSelectionText : Theme.textPrimary
@@ -18,6 +19,13 @@ MenuItem {
     }
     background: Rectangle {
         radius: Theme.compactControlRadius
-        color: control.highlighted ? Theme.accentSelectionSurface : Theme.transparent
+        color: !control.enabled ? Theme.transparent
+            : control.down ? Theme.buttonGhostPressed
+            : control.highlighted ? Theme.buttonGhostHover : Theme.transparent
+
+        Behavior on color {
+            enabled: control.enabled
+            ColorAnimation { duration: Theme.controlColorTransitionMs }
+        }
     }
 }

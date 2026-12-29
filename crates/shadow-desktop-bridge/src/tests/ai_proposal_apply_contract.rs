@@ -411,6 +411,7 @@ fn auto_start_mask(
         proposal_token: token,
         generation: 7,
         node_id: settings.grade_nodes[node].grade_node_id.clone(),
+        invert: false,
     }
 }
 

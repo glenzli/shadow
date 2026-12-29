@@ -21,11 +21,12 @@ ColumnLayout {
 
         Label {
             Layout.fillWidth: true
+            Layout.leftMargin: 10
             text: qsTranslate("ReviewWorkspace", "ALBUMS")
             color: albums.workspace.textMuted
-            font.pixelSize: Theme.fontCaption
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontMeta
             font.weight: Font.DemiBold
-            font.letterSpacing: 1.1
         }
 
         BusyIndicator {
@@ -64,28 +65,17 @@ ColumnLayout {
                 albums.workspace.controller.libraryAlbumId === albumId
 
             width: albumList.width
-            height: 32
+            height: Theme.compactControlHeight
             radius: Theme.compactControlRadius
             color: selected
-                ? Theme.accentSurface
+                ? Theme.accentSelectionSurface
                 : albumMouse.containsMouse
                     ? Theme.buttonGhostHover : Theme.transparent
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.leftMargin: 3
-                anchors.verticalCenter: parent.verticalCenter
-                width: 2
-                height: 16
-                radius: 1
-                color: albumRow.selected
-                    ? albums.workspace.accent : Theme.transparent
-            }
 
             RowLayout {
                 z: 1
                 anchors.fill: parent
-                anchors.leftMargin: 11
+                anchors.leftMargin: 10
                 anchors.rightMargin: 8
                 spacing: 7
 
@@ -94,7 +84,7 @@ ColumnLayout {
                         ? "qrc:/icons/filter.svg"
                         : "qrc:/icons/library-manage.svg"
                     color: albumRow.selected
-                        ? albums.workspace.accent
+                        ? Theme.accentSelectionText
                         : albums.workspace.textMuted
                     size: 14
                 }
@@ -103,9 +93,11 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: String(albumRow.modelData.name)
                     color: albumRow.selected
-                        ? albums.workspace.textPrimary
+                        ? Theme.accentSelectionText
                         : albums.workspace.textSecondary
-                    font.pixelSize: Theme.fontSection
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontBody
+                    font.weight: albumRow.selected ? Font.DemiBold : Font.Medium
                     elide: Text.ElideRight
                 }
 
@@ -122,7 +114,7 @@ ColumnLayout {
 
                 ShadowIconButton {
                     visible: albumRow.selected || albumMouse.containsMouse
-                    source: "qrc:/icons/settings.svg"
+                    source: "qrc:/icons/more-horizontal.svg"
                     buttonSize: 22
                     iconSize: 13
                     toolTipText: qsTranslate(

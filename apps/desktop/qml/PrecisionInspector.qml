@@ -67,14 +67,6 @@ Rectangle {
     color: inspector.panel
     border.width: 0
 
-    Rectangle {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        width: 1
-        color: inspector.panelBorder
-    }
-
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -133,7 +125,6 @@ Rectangle {
                 ShadowIconButton {
                     id: maskToolButton
                     buttonSize: 32
-                    iconSize: 19
                     source: selected ? "qrc:/icons/mask.svg" : "qrc:/icons/mask-create.svg"
                     selected: inspector.activeToolMode === inspector.toolMask
                     toolTipText: selected ? qsTr("Finish mask editing") : qsTr("Create or edit a node mask")
@@ -150,7 +141,6 @@ Rectangle {
 
                 ShadowIconButton {
                     buttonSize: 32
-                    iconSize: 19
                     source: "qrc:/icons/crop.svg"
                     selected: inspector.activeToolMode === inspector.toolCrop
                     toolTipText: qsTr("Crop and straighten")
@@ -161,7 +151,6 @@ Rectangle {
 
                 ShadowIconButton {
                     buttonSize: 32
-                    iconSize: 19
                     source: "qrc:/icons/retouch.svg"
                     selected: inspector.activeToolMode === inspector.toolRepair
                     toolTipText: qsTr("Repair")
@@ -172,7 +161,6 @@ Rectangle {
 
                 ShadowIconButton {
                     buttonSize: 32
-                    iconSize: 19
                     source: "qrc:/icons/brush.svg"
                     selected: inspector.activeToolMode === inspector.toolLiquify
                     toolTipText: qsTr("Liquify")
@@ -185,7 +173,6 @@ Rectangle {
                 ShadowIconButton {
                     objectName: "imageCompletionToolButton"
                     buttonSize: 32
-                    iconSize: 19
                     source: "qrc:/icons/candidate.svg"
                     selected: inspector.activeToolMode === inspector.toolCompletion
                     toolTipText: qsTr("AI Completion")
@@ -199,7 +186,6 @@ Rectangle {
                 ShadowIconButton {
                     objectName: "paintToolButton"
                     buttonSize: 32
-                    iconSize: 19
                     source: "qrc:/icons/brush.svg"
                     selected: inspector.activeToolMode === inspector.toolPaint
                     toolTipText: qsTr("Paint · color repair and light shaping")
@@ -222,7 +208,6 @@ Rectangle {
                 ShadowIconButton {
                     visible: inspector.activeToolMode === inspector.toolMask
                     buttonSize: 32
-                    iconSize: 19
                     source: inspector.maskOverlayVisible ? "qrc:/icons/overlay-show.svg" : "qrc:/icons/overlay-hide.svg"
                     selected: inspector.maskOverlayVisible
                     toolTipText: inspector.maskOverlayVisible ? qsTr("Hide mask overlay · O") : qsTr("Show mask overlay · O")
@@ -234,7 +219,6 @@ Rectangle {
                 ShadowIconButton {
                     visible: inspector.activeToolMode !== inspector.toolNone
                     buttonSize: 32
-                    iconSize: 20
                     source: "qrc:/icons/check.svg"
                     variant: ShadowIconButton.Ghost
                     foregroundColor: inspector.accent
@@ -246,7 +230,6 @@ Rectangle {
                 ShadowIconButton {
                     visible: inspector.activeToolMode === inspector.toolNone
                     buttonSize: 32
-                    iconSize: 19
                     source: "qrc:/icons/reset-all.svg"
                     variant: ShadowIconButton.Ghost
                     foregroundColor: Theme.dangerText

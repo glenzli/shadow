@@ -551,19 +551,19 @@ impl DesktopSession {
                     .map_err(|error| preview_registry_error(&error, request.render_token))?;
                 return Ok(cancelled_owned_edited_preview());
             }
-            let session =
-                self.warm_edit_preview_sessions
-                    .get_or_prepare(&WarmEditPreviewSourceRequest {
-                        runtime_cache_root: &self.cache_root,
-                        source: &source,
-                        max_edge: request.max_edge,
-                        raw_development_plan,
-                        optics: recipe.foundation.optics(),
-                        source_environment_cache_identity: &source_environment_cache_identity,
-                        raw_foundation: raw_foundation.as_ref(),
-                        interactive_timing_token: interactive_timing
-                            .then_some(request.render_token),
-                    })?;
+            let session = self.warm_edit_preview_sessions.get_or_prepare(
+                &WarmEditPreviewSourceRequest {
+                    runtime_cache_root: &self.cache_root,
+                    source: &source,
+                    max_edge: request.max_edge,
+                    raw_development_plan,
+                    optics: recipe.foundation.optics(),
+                    source_environment_cache_identity: &source_environment_cache_identity,
+                    raw_foundation: raw_foundation.as_ref(),
+                    interactive_timing_token: interactive_timing.then_some(request.render_token),
+                },
+                &self.edit_raw_frame_handoff,
+            )?;
             let level_zero_output_dimensions = recipe
                 .plan
                 .geometry

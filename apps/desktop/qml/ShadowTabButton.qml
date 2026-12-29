@@ -8,7 +8,7 @@ TabButton {
 
     property bool active: checked
     property url iconSource
-    property int iconSize: 17
+    property int iconSize: Theme.compactIconSize
     property bool showLabelWithIcon: false
     property string toolTipText: ""
     property string accessibleName: text.length > 0 ? text : toolTipText
@@ -17,6 +17,7 @@ TabButton {
     property int underlineMaximumWidth: 0
     property int underlineBottomMargin: 0
     property bool compact: false
+    property bool filled: false
     property color activeColor: Theme.accent
 
     implicitWidth: Math.max(
@@ -38,7 +39,7 @@ TabButton {
     readonly property color resolvedContentColor: !control.enabled
             ? Theme.navigationTextDisabled
             : control.active
-                ? control.activeColor
+                ? (control.filled ? Theme.tabSelectedText : control.activeColor)
                 : control.hovered ? Theme.textPrimary : Theme.textMuted
 
     contentItem: Item {
@@ -50,10 +51,12 @@ TabButton {
         ShadowIcon {
             id: tabIcon
             anchors.verticalCenter: parent.verticalCenter
-            x: tabLabel.visible ? 0 : (parent.width - width) / 2
+            x: !tabLabel.visible ? (parent.width - width) / 2
+                : control.filled ? Math.max(0, (parent.width - parent.implicitWidth) / 2) : 0
             visible: control.iconSource.toString().length > 0
             source: control.iconSource
-            color: control.resolvedContentColor
+            color: control.enabled && control.active && control.filled
+                ? Theme.tabSelectedIcon : control.resolvedContentColor
             size: control.iconSize
         }
 
@@ -62,20 +65,21 @@ TabButton {
             anchors.left: tabIcon.visible ? tabIcon.right : parent.left
             anchors.leftMargin: tabIcon.visible ? 7 : 0
             anchors.right: parent.right
+            anchors.rightMargin: control.filled && tabIcon.visible ? tabIcon.x : 0
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             visible: !tabIcon.visible || control.showLabelWithIcon
             text: control.text
             color: control.resolvedContentColor
-            font.pixelSize: Theme.fontSection
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: control.filled ? Theme.fontBody : Theme.fontSection
             font.weight: control.active ? Font.DemiBold : Font.Medium
-            font.letterSpacing: 0.2
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
 
             Behavior on color {
-                ColorAnimation { duration: 90 }
+                ColorAnimation { duration: Theme.controlColorTransitionMs }
             }
         }
     }
@@ -86,14 +90,24 @@ TabButton {
 
         Rectangle {
             anchors.fill: parent
-            anchors.margins: 2
-            visible: !control.enabled
             radius: Theme.compactControlRadius
-            color: Theme.buttonDisabledGhostSurface
-            border.width: 0
+            color: !control.enabled ? Theme.transparent
+                : control.active && control.filled
+                    ? (control.down ? Qt.tint(Theme.tabSelected, Theme.buttonGhostPressed)
+                        : control.hovered ? Theme.tabSelectedHover : Theme.tabSelected)
+                : control.down ? Theme.buttonGhostPressed
+                : control.hovered ? Theme.buttonGhostHover : Theme.transparent
+            border.width: control.filled && control.enabled && control.visualFocus ? 1 : 0
+            border.color: Theme.focusRing
+
+            Behavior on color {
+                enabled: control.enabled
+                ColorAnimation { duration: Theme.controlColorTransitionMs }
+            }
         }
 
         Rectangle {
+            visible: !control.filled
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: control.underlineBottomMargin
@@ -107,12 +121,22 @@ TabButton {
             height: 2
             radius: 1
             color: control.activeColor
-            opacity: control.enabled && (control.active || control.visualFocus)
+            opacity: control.enabled && control.active
                 ? 1 : 0
 
             Behavior on opacity {
                 NumberAnimation { duration: 90 }
             }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 2
+            visible: !control.filled && control.enabled && control.visualFocus
+            radius: Theme.compactControlRadius
+            color: Theme.transparent
+            border.width: 1
+            border.color: Theme.focusRing
         }
     }
 
@@ -132,6 +156,7 @@ TabButton {
         contentItem: Label {
             text: toolTip.text
             color: Theme.textPrimary
+            renderType: Theme.controlTextRenderType
             font.pixelSize: Theme.fontMeta
             font.weight: Font.Medium
         }

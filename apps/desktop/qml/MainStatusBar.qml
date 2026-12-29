@@ -43,7 +43,14 @@ Rectangle {
 
     height: statusBar.workspaceIndex === statusBar.reviewWorkspaceIndex ? 40 : 30
     color: Theme.chrome
-    border.color: Theme.border
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: 1
+        color: Theme.border
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -119,6 +126,7 @@ Rectangle {
             color: statusBar.workspaceIndex === statusBar.reviewWorkspaceIndex
                 && statusBar.semanticSearchController.errorText.length > 0
                 ? Theme.errorText : Theme.textMuted
+            renderType: Theme.controlTextRenderType
             font.pixelSize: Theme.fontMeta
             elide: Text.ElideRight
         }
@@ -148,9 +156,9 @@ Rectangle {
                 : statusBar.workspaceIndex === statusBar.peopleWorkspaceIndex
                     ? qsTranslate("Main", "PEOPLE")
                     : qsTranslate("Main", "LIBRARY")
-            color: Theme.textFaint
-            font.pixelSize: Theme.fontCaption
-            font.letterSpacing: 0.8
+            color: Theme.textMuted
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontMeta
         }
     }
 }

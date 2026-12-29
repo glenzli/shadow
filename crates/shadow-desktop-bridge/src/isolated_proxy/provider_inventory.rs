@@ -3,13 +3,13 @@
 //! The child loads and validates the configured native provider graph. The caller receives only
 //! bounded capability and cache-identity text, never a plugin path or SDK-owned object.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use anyhow::{Result, bail};
 
 use super::{
     helper_process::{
-        HELPER_TIMEOUT, HelperExecution, HelperProcessOutput, execute_decode_helper,
+        HELPER_TIMEOUT, HelperExecution, HelperProcessOutput, execute_decode_helper_with_timeout,
         helper_stderr_suffix,
     },
     helper_wire_fields::decode_printable_identity_field,
@@ -31,12 +31,27 @@ pub struct ProviderHostInventory {
 /// Returns an error when the helper cannot start, times out, rejects a provider module, or emits
 /// a malformed inventory receipt.
 pub fn inspect_provider_host(helper_path: &Path) -> Result<ProviderHostInventory> {
-    match execute_decode_helper(helper_path, |command| {
+    inspect_provider_host_before(helper_path, HELPER_TIMEOUT)
+}
+
+pub(super) fn inspect_provider_host_for_edit_handoff(
+    helper_path: &Path,
+) -> Result<ProviderHostInventory> {
+    // This is an optional cache admission probe on the detail path. If the
+    // host cannot answer promptly, continue with the ordinary decode route.
+    inspect_provider_host_before(helper_path, Duration::from_millis(400))
+}
+
+fn inspect_provider_host_before(
+    helper_path: &Path,
+    timeout: Duration,
+) -> Result<ProviderHostInventory> {
+    match execute_decode_helper_with_timeout(helper_path, timeout, |command| {
         command.arg(PROVIDER_HOST_OPERATION);
     })? {
         HelperExecution::TimedOut(output) => bail!(
             "private decoder Provider Host inventory timed out after {} seconds{}",
-            HELPER_TIMEOUT.as_secs(),
+            timeout.as_secs_f64(),
             helper_stderr_suffix(&output.stderr)
         ),
         HelperExecution::Completed(output) => decode_provider_host_inventory(&output),

@@ -27,6 +27,7 @@ Rectangle {
     required property int comparisonSideBySide
     required property int comparisonStacked
     required property bool fitView
+    required property bool sourceGeometryReady
     required property real zoomFactor
     required property bool zoomToolActive
     required property bool detailLoupeVisible
@@ -65,14 +66,6 @@ Rectangle {
         return "qrc:/icons/before-after.svg"
     }
 
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 1
-        color: Theme.border
-    }
-
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 14
@@ -88,6 +81,7 @@ Rectangle {
                 text: toolbar.editor.active
                     ? toolbar.editor.title : qsTr("No photo open")
                 color: Theme.textPrimary
+                renderType: Theme.controlTextRenderType
                 font.pixelSize: Theme.fontBody
                 font.weight: Font.Medium
                 elide: Text.ElideRight
@@ -97,7 +91,8 @@ Rectangle {
                 Layout.fillWidth: true
                 text: toolbar.editor.sourcePath
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontCaption
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontMeta
                 elide: Text.ElideMiddle
             }
         }
@@ -242,18 +237,21 @@ Rectangle {
         }
 
         Label {
-            visible: !toolbar.fitView && Math.abs(toolbar.zoomFactor - 1.0) >= 0.001
+            Layout.preferredWidth: 48
+            horizontalAlignment: Text.AlignRight
             text: toolbar.fitView
                 ? qsTr("FIT")
                 : qsTr("%L1%").arg(Math.round(toolbar.zoomFactor * 100))
             color: Theme.textMuted
             font.family: "Menlo"
-            font.pixelSize: Theme.fontCaption
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontMeta
         }
 
         ShadowIconButton {
             id: zoomToolButton
-            source: "qrc:/icons/zoom.svg"
+            objectName: "precisionMagnifierTool"
+            source: "qrc:/icons/zoom-in.svg"
             variant: ShadowIconButton.Ghost
             selected: toolbar.zoomToolActive
             toolTipText: selected
@@ -267,6 +265,7 @@ Rectangle {
 
         ShadowInlineSlider {
             id: zoomSlider
+            objectName: "precisionZoomSlider"
             Layout.preferredWidth: 112
             Layout.minimumWidth: 72
             from: 0.25
@@ -275,13 +274,14 @@ Rectangle {
             fillFromMinimum: true
             stepSize: 0.05
             value: toolbar.zoomFactor
-            enabled: toolbar.editor.active && !toolbar.editor.stateBusy
+            enabled: toolbar.editor.active && !toolbar.editor.stateBusy && toolbar.sourceGeometryReady
             onMoved: toolbar.zoomRequested(value)
             onResetRequested: value => toolbar.zoomRequested(value)
         }
 
         ShadowButton {
             id: actualPixelsButton
+            objectName: "precisionActualPixels"
             Layout.preferredWidth: 64
             Layout.preferredHeight: 30
             compact: true

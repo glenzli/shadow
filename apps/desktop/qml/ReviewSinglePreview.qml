@@ -222,6 +222,17 @@ FocusScope {
         progressiveLoading: true
         selectionKey: root.review.selectedPhotoId.length > 0
             ? root.review.selectedPhotoId + "/" + root.review.selectedRepresentationId : ""
+        detailController: root.review.controller
+        detailPhotoId: root.review.selectedPhotoId
+        detailPath: root.review.selectedSourceAvailable && !root.review.selectedIsRemote
+            ? root.review.selectedPath : ""
+        onOriginalDetailReleased: {
+            if (visible && canInspectOriginal && root.review.selectedHasFocusObservation) {
+                root.review.controller.requestFocusDetail(detailPhotoId, detailPath,
+                    root.review.selectedFocusObservationCenterX,
+                    root.review.selectedFocusObservationCenterY)
+            }
+        }
 
         TapHandler {
             acceptedButtons: Qt.RightButton

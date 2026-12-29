@@ -6,8 +6,12 @@
 #include <QFutureWatcher>
 #include <QImage>
 #include <QObject>
+#include <QPoint>
+#include <QRect>
+#include <QSize>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 
 #include <functional>
 #include <memory>
@@ -18,6 +22,7 @@ struct ReviewFocusDetailRequest final {
     QString source_path;
     double center_x = 0.5;
     double center_y = 0.5;
+    QSize viewport = {384, 384};
     quint64 generation = 0;
     std::uint64_t render_token = 0;
 
@@ -27,22 +32,25 @@ struct ReviewFocusDetailRequest final {
     }
 };
 
+struct ReviewFocusDetailFrame final {
+    QImage image;
+    QPoint origin;
+    QSize full_size;
+};
+
 struct ReviewFocusDetailTaskResult final {
     ReviewFocusDetailRequest request;
-    QImage image;
+    ReviewFocusDetailFrame frame;
     QString error;
 };
 
-/// Owns the cancellable level-zero focus-region lifecycle used by culling.
-///
-/// It requests one 384px region through the same full-detail renderer used by
-/// Precision, retains only the current generation, and coalesces rapid filmstrip
-/// navigation to the newest selected identity.
+/// Owns the single cancellable level-zero detail request in Review. Explicit
+/// viewport inspection takes priority over the sidebar's fixed focus crop.
 class ReviewFocusDetailCoordinator final : public QObject {
     Q_OBJECT
 
   public:
-    using Renderer = std::function<QImage(const ReviewFocusDetailRequest& request)>;
+    using Renderer = std::function<ReviewFocusDetailFrame(const ReviewFocusDetailRequest& request)>;
     using TokenFactory = std::function<std::uint64_t()>;
 
     ReviewFocusDetailCoordinator(
@@ -63,9 +71,17 @@ class ReviewFocusDetailCoordinator final : public QObject {
     [[nodiscard]] bool busy() const noexcept;
     [[nodiscard]] bool ready() const noexcept;
     [[nodiscard]] bool failed() const noexcept;
+    [[nodiscard]] bool viewportActive() const noexcept;
+    [[nodiscard]] QVariantMap viewportDetail() const;
 
-    void
-    request(const QString& photo_id, const QString& source_path, double center_x, double center_y);
+    void request(
+        const QString& photo_id,
+        const QString& source_path,
+        double center_x,
+        double center_y,
+        QSize viewport = {384, 384},
+        const QString& viewport_key = {}
+    );
     void clear();
     void retranslateUi();
 
@@ -85,6 +101,9 @@ class ReviewFocusDetailCoordinator final : public QObject {
     quint64 next_generation_ = 0;
     QString image_source_;
     QString status_text_;
+    QString viewport_key_;
+    QRect tile_rect_;
+    QSize full_size_;
     bool busy_ = false;
     bool ready_ = false;
     bool failed_ = false;

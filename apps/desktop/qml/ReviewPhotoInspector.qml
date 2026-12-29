@@ -16,19 +16,11 @@ Rectangle {
     Layout.fillHeight: true
     color: photoInspector.review.panel
 
-    Rectangle {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        width: 1
-        color: photoInspector.review.border
-    }
-
     ScrollView {
         id: inspectorScroll
 
         anchors.fill: parent
-        anchors.leftMargin: Theme.panelPadding + 1
+        anchors.leftMargin: Theme.panelPadding
         anchors.rightMargin: Theme.panelPadding
         anchors.topMargin: Theme.panelPadding
         anchors.bottomMargin: Theme.panelPadding
@@ -71,6 +63,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
+                visible: photoInspector.review.selectedPhotoId.length > 0
                 color: photoInspector.review.border
             }
 

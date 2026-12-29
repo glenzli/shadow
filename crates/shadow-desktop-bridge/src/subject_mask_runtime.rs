@@ -6,6 +6,8 @@
 
 pub(crate) mod config;
 pub(crate) mod geometry;
+#[cfg(target_os = "macos")]
+mod vision;
 
 use std::{
     collections::BTreeSet,
@@ -25,16 +27,16 @@ use shadow_ai::{
     AiJobRequest, AiTaskKind, AiTaskParameters, ArtifactHashAlgorithm, ArtifactReference,
     CancellationToken, DetectedFace, ExecutionLease, ExecutionPlanIdentity, ExecutionRouteIdentity,
     FaceAnalysisProvider, FallbackDisclosure, InferRuntimeClient, InputRole, MaskPointPolarity,
-    MaskPrompt, MaskPromptPoint, MaskSemantic, ObservationTarget, PrivacyClass, ProviderTerminal,
-    RasterExtent, ResourceEstimate, RunPlan, RuntimeProgressReporter, RuntimeProvider,
-    RuntimeUsage, SoftMaskArtifact, SoftMaskEncoding, SubjectMaskParameters, TaskPriority,
-    UnitInterval, bind_local_service_execution,
+    MaskPrompt, MaskPromptPoint, MaskSemantic, NormalizedMaskBox, ObservationTarget, PrivacyClass,
+    ProviderTerminal, RasterExtent, ResourceEstimate, RunPlan, RuntimeProgressReporter,
+    RuntimeProvider, RuntimeUsage, SoftMaskArtifact, SoftMaskEncoding, SubjectMaskParameters,
+    TaskPriority, UnitInterval, bind_local_service_execution, bind_system_execution,
 };
 use shadow_core::{
     DerivedRasterStageError, DerivedRasterStageReceipt, FilesystemDerivedRasterStore,
     execute_and_stage_derived_raster,
 };
-use shadow_domain::{MaskCoordinateSpace, PhotoId, SemanticMaskIntent};
+use shadow_domain::{MaskCoordinateSpace, PhotoGeometry, PhotoId, SemanticMaskIntent};
 use thiserror::Error;
 
 use crate::subject_mask_people::{
@@ -78,6 +80,7 @@ pub(crate) struct SemanticMaskInvocation {
     pub(crate) photo_id: String,
     pub(crate) original_space_input: PreparedSubjectMaskInput,
     pub(crate) intent: SemanticMaskIntent,
+    pub(crate) visible_geometry: Option<PhotoGeometry>,
 }
 
 #[derive(Debug)]
@@ -94,6 +97,10 @@ pub(crate) enum SemanticMaskStageOutcome {
 pub(crate) enum SubjectMaskSelection {
     PromptedSubject {
         points: Vec<MaskPromptPoint>,
+        bounds: Option<NormalizedMaskBox>,
+    },
+    NativeForeground {
+        geometry: PhotoGeometry,
     },
     FaceRegions {
         person: SubjectMaskPersonCandidate,
@@ -102,6 +109,7 @@ pub(crate) enum SubjectMaskSelection {
     },
     SemanticQuery {
         intent: SemanticMaskIntent,
+        visible_geometry: Option<PhotoGeometry>,
     },
 }
 
@@ -148,6 +156,7 @@ impl SubjectMaskRuntime {
             coordinate_extent: invocation.original_space_input.coordinate_extent,
             selection: SubjectMaskSelection::SemanticQuery {
                 intent: invocation.intent,
+                visible_geometry: invocation.visible_geometry,
             },
         };
         Self::classify_semantic_stage(self.stage_with_runtime(store, invocation, cancellation))
@@ -182,9 +191,7 @@ impl SubjectMaskRuntime {
                 SemanticMaskStageOutcome::Cancelled
             }
             Ok(receipt) => SemanticMaskStageOutcome::Staged(receipt),
-            Err(SubjectMaskRuntimeError::SemanticQueryNotFound) => {
-                SemanticMaskStageOutcome::NotFound
-            }
+            Err(SubjectMaskRuntimeError::SubjectNotFound) => SemanticMaskStageOutcome::NotFound,
             Err(error) => SemanticMaskStageOutcome::Unavailable(error),
         }
     }
@@ -273,13 +280,23 @@ impl SubjectMaskRuntime {
         invocation: SubjectMaskInvocation,
         cancellation: &CancellationToken,
     ) -> Result<DerivedRasterStageReceipt, SubjectMaskRuntimeError> {
+        if cancellation.is_cancelled() {
+            return Ok(cancelled_stage_receipt(&invocation));
+        }
         let input_bytes = invocation.original_space_input_jpeg.as_ref();
         validate_input_jpeg(input_bytes)?;
         let photo_id = PhotoId::from_str(&invocation.photo_id)
             .map_err(|_| SubjectMaskRuntimeError::InvalidPhotoId)?;
         let prompt = match &invocation.selection {
-            SubjectMaskSelection::PromptedSubject { points } => MaskPrompt::Points {
-                points: points.clone(),
+            SubjectMaskSelection::PromptedSubject { points, bounds } => match bounds {
+                Some(bounds) if points.is_empty() => MaskPrompt::Box { bounds: *bounds },
+                Some(bounds) => MaskPrompt::BoxAndPoints {
+                    bounds: *bounds,
+                    points: points.clone(),
+                },
+                None => MaskPrompt::Points {
+                    points: points.clone(),
+                },
             },
             SubjectMaskSelection::FaceRegions { person, .. } => MaskPrompt::Points {
                 points: vec![MaskPromptPoint {
@@ -298,7 +315,8 @@ impl SubjectMaskRuntime {
                     polarity: MaskPointPolarity::Foreground,
                 }],
             },
-            SubjectMaskSelection::SemanticQuery { .. } => MaskPrompt::AutomaticSubject,
+            SubjectMaskSelection::NativeForeground { .. }
+            | SubjectMaskSelection::SemanticQuery { .. } => MaskPrompt::AutomaticSubject,
         };
         prompt
             .validate()
@@ -333,25 +351,59 @@ impl SubjectMaskRuntime {
                 ..ResourceEstimate::default()
             },
         };
-        let output_mask = self.next_scratch_path("proposal", "gray8")?;
-        let (samples, raster_extent, provenance, api_contract) = match &invocation.selection {
-            SubjectMaskSelection::PromptedSubject { .. } => {
-                let client = self.client()?;
-                let Some(evidence) = client.segment_subject_soft_mask_cancellable(
-                    input_bytes,
-                    &input_source_revision(input_content_hash),
-                    match &request.parameters {
-                        AiTaskParameters::SubjectMask(parameters) => match &parameters.prompt {
-                            MaskPrompt::Points { points } => points,
-                            MaskPrompt::AutomaticSubject | MaskPrompt::Box { .. } => {
-                                unreachable!("this runtime always requires points")
-                            }
-                        },
-                        _ => unreachable!("subject-mask request has subject-mask parameters"),
+        if let SubjectMaskSelection::NativeForeground { geometry } = invocation.selection {
+            #[cfg(target_os = "macos")]
+            {
+                let (samples, extent, route, plan) =
+                    vision::select_foreground(input_bytes, invocation.coordinate_extent, geometry)?;
+                let execution = bind_system_execution(
+                    format!("vision-subject-mask-execution-{}", invocation.request_id),
+                    request,
+                    route,
+                    &BTreeSet::from([AiCapability::SubjectMask]),
+                    plan,
+                    ResourceEstimate {
+                        cpu_threads: 1,
+                        ..ResourceEstimate::default()
                     },
+                    FallbackDisclosure::Primary,
+                )?;
+                return self.stage_verified_mask(
+                    store,
+                    invocation,
+                    execution,
+                    &samples,
+                    extent,
+                    MaskSemantic::Subject,
                     cancellation,
-                )?
-                else {
+                );
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = geometry;
+                return Err(SubjectMaskRuntimeError::VisionUnavailable);
+            }
+        }
+        let (samples, raster_extent, provenance, api_contract) = match &invocation.selection {
+            SubjectMaskSelection::PromptedSubject { points, bounds } => {
+                let client = self.client()?;
+                let revision = input_source_revision(input_content_hash);
+                let evidence = match bounds {
+                    Some(bounds) => client.segment_subject_box_and_points_soft_mask_cancellable(
+                        input_bytes,
+                        &revision,
+                        *bounds,
+                        points,
+                        cancellation,
+                    )?,
+                    None => client.segment_subject_soft_mask_cancellable(
+                        input_bytes,
+                        &revision,
+                        points,
+                        cancellation,
+                    )?,
+                };
+                let Some(evidence) = evidence else {
                     return Ok(cancelled_stage_receipt(&invocation));
                 };
                 if evidence.input_extent != invocation.coordinate_extent {
@@ -376,7 +428,11 @@ impl SubjectMaskRuntime {
                     INFER_FACE_PARSING_CAPABILITY,
                 )
             }
-            SubjectMaskSelection::SemanticQuery { intent } => {
+            SubjectMaskSelection::NativeForeground { .. } => unreachable!("handled by Vision"),
+            SubjectMaskSelection::SemanticQuery {
+                intent,
+                visible_geometry,
+            } => {
                 let client = self.client()?;
                 let source_revision = input_source_revision(input_content_hash);
                 let Some(grounding) = client.ground_semantics_cancellable(
@@ -384,7 +440,11 @@ impl SubjectMaskRuntime {
                     &source_revision,
                     intent.query(),
                     intent.query_revision(),
-                    intent.maximum_regions(),
+                    if visible_geometry.is_some() {
+                        4
+                    } else {
+                        intent.maximum_regions()
+                    },
                     f32::from(intent.score_threshold_percent()) / 100.0,
                     cancellation,
                 )?
@@ -395,11 +455,30 @@ impl SubjectMaskRuntime {
                     return Err(SubjectMaskRuntimeError::RuntimeGeometryMismatch);
                 }
                 if grounding.regions.is_empty() {
-                    return Err(SubjectMaskRuntimeError::SemanticQueryNotFound);
+                    return Err(SubjectMaskRuntimeError::SubjectNotFound);
                 }
                 let mut merged = vec![0_u8; 256 * 256];
                 let mut sam_provenance = None;
-                for region in grounding.regions {
+                let visible_samples = visible_geometry.map(|geometry| {
+                    geometry::visible_canvas_samples(geometry, invocation.coordinate_extent)
+                        .map(|(point, _)| (point.x.get() as f32, point.y.get() as f32))
+                        .collect::<Vec<_>>()
+                });
+                for region in grounding
+                    .regions
+                    .into_iter()
+                    .filter(|region| {
+                        visible_samples.as_ref().is_none_or(|samples| {
+                            samples.iter().any(|&(x, y)| {
+                                x >= region.x
+                                    && y >= region.y
+                                    && x <= region.x + region.width
+                                    && y <= region.y + region.height
+                            })
+                        })
+                    })
+                    .take(usize::from(intent.maximum_regions()))
+                {
                     let Some(evidence) = client.segment_subject_box_soft_mask_cancellable(
                         input_bytes,
                         &source_revision,
@@ -423,31 +502,57 @@ impl SubjectMaskRuntime {
                     merged,
                     RasterExtent::new(256, 256)
                         .map_err(|_| SubjectMaskRuntimeError::RuntimeMaskMalformed)?,
-                    sam_provenance.ok_or(SubjectMaskRuntimeError::SemanticQueryNotFound)?,
+                    sam_provenance.ok_or(SubjectMaskRuntimeError::SubjectNotFound)?,
                     shadow_ai::INFER_SUBJECT_MASK_CAPABILITY,
                 )
             }
         };
-        if cancellation.is_cancelled() {
-            return Ok(cancelled_stage_receipt(&invocation));
-        }
-        write_verified_soft_mask(&output_mask, &samples, raster_extent)?;
-        let payload = soft_mask_payload(&samples, raster_extent, invocation.coordinate_extent)?;
         let (route, plan) = infer_route_and_plan(&provenance, api_contract)?;
         let execution = bind_local_service_execution(
             format!("infer-subject-mask-execution-{}", invocation.request_id),
             request,
-            route.clone(),
+            route,
             &BTreeSet::from([AiCapability::SubjectMask]),
-            plan.clone(),
+            plan,
             ResourceEstimate {
                 cpu_threads: 1,
                 ..ResourceEstimate::default()
             },
             FallbackDisclosure::Primary,
         )?;
-        let provider = PreverifiedInferSubjectMaskProvider {
-            route,
+        self.stage_verified_mask(
+            store,
+            invocation,
+            execution,
+            &samples,
+            raster_extent,
+            MaskSemantic::UserPrompt,
+            cancellation,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn stage_verified_mask(
+        &self,
+        store: &FilesystemDerivedRasterStore,
+        invocation: SubjectMaskInvocation,
+        execution: AdmittedExecution,
+        samples: &[u8],
+        raster_extent: RasterExtent,
+        semantic: MaskSemantic,
+        cancellation: &CancellationToken,
+    ) -> Result<DerivedRasterStageReceipt, SubjectMaskRuntimeError> {
+        if cancellation.is_cancelled() {
+            return Ok(cancelled_stage_receipt(&invocation));
+        }
+        let payload = soft_mask_payload(
+            samples,
+            raster_extent,
+            invocation.coordinate_extent,
+            semantic,
+        )?;
+        let provider = PreverifiedSubjectMaskProvider {
+            route: execution.route().clone(),
             plan: execution.plan_identity().clone(),
             payload,
         };
@@ -455,15 +560,28 @@ impl SubjectMaskRuntime {
             format!("subject-mask-lease-{}", invocation.request_id),
             execution,
         )?;
-        execute_and_stage_derived_raster(
+        let output_mask = self.next_scratch_path("proposal", "gray8")?;
+        write_verified_soft_mask(&output_mask, samples, raster_extent)?;
+        let receipt = execute_and_stage_derived_raster(
             store,
             invocation.promotion_id,
             lease,
             &provider,
             cancellation,
             &output_mask,
-        )
-        .map_err(SubjectMaskRuntimeError::Stage)
+        );
+        // Retire request scratch also on store failures and a lease that was
+        // cancelled before its provider was entered.
+        if !matches!(
+            receipt,
+            Ok(DerivedRasterStageReceipt {
+                outcome: shadow_core::DerivedRasterStageOutcome::Staged(_),
+                ..
+            })
+        ) {
+            let _ = fs::remove_file(&output_mask);
+        }
+        receipt.map_err(SubjectMaskRuntimeError::Stage)
     }
 
     fn next_scratch_path(
@@ -506,13 +624,13 @@ fn cancelled_stage_receipt(invocation: &SubjectMaskInvocation) -> DerivedRasterS
 }
 
 #[derive(Debug)]
-struct PreverifiedInferSubjectMaskProvider {
+struct PreverifiedSubjectMaskProvider {
     route: ExecutionRouteIdentity,
     plan: ExecutionPlanIdentity,
     payload: AiGeneratedPayload,
 }
 
-impl RuntimeProvider for PreverifiedInferSubjectMaskProvider {
+impl RuntimeProvider for PreverifiedSubjectMaskProvider {
     type Output = AiGeneratedPayload;
 
     fn route(&self) -> &ExecutionRouteIdentity {
@@ -574,6 +692,7 @@ fn soft_mask_payload(
     samples: &[u8],
     raster_extent: RasterExtent,
     coordinate_extent: RasterExtent,
+    semantic: MaskSemantic,
 ) -> Result<AiGeneratedPayload, SubjectMaskRuntimeError> {
     let artifact = shadow_ai::GeneratedArtifactReference::new(
         ArtifactHashAlgorithm::Blake3_256,
@@ -589,7 +708,7 @@ fn soft_mask_payload(
         coordinate_extent,
         coordinate_space: MaskCoordinateSpace::Original,
         encoding: SoftMaskEncoding::Gray8Unorm,
-        semantic: MaskSemantic::UserPrompt,
+        semantic,
     }))
 }
 
@@ -623,8 +742,14 @@ pub(crate) enum SubjectMaskRuntimeError {
     RuntimeGeometryMismatch,
     #[error("Infer Runtime returned a malformed subject probability mask")]
     RuntimeMaskMalformed,
-    #[error("semantic query did not match a visible region")]
-    SemanticQueryNotFound,
+    #[error("no foreground subject matched a visible region")]
+    SubjectNotFound,
+    #[cfg(target_os = "macos")]
+    #[error("Apple Vision foreground selection failed: {0}")]
+    Vision(String),
+    #[cfg(not(target_os = "macos"))]
+    #[error("automatic foreground selection with Vision requires macOS")]
+    VisionUnavailable,
     #[error("Infer Runtime disclosed a forbidden execution-provider fallback")]
     RuntimeFallbackDisclosed,
     #[error("Infer Runtime returned malformed subject-mask provenance")]

@@ -558,10 +558,11 @@ Rectangle {
                     elide: Text.ElideRight
                 }
 
-                ShadowButton {
+                ShadowIconButton {
                     visible: justifiedRow.similarGroupRow
-                    compact: true
+                    source: "qrc:/icons/compare.svg"
                     text: qsTr("Compare group")
+                    toolTipText: text
                     onClicked: {
                         if (justifiedRow.sectionKey === "similar-review")
                             gallery.workspace.openSimilarComparison()
@@ -571,11 +572,13 @@ Rectangle {
                     }
                 }
 
-                ShadowButton {
+                ShadowIconButton {
                     visible: justifiedRow.similarGroupRow
-                    compact: true
+                    source: gallery.similarStackCollapsed
+                        ? "qrc:/icons/chevron-down.svg" : "qrc:/icons/chevron-up.svg"
                     text: gallery.similarStackCollapsed
                         ? qsTr("Show photos") : qsTr("Collapse stack")
+                    toolTipText: text
                     onClicked: gallery.setSimilarStackCollapsed(
                         !gallery.similarStackCollapsed)
                 }

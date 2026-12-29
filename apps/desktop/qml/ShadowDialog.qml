@@ -51,6 +51,7 @@ Dialog {
         topPadding: 20
         bottomPadding: 0
         color: Theme.textPrimary
+        renderType: Theme.controlTextRenderType
         font.pixelSize: Theme.fontTitle
         font.weight: Font.DemiBold
         wrapMode: Text.WordWrap

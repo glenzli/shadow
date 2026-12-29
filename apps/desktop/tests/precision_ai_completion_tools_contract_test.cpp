@@ -11,6 +11,8 @@
 #include <iostream>
 #include <memory>
 
+void checkCompletionBrush();
+
 namespace {
 void require(bool ok, const char* message) {
     if (!ok) {
@@ -67,6 +69,7 @@ void click(QQuickWindow* window, QObject* root, const char* name) {
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
+    checkCompletionBrush();
     QTranslator chinese;
     require(chinese.load(QStringLiteral(SHADOW_COMPLETION_TRANSLATION)), "Chinese catalog loads");
     for (const bool translated : {false, true}) {
@@ -87,7 +90,7 @@ QtObject {
     property bool imageCompletionCanGenerate: true
     property real imageCompletionBrushRadius: 0.04
     property real imageCompletionSelectionExpansion: 0
-    property var imageCompletionBrushPoints: [1, 2]
+    property bool imageCompletionHasBrushPoints: true
     property var imageCompletionRegions: []
     property bool liquifyNodeMaterialized: false
     property bool liquifyNodeEnabled: true
@@ -191,8 +194,8 @@ ApplicationWindow {
                     state >= 5 ? regions : QVariantList{}
                 );
                 editor->setProperty(
-                    "imageCompletionBrushPoints",
-                    state == 0 ? QVariantList{} : QVariantList{1}
+                    "imageCompletionHasBrushPoints",
+                    state != 0
                 );
                 QTest::qWait(25);
                 const auto origin = panel->mapToScene({0, 0});

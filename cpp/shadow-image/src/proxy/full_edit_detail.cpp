@@ -773,20 +773,10 @@ FullEditDetailSession prepare_full_edit_detail(
     );
 }
 
-FullEditDetailSession prepare_full_edit_detail(
-    const DecodeSession& session,
-    const RawDevelopmentPlan& raw_development_plan,
-    const FullEditDetailSourceRequirements& requirements,
-    const OpticsProvider* optics_provider,
-    const OpticsSettings& optics_settings
+FullEditDetailSession FullEditDetailSession::publish_prepared_source(
+    proxy_detail::PreparedFullEditDetailSource prepared,
+    const FullEditDetailSourceRequirements& requirements
 ) {
-    auto prepared = proxy_detail::prepare_full_edit_detail_source(
-        session,
-        raw_development_plan,
-        requirements,
-        optics_provider,
-        optics_settings
-    );
     if (requirements.requires_cpu_replay && prepared.resident()
         && std::get<raw_pipeline_detail::ResidentRawSource>(prepared.source).metal_resident()) {
         throw DecodeError(
@@ -818,6 +808,25 @@ FullEditDetailSession prepare_full_edit_detail(
 }
 
 FullEditDetailSession prepare_full_edit_detail(
+    const DecodeSession& session,
+    const RawDevelopmentPlan& raw_development_plan,
+    const FullEditDetailSourceRequirements& requirements,
+    const OpticsProvider* optics_provider,
+    const OpticsSettings& optics_settings
+) {
+    return FullEditDetailSession::publish_prepared_source(
+        proxy_detail::prepare_full_edit_detail_source(
+            session,
+            raw_development_plan,
+            requirements,
+            optics_provider,
+            optics_settings
+        ),
+        requirements
+    );
+}
+
+FullEditDetailSession prepare_full_edit_detail(
     const DecodeSession& metadata_session,
     const RawDevelopmentPlan& raw_development_plan,
     RawFrame staged_frame,
@@ -825,28 +834,16 @@ FullEditDetailSession prepare_full_edit_detail(
     const OpticsProvider* optics_provider,
     const OpticsSettings& optics_settings
 ) {
-    auto prepared = proxy_detail::prepare_full_edit_detail_source(
-        metadata_session,
-        std::move(staged_frame),
-        raw_development_plan,
-        requirements,
-        optics_provider,
-        optics_settings
-    );
-    if (prepared.resident()) {
-        throw DecodeError(
-            DecodeErrorCode::internal,
-            0,
-            "staged RAW source preparation unexpectedly published a resident CFA source"
-        );
-    }
-    return FullEditDetailSession(
-        std::move(std::get<DevelopedSourcePixels>(prepared.source)),
-        prepared.retained_bytes,
-        std::move(prepared.raw_development_receipt),
-        std::move(prepared.raw_pipeline_receipt),
-        std::move(prepared.optics_receipt),
-        std::move(prepared.source_rendering)
+    return FullEditDetailSession::publish_prepared_source(
+        proxy_detail::prepare_full_edit_detail_source(
+            metadata_session,
+            std::move(staged_frame),
+            raw_development_plan,
+            requirements,
+            optics_provider,
+            optics_settings
+        ),
+        requirements
     );
 }
 

@@ -1956,6 +1956,7 @@ mod ffi {
         proposal_token: u64,
         generation: u64,
         node_id: String,
+        invert: bool,
     }
 
     /// One include/exclude click in final-canvas coordinates.
@@ -1974,6 +1975,8 @@ mod ffi {
         SemanticQuery,
         SubjectAnalysis,
         SubjectEmphasis,
+        SubjectEmphasisAuto,
+        SubjectEmphasisGuided,
     }
 
     #[derive(Debug)]
@@ -1986,6 +1989,15 @@ mod ffi {
     }
 
     /// Immutable input captured before the desktop queues one SAM worker.
+    #[derive(Debug)]
+    struct FfiSubjectMaskBox {
+        present: bool,
+        left: f64,
+        top: f64,
+        right: f64,
+        bottom: f64,
+    }
+
     #[derive(Debug)]
     struct FfiSubjectMaskRequest {
         /// Opaque prompt-lifecycle authority for one reusable rendered input.
@@ -2003,6 +2015,7 @@ mod ffi {
         semantic_maximum_regions: u8,
         semantic_score_threshold_percent: u8,
         points: Vec<FfiSubjectMaskPoint>,
+        bounds: FfiSubjectMaskBox,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2032,7 +2045,6 @@ mod ffi {
         people: Vec<FfiSubjectMaskPerson>,
         description: String,
         subject_queries: Vec<String>,
-        analysis_preview_jpeg: Vec<u8>,
         analysis_model: String,
         emphasis_exposure: f64,
         emphasis_saturation: f64,
@@ -3710,6 +3722,7 @@ struct DesktopSession {
     cache_root: PathBuf,
     scanner: ScanService,
     warm_edit_preview_sessions: WarmEditPreviewSessionCache,
+    edit_raw_frame_handoff: isolated_proxy::EditRawFrameHandoff,
     edit_preview_render_tokens: PreviewRenderRegistry,
     edit_detail_sessions: Mutex<EditDetailSessionCache>,
     edit_detail_render_token: AtomicU64,
@@ -3831,6 +3844,7 @@ fn open_desktop_session_at(
         loader,
         cache_root,
         warm_edit_preview_sessions: WarmEditPreviewSessionCache::default(),
+        edit_raw_frame_handoff: isolated_proxy::EditRawFrameHandoff::default(),
         edit_preview_render_tokens: PreviewRenderRegistry::default(),
         edit_detail_sessions: Mutex::new(EditDetailSessionCache::default()),
         edit_detail_render_token: AtomicU64::new(0),

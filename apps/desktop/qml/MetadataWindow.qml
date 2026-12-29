@@ -188,9 +188,11 @@ Window {
                     font.pixelSize: Theme.fontCaption
                 }
 
-                ShadowButton {
+                ShadowIconButton {
+                    source: "qrc:/icons/reset-all.svg"
+                    toolTipText: text
                     text: qsTr("RESET SIDEBAR FIELDS")
-                    variant: ShadowButton.Ghost
+                    variant: ShadowIconButton.Ghost
                     onClicked: root.preferences.resetExifFields()
                 }
             }

@@ -55,6 +55,7 @@ fn binding(settings: &ffi::FfiEditSettings) -> ffi::FfiAutoStartMask {
         proposal_token: 1,
         generation: 7,
         node_id: settings.grade_nodes[0].grade_node_id.clone(),
+        invert: false,
     }
 }
 #[test]
@@ -139,12 +140,15 @@ fn transient_mask_plan_matches_persisted_mask_at_every_strength() {
         RasterMaskEncoding::Gray8Unorm,
     )
     .unwrap();
-    for opacity in [0.01, 0.5, 1.0] {
+    for (opacity, invert) in [(0.01, false), (0.5, false), (1.0, false), (0.5, true)] {
         let mut draft = GradeStackDraft::default();
         draft.grade_nodes[0].basic.exposure_stops = 0.2;
         draft.grade_nodes[0].opacity = shadow_domain::UnitInterval::new(opacity).unwrap();
         let settings = encode_grade_stack_draft_recipe_v1(draft.clone()).unwrap();
-        let mask = binding(&settings);
+        let mask = ffi::FfiAutoStartMask {
+            invert,
+            ..binding(&settings)
+        };
         let request = ffi::FfiEditPreviewRequest {
             base_commit_id: String::new(),
             settings,
@@ -188,14 +192,13 @@ fn transient_mask_plan_matches_persisted_mask_at_every_strength() {
             )
             .is_err()
         );
-        draft.grade_nodes[0].local_mask =
-            Some(MaskDefinition::managed_raster(raster.clone(), false).unwrap());
-        let persisted_settings = encode_grade_stack_draft_recipe_v1(draft).unwrap();
         // Persist the source Recipe so opaque managed-mask references resolve normally.
-        let stack = decode_grade_stack_draft_recipe_v1(&request.settings).unwrap();
-        let mut persisted_stack = stack;
-        persisted_stack.grade_nodes[0].local_mask =
-            Some(MaskDefinition::managed_raster(raster.clone(), false).unwrap());
+        append_subject_mask_component(
+            &mut draft.grade_nodes[0],
+            MaskDefinition::managed_raster(raster.clone(), invert).unwrap(),
+            MaskComponentOperation::Base,
+        )
+        .unwrap();
         let current = f
             .session
             .catalog
@@ -210,7 +213,7 @@ fn transient_mask_plan_matches_persisted_mask_at_every_strength() {
                 &f.source,
                 &current,
                 &current,
-                &persisted_stack,
+                &draft,
                 1000,
             )
             .unwrap();
@@ -219,7 +222,7 @@ fn transient_mask_plan_matches_persisted_mask_at_every_strength() {
             &f.root.join("cache"),
             f.photo,
             &applied.working_commit_id,
-            &persisted_settings,
+            &applied.settings,
             true,
         )
         .unwrap();

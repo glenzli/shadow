@@ -14,7 +14,6 @@
 #include <exception>
 #include <initializer_list>
 #include <limits>
-#include <ranges>
 #include <utility>
 
 namespace {
@@ -151,7 +150,7 @@ bool EditAiCompletionController::locksInteraction() const noexcept {
 }
 
 bool EditAiCompletionController::canGenerate() const noexcept {
-    return active_ && !busy() && (hasPaintedPoint() || refresh_region_index_ >= 0)
+    return active_ && !busy() && (painted_point_count_ > 0 || refresh_region_index_ >= 0)
            && (!owner_.liquifyNodeMaterialized() || !owner_.liquifyNodeEnabled());
 }
 
@@ -161,6 +160,10 @@ bool EditAiCompletionController::hasCandidate() const noexcept {
 
 QString EditAiCompletionController::candidateSource() const {
     return candidate_source_;
+}
+
+bool EditAiCompletionController::hasBrushPoints() const noexcept {
+    return !points_.isEmpty();
 }
 
 QVariantList EditAiCompletionController::brushPoints() const {
@@ -210,7 +213,7 @@ bool EditAiCompletionController::begin() {
     generation_pending_ = false;
     refresh_region_index_ = -1;
     force_regenerate_ = false;
-    points_.clear();
+    clearBrushPoints();
     selection_expansion_ = 0.0;
     retireCandidate();
     context_ = Context{
@@ -238,7 +241,7 @@ bool EditAiCompletionController::refreshRegion(const int index) {
         return false;
     }
     retireCandidate();
-    points_.clear();
+    clearBrushPoints();
     refresh_region_index_ = index;
     generate();
     return true;
@@ -261,21 +264,42 @@ void EditAiCompletionController::appendPoint(
         || !std::isfinite(y) || x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0) {
         return;
     }
+    if (!points_.isEmpty()) {
+        const auto& previous = points_.constLast();
+        if (previous.stroke_id == stroke_id && previous.x == x && previous.y == y
+            && previous.radius == brush_radius_ && previous.erase == erase_mode_) {
+            return;
+        }
+    }
     if (points_.size() >= 8'192) {
         owner_.setStatusMessage(completion_message(
             QT_TRANSLATE_NOOP("EditController", "AI Completion selection is too complex")
         ));
         return;
     }
-    retireCandidate();
-    points_.push_back({
+    const BackendImageCompletionBrushPoint point{
         .x = x,
         .y = y,
         .radius = brush_radius_,
         .erase = erase_mode_,
         .stroke_id = stroke_id,
-    });
-    publishStateChange();
+    };
+    const bool candidate_changed = hasCandidate();
+    const bool controls_changed = points_.isEmpty() || candidate_changed
+                                  || (!point.erase && painted_point_count_ == 0);
+    if (candidate_changed) {
+        retireCandidate();
+    }
+    points_.push_back(point);
+    if (!point.erase) {
+        ++painted_point_count_;
+    }
+    // Only append coverage during a steady drag. The inspector's controls
+    // need a notification when their available actions actually change.
+    if (controls_changed) {
+        emit owner_.imageCompletionChanged();
+    }
+    emit owner_.imageCompletionBrushPointAdded(x, y, effectiveRadius(point), point.erase, stroke_id);
 }
 
 void EditAiCompletionController::undoStroke() {
@@ -285,8 +309,12 @@ void EditAiCompletionController::undoStroke() {
     retireCandidate();
     const auto stroke_id = points_.constLast().stroke_id;
     while (!points_.isEmpty() && points_.constLast().stroke_id == stroke_id) {
+        if (!points_.constLast().erase) {
+            --painted_point_count_;
+        }
         points_.removeLast();
     }
+    emit owner_.imageCompletionBrushReset();
     publishStateChange();
 }
 
@@ -295,12 +323,12 @@ void EditAiCompletionController::clearSelection() {
         return;
     }
     retireCandidate();
-    points_.clear();
+    clearBrushPoints();
     publishStateChange();
 }
 
 void EditAiCompletionController::generate() {
-    if (!active_ || busy() || (!hasPaintedPoint() && refresh_region_index_ < 0)
+    if (!active_ || busy() || (painted_point_count_ == 0 && refresh_region_index_ < 0)
         || !contextIsCurrent()) {
         return;
     }
@@ -341,7 +369,7 @@ void EditAiCompletionController::tryStartPendingGeneration() {
     if (!generation_pending_ || !active_ || execution_watcher_.isRunning() || apply_in_flight_) {
         return;
     }
-    if (!contextIsCurrent() || (!hasPaintedPoint() && refresh_region_index_ < 0)) {
+    if (!contextIsCurrent() || (painted_point_count_ == 0 && refresh_region_index_ < 0)) {
         generation_pending_ = false;
         publishStateChange();
         return;
@@ -467,7 +495,7 @@ void EditAiCompletionController::cancel() {
         } catch (...) {}
     }
     retireCandidate();
-    points_.clear();
+    clearBrushPoints();
     refresh_region_index_ = -1;
     force_regenerate_ = false;
     active_ = false;
@@ -500,6 +528,7 @@ void EditAiCompletionController::setSelectionExpansion(const double expansion) {
     }
     selection_expansion_ = bounded;
     retireCandidate();
+    emit owner_.imageCompletionBrushReset();
     publishStateChange();
 }
 
@@ -522,7 +551,7 @@ void EditAiCompletionController::resetContext() {
         } catch (...) {}
     }
     retireCandidate();
-    points_.clear();
+    clearBrushPoints();
     refresh_region_index_ = -1;
     force_regenerate_ = false;
     active_ = false;
@@ -614,12 +643,13 @@ void EditAiCompletionController::finishApply() {
     if (!contextIsCurrent()) {
         active_ = false;
         context_.reset();
+        clearBrushPoints();
         publishStateChange();
         return;
     }
     const BackendGradeStack before = owner_.grade_stack_;
     active_ = false;
-    points_.clear();
+    clearBrushPoints();
     refresh_region_index_ = -1;
     force_regenerate_ = false;
     context_.reset();
@@ -661,8 +691,12 @@ bool EditAiCompletionController::contextIsCurrent() const noexcept {
            && owner_.active_variant_id_ == context_->expected_variant_id;
 }
 
-bool EditAiCompletionController::hasPaintedPoint() const noexcept {
-    return std::ranges::any_of(points_, [](const auto& point) { return !point.erase; });
+void EditAiCompletionController::clearBrushPoints() {
+    if (!points_.isEmpty()) {
+        points_.clear();
+        painted_point_count_ = 0;
+        emit owner_.imageCompletionBrushReset();
+    }
 }
 
 bool EditController::imageCompletionActive() const noexcept {
@@ -688,6 +722,10 @@ bool EditController::imageCompletionHasCandidate() const noexcept {
 QString EditController::imageCompletionCandidateSource() const {
     return image_completion_controller_ ? image_completion_controller_->candidateSource()
                                         : QString{};
+}
+
+bool EditController::imageCompletionHasBrushPoints() const noexcept {
+    return image_completion_controller_ && image_completion_controller_->hasBrushPoints();
 }
 
 QVariantList EditController::imageCompletionBrushPoints() const {

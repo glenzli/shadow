@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QImage>
+#include <QRectF>
 #include <QString>
 #include <QVector>
 
@@ -574,6 +575,8 @@ enum class BackendSubjectMaskKind : std::uint8_t {
     SemanticQuery,
     SubjectAnalysis,
     SubjectEmphasis,
+    SubjectEmphasisAuto,
+    SubjectEmphasisGuided,
 };
 
 enum class BackendFaceRegion : std::uint8_t {
@@ -622,6 +625,7 @@ struct BackendSubjectMaskRequest final {
     std::uint8_t semantic_maximum_regions = 0;
     std::uint8_t semantic_score_threshold_percent = 0;
     QVector<BackendSubjectMaskPoint> points;
+    QRectF bounds;
 };
 
 struct BackendSubjectMaskResult final {
@@ -636,7 +640,6 @@ struct BackendSubjectMaskResult final {
     QVector<BackendSubjectMaskPerson> people;
     QString description;
     QStringList subject_queries;
-    QByteArray analysis_preview_jpeg;
     QString analysis_model;
     double emphasis_exposure = 0.0;
     double emphasis_saturation = 1.0;
@@ -647,6 +650,7 @@ struct BackendSubjectMaskResult final {
 struct BackendAutoStartMask final {
     std::uint64_t proposal_token = 0, generation = 0;
     QString node_id;
+    bool invert = false;
 };
 
 struct BackendSubjectMaskApplyRequest final {

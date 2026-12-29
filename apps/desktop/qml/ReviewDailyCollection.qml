@@ -20,50 +20,43 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
+        Layout.leftMargin: 10
         Layout.topMargin: 6
         Layout.bottomMargin: 3
         text: qsTr("DAILY")
         color: Theme.textMuted
-        font.pixelSize: Theme.fontCaption
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontMeta
         font.weight: Font.DemiBold
-        font.letterSpacing: 1.2
     }
 
     Rectangle {
         id: dailyRow
+        readonly property bool selected: daily.workspace.isDailyCollectionActive()
         Layout.fillWidth: true
-        Layout.preferredHeight: 32
+        Layout.preferredHeight: Theme.compactControlHeight
         radius: Theme.compactControlRadius
-        color: daily.workspace.isDailyCollectionActive()
-            ? Theme.accentSurface
+        color: selected ? Theme.accentSelectionSurface
             : dailyMouse.containsMouse ? Theme.buttonGhostHover : Theme.transparent
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.leftMargin: 3
-            anchors.verticalCenter: parent.verticalCenter
-            width: 2
-            height: 16
-            radius: 1
-            color: daily.workspace.isDailyCollectionActive() ? Theme.accent : Theme.transparent
-        }
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
+            anchors.leftMargin: 10
             anchors.rightMargin: 9
             spacing: 7
 
             ShadowIcon {
                 source: "qrc:/icons/location-pin.svg"
                 size: 14
-                color: Theme.textSecondary
+                color: dailyRow.selected ? Theme.accentSelectionText : Theme.textSecondary
             }
             Label {
                 Layout.fillWidth: true
                 text: qsTr("Daily")
-                color: Theme.textPrimary
+                color: dailyRow.selected ? Theme.accentSelectionText : Theme.textSecondary
+                renderType: Theme.controlTextRenderType
                 font.pixelSize: Theme.fontBody
+                font.weight: dailyRow.selected ? Font.DemiBold : Font.Medium
             }
             BusyIndicator {
                 visible: daily.workspace.controller.travelCollectionsBusy
@@ -75,6 +68,7 @@ ColumnLayout {
                 visible: !daily.workspace.controller.travelCollectionsBusy
                 text: qsTr("%L1").arg(daily.workspace.controller.dailyPhotoCount)
                 color: Theme.textMuted
+                renderType: Theme.controlTextRenderType
                 font.pixelSize: Theme.fontMeta
             }
         }

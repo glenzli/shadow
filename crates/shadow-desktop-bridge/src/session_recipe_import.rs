@@ -282,6 +282,7 @@ impl DesktopSession {
                 photo_id: context.target.photo_id.clone(),
                 original_space_input: prepared_input,
                 intent: context.item.intent.clone(),
+                visible_geometry: None,
             },
             &cancellation,
         );

@@ -153,7 +153,7 @@ impl DesktopSession {
                 SubjectMaskRefinement {
                     expansion_percent: 0,
                     feather_percent: 0,
-                    leaf_invert: false,
+                    leaf_invert: binding.invert,
                     semantic_intent: None,
                 },
             )?;
@@ -258,6 +258,7 @@ fn resolve_candidate_render(
             .opacity;
         identity.update(binding.node_id.as_bytes());
         identity.update(&opacity.to_le_bytes());
+        identity.update(&[u8::from(binding.invert)]);
         identity.update(&preview.raster_extent.width.to_le_bytes());
         identity.update(&preview.raster_extent.height.to_le_bytes());
         identity.update(&preview.coordinate_extent.width.to_le_bytes());
@@ -267,6 +268,8 @@ fn resolve_candidate_render(
             SoftMaskEncoding::Gray16Float => 1,
         }]);
         identity.update(&preview.samples);
+        // The Recipe encoder reduces a single enabled Base to its leaf.
+        // Match the durable plan, including leaf inversion for background edits.
         *mask = Some(AdjustmentLocalMask::ManagedRaster {
             raster_width: preview.raster_extent.width,
             raster_height: preview.raster_extent.height,
@@ -279,7 +282,7 @@ fn resolve_candidate_render(
             samples: preview.samples,
             expansion: 0.0,
             feather: 0.0,
-            invert: false,
+            invert: binding.invert,
         });
     }
     recipe.snapshot_digest = *identity.finalize().as_bytes();

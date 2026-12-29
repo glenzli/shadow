@@ -117,3 +117,74 @@ fn rejects_additive_or_duplicate_manifest_fields() {
     writeln!(manifest, "width=4").unwrap();
     assert!(open_staged_frame(&manifest_path).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn edit_handoff_accepts_one_exact_frame_and_discards_changed_router_or_samples() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::EditRawFrameHandoff;
+
+    let root = FixtureRoot::new();
+    let helper = root.path().join("local-helper");
+    let source = root.path().join("source.nef");
+    let other_source = root.path().join("other.nef");
+    let stage_root = root.path().join("staging");
+    let fixture = write_fixture(root.path(), "");
+    fs::rename(&fixture, source.with_extension("nef.descriptor")).unwrap();
+    fs::rename(
+        root.path().join("frame.shadowrawi.u16le"),
+        source.with_extension("nef.samples"),
+    )
+    .unwrap();
+    fs::write(&source, b"source A").unwrap();
+    fs::write(&other_source, b"source B").unwrap();
+    let router_file = helper.with_extension("router");
+    let router_a = "726f757465723d313b707269766174653d61";
+    let router_b = "726f757465723d313b707269766174653d62";
+    fs::write(&router_file, router_a).unwrap();
+    fs::write(
+        &helper,
+        format!(
+            r#"#!/bin/sh
+router=$(cat "$0.router")
+if [ "$1" = "provider-inventory" ]; then
+    printf 'shadow-provider-host-v1 provider-inventory 1 %s\n' "$router"
+    exit
+fi
+[ "$1" = "raw-frame-staging" ] && [ "$SHADOW_RAW_FRAME_ROUTER_IDENTITY" = "1" ] || exit 2
+cp "$2.descriptor" "$3" && cp "$2.samples" "$3.u16le" || exit 3
+printf '{PROTOCOL} raw-frame-staging %s 4 4 32 %s\n' "$4" "$router"
+"#
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let handoff = EditRawFrameHandoff::default();
+    let prepare = || {
+        handoff
+            .prepare_preview(&helper, &stage_root, &source, |manifest| {
+                Ok(manifest.to_path_buf())
+            })
+            .unwrap()
+    };
+    let first = prepare();
+    assert!(first.is_file());
+    assert!(handoff.take_for_detail(&helper, &other_source).is_none());
+    let detail = handoff.take_for_detail(&helper, &source).unwrap();
+    assert_eq!(detail.manifest_path(), first);
+    assert!(handoff.take_for_detail(&helper, &source).is_none());
+    drop(detail);
+    assert!(!first.exists());
+
+    let changed_router = prepare();
+    fs::write(&router_file, router_b).unwrap();
+    assert!(handoff.take_for_detail(&helper, &source).is_none());
+    assert!(!changed_router.exists());
+
+    let corrupt = prepare();
+    fs::write(corrupt.with_extension("shadowrawi.u16le"), [8_u8; 32]).unwrap();
+    assert!(handoff.take_for_detail(&helper, &source).is_none());
+    assert!(!corrupt.exists());
+}

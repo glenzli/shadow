@@ -25,6 +25,14 @@ target_link_libraries(shadow-codex-photo-coverage-test PRIVATE Qt6::Core)
 add_test(NAME shadow-desktop-codex-photo-coverage COMMAND shadow-codex-photo-coverage-test)
 set_tests_properties(shadow-desktop-codex-photo-coverage PROPERTIES LABELS "desktop;ai" TIMEOUT 30)
 
+add_executable(shadow-codex-photo-session-lifecycle-test
+    tests/codex_photo_session_lifecycle_test.cpp src/codex_photo_session.cpp src/codex_photo_session.hpp)
+target_compile_features(shadow-codex-photo-session-lifecycle-test PRIVATE cxx_std_20)
+target_include_directories(shadow-codex-photo-session-lifecycle-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(shadow-codex-photo-session-lifecycle-test PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME shadow-desktop-codex-photo-session-lifecycle COMMAND shadow-codex-photo-session-lifecycle-test)
+set_tests_properties(shadow-desktop-codex-photo-session-lifecycle PROPERTIES LABELS "desktop;ai" TIMEOUT 30)
+
 add_executable(shadow-storage-profile-registry-test
     tests/storage_profile_registry_test.cpp src/storage_profile.cpp src/storage_profile_registry.cpp)
 target_compile_features(shadow-storage-profile-registry-test PRIVATE cxx_std_20)
@@ -85,8 +93,8 @@ set_tests_properties(shadow-desktop-storage-profiles-qml PROPERTIES
             qml/ShadowTabButton.qml qml/ShadowTextField.qml qml/Theme.qml)
     qt_add_resources(shadow-export-workflow-contract-test export-workflow-icons
         PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
-        FILES icons/check.svg icons/chevron-down.svg icons/clear.svg
-            icons/edit.svg icons/node-add.svg icons/trash.svg)
+        FILES icons/check.svg icons/chevron-down.svg icons/clear.svg icons/close.svg
+            icons/edit.svg icons/folder-open.svg icons/node-add.svg icons/refresh.svg icons/trash.svg)
     add_test(NAME shadow-desktop-export-workflow-contract
         COMMAND shadow-export-workflow-contract-test)
     set_tests_properties(shadow-desktop-export-workflow-contract PROPERTIES
@@ -504,6 +512,9 @@ set_tests_properties(shadow-desktop-storage-profiles-qml PROPERTIES
             qml/ShadowTabButton.qml
             qml/Theme.qml
     )
+    qt_add_resources(shadow-history-drawer-contract-test history-drawer-icons
+        PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
+        FILES icons/close.svg icons/export.svg)
     if(MSVC)
         target_compile_options(
             shadow-history-drawer-contract-test

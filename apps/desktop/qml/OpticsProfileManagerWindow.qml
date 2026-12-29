@@ -103,7 +103,7 @@ ApplicationWindow {
             }
             ShadowIconButton {
                 visible: root.sourceIndex === 0
-                source: "qrc:/icons/redo.svg"
+                source: "qrc:/icons/refresh.svg"
                 toolTipText: qsTr("Reload Lensfun profiles")
                 accessibleName: toolTipText
                 onClicked: root.candidates = root.editor.opticsProfileCandidates()

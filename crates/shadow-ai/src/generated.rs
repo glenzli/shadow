@@ -201,6 +201,11 @@ pub enum MaskPrompt {
     Box {
         bounds: NormalizedMaskBox,
     },
+    BoxAndPoints {
+        bounds: NormalizedMaskBox,
+        #[serde(deserialize_with = "crate::wire_v1::vec_64")]
+        points: Vec<MaskPromptPoint>,
+    },
 }
 
 impl MaskPrompt {
@@ -226,6 +231,15 @@ impl MaskPrompt {
                 Ok(())
             }
             Self::Box { bounds } => bounds.validate(),
+            // The box supplies positive evidence, so these points can all
+            // be exclusions when refining an already selected subject.
+            Self::BoxAndPoints { bounds, points } => {
+                bounds.validate()?;
+                if points.is_empty() || points.len() > MAX_MASK_PROMPT_POINTS {
+                    return Err(AiArtifactContractError::InvalidMaskPointCount(points.len()));
+                }
+                Ok(())
+            }
         }
     }
 }

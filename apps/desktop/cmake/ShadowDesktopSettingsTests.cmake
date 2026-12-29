@@ -586,6 +586,7 @@
             qml/MapProviderSettingsPane.qml
             qml/ShadowButton.qml
             qml/ShadowCheckBox.qml
+            qml/ShadowIconButton.qml
             qml/ShadowIcon.qml
             qml/ShadowInlineSlider.qml
             qml/ShadowSlider.qml
@@ -599,9 +600,11 @@
         BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
         FILES
             icons/add-folder.svg
+            icons/ai-models.svg
             icons/check.svg
+            icons/folder-open.svg
             icons/map.svg
-            icons/mask.svg
+            icons/refresh.svg
             icons/review-grid.svg
             icons/settings.svg
     )

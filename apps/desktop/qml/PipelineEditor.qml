@@ -156,29 +156,35 @@ ApplicationWindow {
                 }
                 ShadowIconButton {
                     objectName: "pipelineOpenPhotosButton"
-                    source: "qrc:/icons/add-folder.svg"
+                    source: "qrc:/icons/folder-open.svg"
                     toolTipText: qsTr("Open photos…")
                     visible: pipeline.interactive && !pipeline.finished
                     enabled: !pipeline.busy && pipeline.completedCount === 0
                     onClicked: photoPicker.open()
                 }
-                ShadowButton {
+                ShadowIconButton {
                     objectName: "pipelineSaveDocumentButton"
+                    source: "qrc:/icons/save.svg"
                     text: qsTr("Save document…")
+                    toolTipText: text
                     visible: pipeline.interactive
                     enabled: pipeline.photoCount > 0 && !pipeline.busy
                     onClicked: window.saveDocument(false)
                 }
-                ShadowButton {
+                ShadowIconButton {
                     objectName: "pipelineSaveDocumentAsButton"
+                    source: "qrc:/icons/save-as.svg"
                     text: qsTr("Save as…")
+                    toolTipText: text
                     visible: pipeline.interactive && pipeline.documentPath.length > 0
                     enabled: pipeline.photoCount > 0 && !pipeline.busy
                     onClicked: window.saveDocument(true)
                 }
-                ShadowButton {
+                ShadowIconButton {
                     objectName: "pipelineDocumentHistoryButton"
+                    source: "qrc:/icons/history.svg"
                     text: qsTr("History")
+                    toolTipText: text
                     visible: pipeline.interactive
                     enabled: editor.active && !pipeline.busy
                     onClicked: documentHistoryDialog.open()
@@ -224,10 +230,9 @@ ApplicationWindow {
             background: Rectangle { color: Theme.chrome }
             contentItem: RowLayout {
                 spacing: 8
-                ShadowButton {
-                    compact: true
-                    text: "‹"
-                    accessibleName: qsTr("Previous photo")
+                ShadowIconButton {
+                    source: "qrc:/icons/chevron-left.svg"
+                    toolTipText: qsTr("Previous photo")
                     enabled: pipeline.currentIndex > 0 && pipeline.navigationEnabled
                     onClicked: pipeline.selectPhoto(pipeline.currentIndex - 1)
                 }
@@ -241,10 +246,9 @@ ApplicationWindow {
                     enabled: pipeline.navigationEnabled
                     onActivated: index => pipeline.selectPhoto(index)
                 }
-                ShadowButton {
-                    compact: true
-                    text: "›"
-                    accessibleName: qsTr("Next photo")
+                ShadowIconButton {
+                    source: "qrc:/icons/chevron-right.svg"
+                    toolTipText: qsTr("Next photo")
                     enabled: pipeline.currentIndex + 1 < pipeline.photoCount
                         && pipeline.navigationEnabled
                     onClicked: pipeline.selectPhoto(pipeline.currentIndex + 1)

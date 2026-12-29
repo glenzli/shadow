@@ -8,6 +8,7 @@ ToolBar {
     id: titleBar
     required property var hostWindow
     default property alias titleContent: content.data
+    property bool bottomDividerVisible: true
 
     objectName: "titleToolBar"
     implicitHeight: 44
@@ -21,6 +22,7 @@ ToolBar {
     background: Rectangle {
         color: Theme.chrome
         Rectangle {
+            visible: titleBar.bottomDividerVisible
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom

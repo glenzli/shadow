@@ -1,4 +1,5 @@
 #include "review_focus_detail_coordinator.hpp"
+#include "edit_task_runner.hpp"
 
 #include <QColorSpace>
 #include <QDebug>
@@ -11,16 +12,16 @@
 
 namespace {
 
-constexpr std::uint32_t REVIEW_FOCUS_DETAIL_SIDE = 384;
-constexpr std::uint32_t REVIEW_FOCUS_TILE_SIDE = 1'024;
+constexpr int MAX_REVIEW_VIEWPORT_SIDE = 4'096;
 
-[[nodiscard]] QImage render_focus_detail(
+[[nodiscard]] ReviewFocusDetailFrame render_focus_detail(
     const std::shared_ptr<DesktopBackend>& backend,
     const ReviewFocusDetailRequest& request
 ) {
     const BackendPhotoEditState state =
         backend->photoEditState(request.photo_id, request.source_path);
-    const BackendEditedDetailViewport viewport = backend->renderEditDetailViewport(
+    EditDetailTaskResult result = EditTaskRunner::renderDetail(
+        backend,
         request.photo_id,
         request.source_path,
         state.base_commit_id,
@@ -28,31 +29,35 @@ constexpr std::uint32_t REVIEW_FOCUS_TILE_SIDE = 1'024;
         request.render_token,
         request.center_x,
         request.center_y,
-        REVIEW_FOCUS_DETAIL_SIDE,
-        REVIEW_FOCUS_DETAIL_SIDE,
-        REVIEW_FOCUS_TILE_SIDE,
-        true
+        static_cast<std::uint32_t>(request.viewport.width()),
+        static_cast<std::uint32_t>(request.viewport.height()),
+        {}
     );
-    if (viewport.tiles.size() != 1) {
-        throw std::runtime_error("review focus detail did not return one bounded tile");
+    if (!result.error.isEmpty()) {
+        throw std::runtime_error(result.error.toStdString());
     }
-    const BackendEditedDetailTile& tile = viewport.tiles.constFirst();
-    const quint64 expected_stride = static_cast<quint64>(tile.width) * 3U;
-    const quint64 expected_bytes = expected_stride * tile.height;
-    if (tile.width == 0 || tile.height == 0 || tile.row_stride_bytes != expected_stride
-        || static_cast<quint64>(tile.bytes.size()) != expected_bytes) {
-        throw std::runtime_error("review focus detail returned an invalid RGB8 tile");
-    }
-    const QImage borrowed(
-        reinterpret_cast<const uchar*>(tile.bytes.constData()),
+    auto& viewport = result.viewport;
+    auto& tile = viewport.tiles.front();
+    auto pixels = std::make_unique<QByteArray>(std::move(tile.bytes));
+    QImage image(
+        reinterpret_cast<const uchar*>(pixels->constData()),
         static_cast<int>(tile.width),
         static_cast<int>(tile.height),
         static_cast<qsizetype>(tile.row_stride_bytes),
-        QImage::Format_RGB888
+        QImage::Format_RGB888,
+        [](void* owner) { delete static_cast<QByteArray*>(owner); },
+        pixels.get()
     );
-    QImage image = borrowed.copy();
+    if (image.isNull()) {
+        throw std::runtime_error("review detail could not present the RGB8 viewport");
+    }
+    (void)pixels.release();
     image.setColorSpace(QColorSpace::SRgb);
-    return image;
+    return {
+        .image = std::move(image),
+        .origin = {static_cast<int>(tile.x), static_cast<int>(tile.y)},
+        .full_size = {static_cast<int>(viewport.full_width), static_cast<int>(viewport.full_height)},
+    };
 }
 
 [[nodiscard]] ReviewFocusDetailTaskResult run_request(
@@ -62,8 +67,8 @@ constexpr std::uint32_t REVIEW_FOCUS_TILE_SIDE = 1'024;
     ReviewFocusDetailTaskResult result;
     result.request = std::move(request);
     try {
-        result.image = renderer(result.request);
-        if (result.image.isNull()) {
+        result.frame = renderer(result.request);
+        if (result.frame.image.isNull()) {
             result.error = QStringLiteral("focus detail renderer returned no image");
         }
     } catch (const std::exception& error) {
@@ -136,14 +141,42 @@ bool ReviewFocusDetailCoordinator::failed() const noexcept {
     return failed_;
 }
 
+bool ReviewFocusDetailCoordinator::viewportActive() const noexcept {
+    return !viewport_key_.isEmpty();
+}
+
+QVariantMap ReviewFocusDetailCoordinator::viewportDetail() const {
+    if (!viewportActive()) {
+        return {};
+    }
+    return {
+        {QStringLiteral("key"), viewport_key_},
+        {QStringLiteral("busy"), busy_},
+        {QStringLiteral("failed"), failed_},
+        {QStringLiteral("source"), image_source_},
+        {QStringLiteral("x"), tile_rect_.x()},
+        {QStringLiteral("y"), tile_rect_.y()},
+        {QStringLiteral("width"), tile_rect_.width()},
+        {QStringLiteral("height"), tile_rect_.height()},
+        {QStringLiteral("fullWidth"), full_size_.width()},
+        {QStringLiteral("fullHeight"), full_size_.height()},
+    };
+}
+
 void ReviewFocusDetailCoordinator::request(
     const QString& photo_id,
     const QString& source_path,
     const double center_x,
-    const double center_y
+    const double center_y,
+    const QSize viewport,
+    const QString& viewport_key
 ) {
+    if (viewport_key.isEmpty() && viewportActive()) {
+        return;
+    }
     if (photo_id.isEmpty() || source_path.isEmpty() || !std::isfinite(center_x)
-        || !std::isfinite(center_y)) {
+        || !std::isfinite(center_y) || viewport.isEmpty()
+        || std::max(viewport.width(), viewport.height()) > MAX_REVIEW_VIEWPORT_SIDE) {
         clear();
         return;
     }
@@ -154,13 +187,17 @@ void ReviewFocusDetailCoordinator::request(
         .source_path = source_path,
         .center_x = std::clamp(center_x, 0.0, 1.0),
         .center_y = std::clamp(center_y, 0.0, 1.0),
+        .viewport = viewport,
         .generation = generation,
         .render_token = render_token,
     };
     store_->clear(generation);
     resetPresentation();
+    viewport_key_ = viewport_key;
     busy_ = true;
-    status_text_ = tr("Preparing 100% focus detail…");
+    if (!viewportActive()) {
+        status_text_ = tr("Preparing 100% focus detail…");
+    }
     emit stateChanged();
     if (!watcher_.isRunning()) {
         debounce_timer_.start();
@@ -168,6 +205,9 @@ void ReviewFocusDetailCoordinator::request(
 }
 
 void ReviewFocusDetailCoordinator::clear() {
+    if (!busy_ && !ready_ && !failed_ && !viewportActive()) {
+        return;
+    }
     const quint64 generation = ++next_generation_;
     (void)token_factory_();
     pending_request_.reset();
@@ -175,10 +215,14 @@ void ReviewFocusDetailCoordinator::clear() {
     current_request_ = {};
     store_->clear(generation);
     resetPresentation();
+    viewport_key_.clear();
     emit stateChanged();
 }
 
 void ReviewFocusDetailCoordinator::retranslateUi() {
+    if (viewportActive()) {
+        return;
+    }
     if (busy_) {
         status_text_ = tr("Preparing 100% focus detail…");
     } else if (ready_) {
@@ -214,14 +258,20 @@ void ReviewFocusDetailCoordinator::finish() {
         failed_ = true;
         ready_ = false;
         image_source_.clear();
-        status_text_ = tr("100% focus detail is unavailable");
+        if (!viewportActive()) {
+            status_text_ = tr("100% focus detail is unavailable");
+        }
     } else {
-        store_->publish(result.request.generation, result.image);
+        store_->publish(result.request.generation, result.frame.image);
+        tile_rect_ = {result.frame.origin, result.frame.image.size()};
+        full_size_ = result.frame.full_size;
         failed_ = false;
         ready_ = true;
         image_source_ = QStringLiteral("image://shadow-review-detail/focus?generation=%1")
                             .arg(result.request.generation);
-        status_text_ = tr("100% focus detail ready");
+        if (!viewportActive()) {
+            status_text_ = tr("100% focus detail ready");
+        }
     }
     emit stateChanged();
 }
@@ -229,6 +279,8 @@ void ReviewFocusDetailCoordinator::finish() {
 void ReviewFocusDetailCoordinator::resetPresentation() {
     image_source_.clear();
     status_text_.clear();
+    tile_rect_ = {};
+    full_size_ = {};
     busy_ = false;
     ready_ = false;
     failed_ = false;

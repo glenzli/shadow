@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -637,7 +638,14 @@ int stage_raw_frame(const fs::path& input, const fs::path& manifest, const std::
     const auto receipt =
         image::write_raw_frame_staging(session->decode_raw_frame(), manifest, nonce);
     std::cout << image::raw_frame_staging_schema << " raw-frame-staging " << nonce << ' '
-              << receipt.width << ' ' << receipt.height << ' ' << receipt.sample_bytes << '\n';
+              << receipt.width << ' ' << receipt.height << ' ' << receipt.sample_bytes;
+    const auto* report_router = std::getenv("SHADOW_RAW_FRAME_ROUTER_IDENTITY");
+    if (report_router != nullptr && std::string_view(report_router) == "1") {
+        std::cout << ' ' << hex_encode_bounded(
+            provider->info().version, max_identity_text_bytes, "staged RAW provider router"
+        );
+    }
+    std::cout << '\n';
     return 0;
 }
 

@@ -689,7 +689,9 @@ the existing materializer, while forced Metal fails closed. Unknown/non-resident
 CPU continue through complete CPU materialization. `src/proxy/full_edit_detail.cpp` owns the
 resulting session, apron/geometry composition, CPU tile execution, and terminal resident-device
 failure: after publication it never silently substitutes CPU pixels or provenance. Materialized
-paths preserve the public `DevelopedSourcePixels` contract.
+paths preserve the public `DevelopedSourcePixels` contract. Validated RawFrames staged by Provider
+Host use the same resident admission for detail viewports. Staged full-image export uses
+the materialized source path.
 `src/proxy/full_edit_detail_metal_source.*` owns the native
 CFA→DCP/demosaic→region-optics→source-rendering transaction and adopts its same-device fp32 tile into
 warm editing without a RAW re-upload, fp32 readback, or full-frame fp32 allocation.

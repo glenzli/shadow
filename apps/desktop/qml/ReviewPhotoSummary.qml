@@ -7,6 +7,7 @@ ColumnLayout {
     id: summary
 
     required property var review
+    readonly property bool hasSelection: review.selectedPhotoId.length > 0
 
     function localizedVisualRole(role) {
         switch (String(role).trim().toLowerCase()) {
@@ -19,14 +20,14 @@ ColumnLayout {
         }
     }
 
-    spacing: 10
+    spacing: 8
 
     Label {
-        text: qsTranslate("ReviewWorkspace", "PHOTO")
-        color: summary.review.textMuted
-        font.pixelSize: Theme.fontMeta
+        text: qsTranslate("ReviewWorkspace", "Photo")
+        color: summary.review.textPrimary
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontTitle
         font.weight: Font.DemiBold
-        font.letterSpacing: 1.6
     }
 
     Label {
@@ -34,30 +35,28 @@ ColumnLayout {
         text: summary.review.selectedTitle.length > 0
             ? summary.review.selectedTitle
             : qsTranslate("ReviewWorkspace", "Nothing selected")
-        color: summary.review.textPrimary
-        font.pixelSize: Theme.fontTitle
-        font.weight: Font.Medium
+        color: summary.hasSelection ? summary.review.textPrimary : summary.review.textMuted
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontBody
+        font.weight: summary.hasSelection ? Font.DemiBold : Font.Normal
         elide: Text.ElideRight
     }
 
     Label {
         Layout.fillWidth: true
+        visible: summary.hasSelection && text.length > 0
         text: summary.review.selectedPath
         color: summary.review.textMuted
+        renderType: Theme.controlTextRenderType
         font.pixelSize: Theme.fontMeta
         wrapMode: Text.NoWrap
         maximumLineCount: 1
         elide: Text.ElideMiddle
     }
 
-    Rectangle {
-        Layout.fillWidth: true
-        Layout.preferredHeight: 1
-        color: summary.review.border
-    }
-
     RowLayout {
         Layout.fillWidth: true
+        visible: summary.hasSelection
         spacing: 6
 
         Label {
@@ -91,6 +90,7 @@ ColumnLayout {
     Rectangle {
         Layout.fillWidth: true
         Layout.preferredHeight: 1
+        visible: summary.hasSelection
         color: summary.review.border
     }
 }

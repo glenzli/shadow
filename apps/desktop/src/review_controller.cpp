@@ -139,7 +139,8 @@ bool ReviewController::photoInspectionFailed() const noexcept {
 }
 
 QString ReviewController::focusDetailImageSource() const {
-    return focus_detail_coordinator_.imageSource();
+    return focus_detail_coordinator_.viewportActive()
+        ? QString{} : focus_detail_coordinator_.imageSource();
 }
 
 QString ReviewController::focusDetailStatusText() const {
@@ -147,15 +148,19 @@ QString ReviewController::focusDetailStatusText() const {
 }
 
 bool ReviewController::focusDetailBusy() const noexcept {
-    return focus_detail_coordinator_.busy();
+    return !focus_detail_coordinator_.viewportActive() && focus_detail_coordinator_.busy();
 }
 
 bool ReviewController::focusDetailReady() const noexcept {
-    return focus_detail_coordinator_.ready();
+    return !focus_detail_coordinator_.viewportActive() && focus_detail_coordinator_.ready();
 }
 
 bool ReviewController::focusDetailFailed() const noexcept {
-    return focus_detail_coordinator_.failed();
+    return !focus_detail_coordinator_.viewportActive() && focus_detail_coordinator_.failed();
+}
+
+QVariantMap ReviewController::viewportDetail() const {
+    return focus_detail_coordinator_.viewportDetail();
 }
 
 bool ReviewController::comparisonBusy() const noexcept {

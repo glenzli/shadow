@@ -133,7 +133,7 @@ ApplicationWindow {
                 onClicked: lutFolderDialog.open()
             }
             ShadowIconButton {
-                source: "qrc:/icons/redo.svg"
+                source: "qrc:/icons/refresh.svg"
                 toolTipText: qsTr("Rescan LUT folders")
                 accessibleName: toolTipText
                 onClicked: root.lutLibrary.rescan()

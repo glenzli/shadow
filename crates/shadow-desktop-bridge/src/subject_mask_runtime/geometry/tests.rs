@@ -47,6 +47,35 @@ fn crop_maps_output_edges_back_to_original_crop_edges() {
 }
 
 #[test]
+fn box_and_visible_samples_track_a_rotated_crop() {
+    let geometry = PhotoGeometry::new(
+        domain_unit(0.25),
+        domain_unit(0.125),
+        domain_unit(0.75),
+        domain_unit(0.875),
+        PhotoQuarterTurn::Clockwise90,
+        true,
+        false,
+    )
+    .unwrap();
+    let extent = RasterExtent::new(400, 200).unwrap();
+    let bounds = NormalizedMaskBox {
+        left: AiUnitInterval::new(0.25).unwrap(),
+        top: AiUnitInterval::new(0.25).unwrap(),
+        right: AiUnitInterval::new(0.75).unwrap(),
+        bottom: AiUnitInterval::new(0.75).unwrap(),
+    };
+    let original = map_output_box_to_original(bounds, geometry, extent);
+    assert_close(original.left.get(), 0.375);
+    assert_close(original.right.get(), 0.625);
+    assert_close(original.top.get(), 0.3125);
+    assert_close(original.bottom.get(), 0.6875);
+    assert!(visible_canvas_samples(geometry, extent).all(|(point, _)| {
+        (0.25..0.75).contains(&point.x.get()) && (0.125..0.875).contains(&point.y.get())
+    }));
+}
+
+#[test]
 fn clockwise_rotation_and_flips_follow_the_native_inverse_mapping() {
     let clockwise = PhotoGeometry::new(
         domain_unit(0.0),

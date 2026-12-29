@@ -78,7 +78,8 @@ Rectangle {
     readonly property bool beforeFrameReady: beforeFrameReadyState
     readonly property bool detailImageReady: detailImageReadyState
     readonly property bool detailImageLoadFailed: detailImageLoadFailedState
-    readonly property bool showingFullDetail: !fitView && zoomFactor >= 1.0 && !comparisonActive && editor.detailMode && editor.detailTiles.length > 0 && detailImageReadyState
+    readonly property bool showingFullDetail: detailWanted && editor.detailMode
+        && editor.detailTiles.length > 0 && detailImageReadyState
     readonly property bool detailLoupeAvailable: editor.active
         && activeToolMode === toolNone && !comparisonActive
 
@@ -93,14 +94,19 @@ Rectangle {
     property bool beforeFrameReadyState: false
     property bool detailImageReadyState: false
     property bool detailImageLoadFailedState: false
+    property real pendingPixelZoom: 0
 
     readonly property string visiblePreviewSource: editor.previewSource.length > 0 ? editor.previewSource : editor.provisionalPreviewSource
+    readonly property var subjectEmphasis: editor.subjectEmphasis
+    readonly property bool subjectDraftActive: subjectEmphasis ? subjectEmphasis.active : false
+    readonly property string subjectDraftSource: subjectDraftActive && subjectEmphasis.previewEnabled
+        && !comparisonActive ? subjectEmphasis.previewSource : ""
     readonly property bool showingProvisionalPreview: editor.previewSource.length === 0 && editor.provisionalPreviewSource.length > 0
     readonly property bool dualComparison: comparisonActive && beforeReady && (comparisonMode === comparisonSideBySide || comparisonMode === comparisonStacked)
     readonly property bool zebraPreviewAvailable: {
         if (!zebraEnabled || dustViewEnabled || !editor.active || !previewFrameReadyState
                 || readyPreviewGenerationState.length === 0 || showingProvisionalPreview
-                || comparisonActive) {
+                || comparisonActive || subjectDraftSource.length > 0) {
             return false
         }
         const histogram = editor.histogramStatus
@@ -111,18 +117,24 @@ Rectangle {
     // Pixel-sized Recipe parameters are authored against the oriented level-zero source, not the
     // bounded 1536px preview texture. The texture remains only a compatibility fallback while the
     // first authoritative preview response is loading.
-    readonly property real imagePixelWidth: editor.levelZeroWidth > 0
-        ? editor.levelZeroWidth
-        : (editor.detailFullWidth > 0
-            ? editor.detailFullWidth
-            : Math.max(1, editedPreview.sourceSize.width))
-    readonly property real imagePixelHeight: editor.levelZeroHeight > 0
-        ? editor.levelZeroHeight
-        : (editor.detailFullHeight > 0
-            ? editor.detailFullHeight
-            : Math.max(1, editedPreview.sourceSize.height))
+    readonly property bool sourceGeometryReady: (editor.levelZeroWidth > 0 && editor.levelZeroHeight > 0)
+        || (editor.detailFullWidth > 0 && editor.detailFullHeight > 0)
+    readonly property size sourceGeometry: editor.levelZeroWidth > 0 && editor.levelZeroHeight > 0
+        ? Qt.size(editor.levelZeroWidth, editor.levelZeroHeight)
+        : editor.detailFullWidth > 0 && editor.detailFullHeight > 0
+            ? Qt.size(editor.detailFullWidth, editor.detailFullHeight)
+            : Qt.size(Math.max(1, editedPreview.sourceSize.width), Math.max(1, editedPreview.sourceSize.height))
+    readonly property real imagePixelWidth: viewportState.imagePixelWidth
+    readonly property real imagePixelHeight: viewportState.imagePixelHeight
     readonly property real fitScale: viewportState.fitScale
     readonly property real displayScale: viewportState.displayScale
+    readonly property int detailPixelWidth: Math.max(1, Math.ceil(previewFlick.width / displayScale))
+    readonly property int detailPixelHeight: Math.max(1, Math.ceil(previewFlick.height / displayScale))
+    readonly property int previewRasterEdge: Math.max(editedPreview.sourceSize.width, editedPreview.sourceSize.height)
+    readonly property bool detailWanted: sourceGeometryReady && !fitView && !comparisonActive && editor.active
+        && (zoomFactor >= 1 || (previewRasterEdge > 0
+            && Math.max(imagePixelWidth, imagePixelHeight) * zoomFactor > previewRasterEdge
+            && Math.max(detailPixelWidth, detailPixelHeight) <= 4096))
 
     readonly property color panel: Theme.panel
     readonly property color frameBorderColor: Theme.border
@@ -163,6 +175,16 @@ Rectangle {
     onReadyPreviewGenerationStateChanged: previewFrameStateChanged()
     onDetailImageReadyStateChanged: detailFrameStateChanged()
     onDetailImageLoadFailedStateChanged: detailFrameStateChanged()
+    onSourceGeometryChanged: if (componentReady) Qt.callLater(syncSourceGeometry)
+    onSourceGeometryReadyChanged: if (componentReady) Qt.callLater(syncSourceGeometry)
+    onDetailWantedChanged: if (componentReady && !fitView) Qt.callLater(requestVisibleDetail)
+    onSubjectDraftActiveChanged: {
+        if (subjectDraftActive) {
+            comparisonActive = false
+            detailLoupeState.close()
+            dustViewEnabled = false
+        }
+    }
 
     function previewGeneration(source) {
         const match = String(source).match(/[?&]generation=([^&#]+)/);
@@ -180,6 +202,7 @@ Rectangle {
 
     function resetView() {
         dustViewEnabled = false;
+        pendingPixelZoom = 0;
         viewportState.reset();
         detailImageReadyState = false;
         detailImageLoadFailedState = false;
@@ -188,6 +211,17 @@ Rectangle {
         editor.leaveDetailMode();
         if (detailLoupeVisible)
             Qt.callLater(detailLoupeState.requestDetail);
+    }
+
+    function syncSourceGeometry() {
+        if (viewportState.continuousZoomActive)
+            return
+        const changed = viewportState.replaceImageGeometry(sourceGeometry.width, sourceGeometry.height)
+        if (sourceGeometryReady && pendingPixelZoom > 0) {
+            setPixelZoom(pendingPixelZoom)
+        } else if (changed && !fitView) {
+            requestVisibleDetail()
+        }
     }
 
     function toggleDustView() {
@@ -253,55 +287,61 @@ Rectangle {
             detailLoupeState.requestDetail()
             return
         }
-        if (fitView || zoomFactor < 1.0 || comparisonActive || !editor.active) {
+        if (!detailWanted) {
             editor.leaveDetailMode();
             return;
         }
         requestedDetailCenterX = normalizedCenterX();
         requestedDetailCenterY = normalizedCenterY();
-        const pixelWidth = Math.max(1, Math.ceil(previewFlick.width / displayScale));
-        const pixelHeight = Math.max(1, Math.ceil(previewFlick.height / displayScale));
-        if (pixelWidth > 8192 || pixelHeight > 8192) {
+        if (detailPixelWidth > 8192 || detailPixelHeight > 8192) {
             editor.leaveDetailMode();
             detailImageLoadFailedState = true;
             return;
         }
         detailImageLoadFailedState = false;
-        editor.requestDetailViewport(requestedDetailCenterX, requestedDetailCenterY, pixelWidth, pixelHeight, true);
+        editor.requestDetailViewport(requestedDetailCenterX, requestedDetailCenterY,
+            detailPixelWidth, detailPixelHeight, true);
     }
 
     function directViewportPositionChanged() {
-        if (!componentReady || fitView || zoomFactor < 1.0 || comparisonActive || !editor.active || previewFlick.moving || previewFlick.flicking || suppressViewportTracking || viewportState.applyingTransform || viewportState.continuousZoomActive || (!editor.detailMode && !detailImageReadyState))
+        if (!componentReady || !detailWanted || previewFlick.moving || previewFlick.flicking || suppressViewportTracking || viewportState.applyingTransform || viewportState.continuousZoomActive || (!editor.detailMode && !detailImageReadyState))
             return;
         directViewportSettle.restart();
     }
 
     function setPixelZoom(value) {
         detailLoupeState.close()
+        if (!sourceGeometryReady) {
+            pendingPixelZoom = value
+            return
+        }
+        pendingPixelZoom = 0
         viewportState.zoomAt(previewFlick.width / 2, previewFlick.height / 2, value);
         canvas.requestVisibleDetail();
     }
 
     function zoomAtViewport(viewportX, viewportY, value, settleDetail) {
         detailLoupeState.close()
+        pendingPixelZoom = 0
         viewportState.zoomAt(zoomAnchorX(viewportX), zoomAnchorY(viewportY), value);
         if (settleDetail)
             canvas.requestVisibleDetail();
     }
 
     function zoomStepAtViewport(viewportX, viewportY, direction) {
-        if (direction > 0 && fitView) {
+        const current = fitView ? fitScale * deviceScale : zoomFactor;
+        if (direction > 0 && fitView && current < 1.0 - 0.001) {
             zoomAtViewport(viewportX, viewportY, 1.0, true);
             return;
         }
         const steps = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0];
-        if (direction < 0 && zoomFactor <= steps[0] + 0.001) {
+        if (direction < 0 && current <= steps[0] + 0.001) {
             resetView();
             return;
         }
         if (direction > 0) {
             for (let index = 0; index < steps.length; ++index) {
-                if (steps[index] > zoomFactor + 0.001) {
+                if (steps[index] > current + 0.001) {
                     zoomAtViewport(viewportX, viewportY, steps[index], true);
                     return;
                 }
@@ -309,7 +349,7 @@ Rectangle {
             return;
         }
         for (let index = steps.length - 1; index >= 0; --index) {
-            if (steps[index] < zoomFactor - 0.001) {
+            if (steps[index] < current - 0.001) {
                 zoomAtViewport(viewportX, viewportY, steps[index], true);
                 return;
             }
@@ -324,6 +364,7 @@ Rectangle {
 
     function finishContinuousZoom() {
         viewportState.finishContinuousZoom();
+        syncSourceGeometry();
         canvas.requestVisibleDetail();
     }
 
@@ -342,7 +383,7 @@ Rectangle {
     onDeviceScaleChanged: {
         if (detailLoupeVisible && fitView)
             return
-        if (!componentReady || fitView || zoomFactor < 1.0 || !editor.active)
+        if (!componentReady || !detailWanted)
             return;
         editor.leaveDetailMode();
         Qt.callLater(function () {
@@ -351,7 +392,10 @@ Rectangle {
         });
     }
 
-    Component.onCompleted: componentReady = true
+    Component.onCompleted: {
+        componentReady = true
+        syncSourceGeometry()
+    }
 
     Timer {
         id: directViewportSettle
@@ -363,8 +407,6 @@ Rectangle {
     PrecisionViewportState {
         id: viewportState
         flickable: previewFlick
-        imagePixelWidth: canvas.imagePixelWidth
-        imagePixelHeight: canvas.imagePixelHeight
         deviceScale: canvas.deviceScale
         viewportWidth: canvas.dualComparison
             ? Math.max(1, previewFlick.width
@@ -404,6 +446,7 @@ Rectangle {
             comparisonSideBySide: canvas.comparisonSideBySide
             comparisonStacked: canvas.comparisonStacked
             fitView: canvas.fitView
+            sourceGeometryReady: canvas.sourceGeometryReady
             zoomFactor: canvas.zoomFactor
             zoomToolActive: canvas.zoomToolActive
             detailLoupeVisible: canvas.detailLoupeVisible
@@ -579,15 +622,23 @@ Rectangle {
                 }
 
                 Image {
-                    objectName: "subjectEmphasisCandidateOverlay"
+                    objectName: "subjectEmphasisGradePreview"
+                    anchors.fill: parent
+                    z: 3
+                    source: canvas.subjectDraftSource
+                    visible: canvas.subjectDraftSource.length > 0
+                    fillMode: Image.Stretch
+                    asynchronous: true
+                    retainWhileLoading: true
+                    cache: false
+                }
+
+                PrecisionSubjectEmphasisOverlay {
                     anchors.fill: parent
                     z: 100
-                    source: canvas.editor.subjectEmphasis && canvas.editor.subjectEmphasis.active
-                        ? canvas.editor.subjectEmphasis.maskSource : ""
-                    visible: !canvas.comparisonActive && canvas.previewFrameReady
-                        && source.toString().length > 0
-                    fillMode: Image.Stretch
-                    cache: false
+                    controller: canvas.subjectEmphasis
+                    interactionEnabled: canvas.subjectDraftActive
+                        && !canvas.comparisonActive && canvas.previewFrameReady
                 }
 
                 PrecisionAiMaskPromptOverlay {
@@ -759,6 +810,7 @@ Rectangle {
     PrecisionCanvasStatusOverlays {
         anchors.fill: parent
         z: 200
+        detailHudTopMargin: canvasToolbar.height + 6
         editor: canvas.editor
         comparisonActive: canvas.comparisonActive
         comparisonMode: canvas.comparisonMode

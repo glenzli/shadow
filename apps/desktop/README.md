@@ -1019,7 +1019,8 @@ Precision presentation follows the same responsibility tree:
 - [`qml/PrecisionCanvas.qml`](qml/PrecisionCanvas.qml) owns the preview viewport, zoom/detail
   transport, tool/comparison surface composition, and their stable workspace-facing state.
 - [`qml/PrecisionViewportState.qml`](qml/PrecisionViewportState.qml) owns synchronous pan/zoom
-  transforms and shared comparison anchors. [`qml/PrecisionDetailSurface.qml`](qml/PrecisionDetailSurface.qml)
+  transforms, shared comparison anchors, and framing continuity across source geometry upgrades.
+  [`qml/PrecisionDetailSurface.qml`](qml/PrecisionDetailSurface.qml)
   swaps full-detail pixels together with their source-coordinate rectangle after image readiness.
 - [`qml/PrecisionDetailLoupe.qml`](qml/PrecisionDetailLoupe.qml) presents one non-persistent
   focus/manual picture-in-picture viewport from the existing full-detail tile transport; camera
@@ -1176,12 +1177,11 @@ Review presentation keeps the workspace focused on selection and orchestration:
   Changing scope or selecting another photo clears that intent. The filmstrip keeps its keyboard
   focus within its own presentation when switching between the photo canvas and its controls.
   [`qml/ReviewPreviewViewport.qml`](qml/ReviewPreviewViewport.qml) owns the filmstrip
-  and ordinary comparison's display-only zoom, pan, and selection reset, reusing the Precision
-  view transform and gesture components. Comparison optionally links magnification and normalized
-  image centers; a loading peer retains only the latest transform. Gestures reuse the same bounded
-  preview request and Qt texture: no source rebind, Recipe invalidation, image request, or additional
-  host/device image transfer is introduced. The 100% control refers to preview pixels; original
-  detail remains a Precision workflow. They share [`qml/ReviewPhotoAffinity.qml`](qml/ReviewPhotoAffinity.qml) for Like/star
+  and ordinary comparison's zoom, pan, and selection reset, reusing the Precision view transform
+  and gesture components. Filmstrip preview upgrades keep the same framing. A settled zoom on a
+  local original requests the visible level-zero region, and 100% uses physical display pixels.
+  Comparison optionally links magnification and normalized image centers using bounded previews.
+  The filmstrip and comparison share [`qml/ReviewPhotoAffinity.qml`](qml/ReviewPhotoAffinity.qml) for Like/star
   evidence and [`qml/ShadowRoundedImage.qml`](qml/ShadowRoundedImage.qml) for true rounded image
   clipping, so both browsing modes use edge-to-edge cropped thumbnails without sharing interaction
   state. [`qml/ReviewRemoteSourceIndicator.qml`](qml/ReviewRemoteSourceIndicator.qml) owns the
@@ -1411,12 +1411,11 @@ Review presentation keeps the workspace as the composition and compatibility sur
   Library page generation. Focused coordinator and session tests cover rapid reselection, clear,
   failure/retry, and same-identity refresh.
 - [`src/review_focus_detail_coordinator.*`](src/review_focus_detail_coordinator.hpp) owns the
-  cancellable focus-region request after inspection publishes a real camera focus position. It
-  reuses the current photo Recipe and the Precision level-zero detail renderer, requests one
-  384-pixel region, coalesces rapid filmstrip navigation, and rejects stale completion.
-  [`src/review_focus_detail_provider.*`](src/review_focus_detail_provider.hpp) retains only that
-  current generation for asynchronous QML image delivery; Review does not build a second RAW or
-  edit pipeline and does not retain a full-resolution presentation image.
+  cancellable Review detail request. An explicit filmstrip viewport takes priority over the
+  sidebar's 384-pixel camera focus crop. Both consume the current photo Recipe through
+  [`src/edit_task_runner.cpp`](src/edit_task_runner.cpp) and its level-zero geometry.
+  [`src/review_focus_detail_provider.*`](src/review_focus_detail_provider.hpp) retains the
+  current bounded region for asynchronous QML image delivery.
 - [`src/review_library_metadata_coordinator.cpp`](src/review_library_metadata_coordinator.cpp)
   keeps metadata reads, manual corrections, batch capture-time and coordinate preview/apply, GPX
   parsing/preview, and confirmed batch application off the GUI thread. Decoder EXIF remains the immutable
@@ -2168,12 +2167,18 @@ opt-in smoke harness, not normal interactive sessions or export deadlines.
 
 ## Local subject emphasis preview
 
-`edit_subject_emphasis_controller` owns an independent Precision draft: local QwenVL describes the
-current edited crop, the user confirms an English subject query, and GroundingDINO/SAM return a
-selection preview. Visible subject/background measurements choose one restrained adjustment or
-recommend leaving the image unchanged. Applying adds one ordinary masked Grade Node in one undo
-transition. Strength uses existing node rendering; it never reruns inference. The preview is a
-selection preview, not a simulated edited image. Normal before/after remains available after apply.
+`edit_subject_emphasis_controller` owns the Precision draft. macOS Vision proposes a visible
+foreground instance. The adjacent Draw subject box action starts directly with manual guidance
+on any platform. A canvas box and include/exclude guides in
+[`PrecisionSubjectEmphasisOverlay.qml`](qml/PrecisionSubjectEmphasisOverlay.qml) refine it with
+local SAM. Other platforms start with manual guidance. Typing a subject uses local grounding;
+the optional Qwen description is a separate action under Find by description.
+
+The main canvas can show mask coverage, the current working image, or the actual transient grade.
+Visible subject/background measurements can suggest a restrained adjustment. Either way the
+selection can be saved as one editable masked Grade Node in one undo transition. The strength
+gesture reuses the staged raster and warm source; it submits only the newest pending grade. It
+does not ask a provider or publish a Recipe preview cache.
 `PrecisionSubjectEmphasisHeader.qml` keeps Cancel/Done outside the scrolling inspector; dismissal
 closes the assistant while preserving any applied node and its undo history.
 
@@ -2181,13 +2186,12 @@ The independent editor explicitly uses the installed Shadow Infer Runtime creden
 existing `SHADOW_INFER_CREDENTIAL_FILE` override). Catalog, derived masks, cache, and preferences
 remain private to that editing session. All requests retain local-only, offline, no-fallback policy.
 
-For explicit local-provider acceptance, launch a disposable `--pipeline-edit` request with
-`SHADOW_SUBJECT_EMPHASIS_SMOKE_QUERY` set to a known visible English subject. The inert-by-default
-`subject_emphasis_smoke_harness` verifies cancellation before mutation, real Qwen evidence, semantic
-selection, the main-canvas overlay, one-node apply, exact undo/redo, strength-only changes, and then
-runs the request's normal export. The fixture must admit a restrained adjustment; no-adjustment
-policy cases live in the bridge owner's unit tests. This opt-in check requires installed local
-providers and a valid Shadow credential; it never substitutes an external or cloud provider.
+Use a disposable `--pipeline-edit` request with `SHADOW_SUBJECT_EMPHASIS_SMOKE_AUTO=1` to exercise
+Vision, cancellation, preview, apply, undo/redo and export. The smoke harness accepts normalized
+box and point guides in `SHADOW_SUBJECT_EMPHASIS_SMOKE_GUIDES`, optionally with
+`SHADOW_SUBJECT_EMPHASIS_SMOKE_GUIDED_ONLY=1`, or a visible English query in
+`SHADOW_SUBJECT_EMPHASIS_SMOKE_QUERY` to exercise the optional local providers. Those paths use
+the existing Shadow Runtime credential and local-only admission.
 
 ### Expanded color map
 

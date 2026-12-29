@@ -14,6 +14,7 @@ Item {
     required property bool fitView
     required property real zoomFactor
     required property real fitZoomFactor
+    property real maximumZoom: 4
 
     property real pinchStartZoom: 1.0
     property bool wheelGestureActive: false
@@ -148,7 +149,7 @@ Item {
                 zoomInput.continuousZoomStarted()
             }
             zoomInput.pinchStartZoom = Math.max(
-                0.05, Math.min(4.0,
+                0.05, Math.min(Math.max(zoomInput.maximumZoom, zoomInput.zoomFactor),
                     zoomInput.pinchStartZoom * Math.exp(delta / 600.0)))
             zoomInput.continuousZoomRequested(
                 event.x, event.y, zoomInput.pinchStartZoom)

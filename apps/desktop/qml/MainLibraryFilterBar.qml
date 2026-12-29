@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 
 // Owns the complete Library filter projection and its controller mutations.
-Rectangle {
+Item {
     id: filterBar
 
     required property var controller
@@ -64,9 +64,6 @@ Rectangle {
 
     implicitWidth: filterControls.implicitWidth + 12
     implicitHeight: Theme.controlHeight
-    radius: 7
-    color: filterBar.anyFilterActive
-        ? Theme.accentSurfaceQuiet : Theme.surfaceSubtle
 
     MainLibrarySortMenu {
         id: sortMenu
@@ -126,8 +123,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTranslate("Main", "FILTER")
             color: Theme.textMuted
-            font.pixelSize: Theme.fontCaption
-            font.letterSpacing: 0.7
+            font.pixelSize: Theme.fontMeta
 
             TapHandler {
                 onTapped: filterBar.advancedFilterRequested()

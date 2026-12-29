@@ -596,6 +596,42 @@ void public_automatic_route_reuses_one_resident_viewport() {
             && first.bytes == repeated.bytes,
         "automatic full-detail routing retains one CFA owner and reuses one native viewport"
     );
+
+    auto frame = detail_fixture();
+    SyntheticRawSession metadata_session(frame);
+    auto staged = image::prepare_full_edit_detail(
+        metadata_session,
+        detail_plan(),
+        std::move(frame),
+        image::FullEditDetailSourceRequirements{}
+    );
+    const auto staged_tile = staged.render_rgb8(nodes, tile);
+    expect(
+        metadata_session.raw_frame_count() == 0U && metadata_session.processed_count() == 0U
+            && staged.retained_bytes() < complete_fp32_bytes && staged.dimensions() == detail.dimensions()
+            && staged_tile.execution.backend == image::DetailTileRenderBackend::metal
+            && !staged_tile.execution.fell_back && staged_tile.bytes == first.bytes,
+        "the staged RAW path uses the same resident preparation and exact display pixels"
+    );
+
+    auto export_plan = detail_plan();
+    export_plan.intent = image::RawDevelopmentIntent::export_image;
+    auto exported = image::prepare_full_edit_detail(
+        metadata_session,
+        export_plan,
+        detail_fixture(),
+        image::FullEditDetailSourceRequirements{}
+    );
+    const auto export_tile = exported.render_rgb8(nodes, tile);
+    expect(
+        exported.cpu_replay_available() && exported.retained_bytes() >= complete_fp32_bytes
+            && std::equal(staged_tile.bytes.begin(), staged_tile.bytes.end(),
+                export_tile.bytes.begin(), export_tile.bytes.end(),
+                [](std::uint8_t left, std::uint8_t right) {
+                    return std::abs(static_cast<int>(left) - static_cast<int>(right)) <= 1;
+                }),
+        "staged native detail matches the materialized RAW export within one display code value"
+    );
 }
 
 void composite_requirements_retain_an_exact_cpu_replay_source() {

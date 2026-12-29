@@ -31,7 +31,7 @@ Popup {
     readonly property var sections: [
         { key: "general", title: qsTr("General"), subtitle: qsTr("Appearance & language"), icon: "qrc:/icons/settings.svg" },
         { key: "library", title: qsTr("Library"), subtitle: qsTr("Thumbnails & metadata"), icon: "qrc:/icons/review-grid.svg" },
-        { key: "ai", title: qsTr("AI & Models"), subtitle: qsTr("Local processing policy"), icon: "qrc:/icons/mask.svg" },
+        { key: "ai", title: qsTr("AI & Models"), subtitle: qsTr("Local processing policy"), icon: "qrc:/icons/ai-models.svg" },
         { key: "storage", title: qsTr("Storage & Cache"), subtitle: qsTr("Limits & maintenance"), icon: "qrc:/icons/storage.svg" },
         { key: "maps", title: qsTr("Maps & Location"), subtitle: qsTr("Offline city data & Google"), icon: "qrc:/icons/map.svg" }
     ]
@@ -106,6 +106,7 @@ Popup {
                     width: parent.width
                     text: qsTr("Settings")
                     color: Theme.textPrimary
+                    renderType: Theme.controlTextRenderType
                     font.pixelSize: Theme.fontTitle
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
@@ -115,6 +116,7 @@ Popup {
                     width: parent.width
                     text: qsTr("Application, local AI, storage, and service preferences")
                     color: Theme.textMuted
+                    renderType: Theme.controlTextRenderType
                     font.pixelSize: Theme.fontMeta
                     elide: Text.ElideRight
                 }
@@ -214,6 +216,7 @@ Popup {
                                     Layout.fillWidth: true
                                     text: sectionButton.modelData.title
                                     color: Theme.textPrimary
+                                    renderType: Theme.controlTextRenderType
                                     font.pixelSize: Theme.fontSection
                                     font.weight: sectionButton.index === root.selectedIndex
                                         ? Font.DemiBold : Font.Medium
@@ -224,6 +227,7 @@ Popup {
                                     Layout.fillWidth: true
                                     text: sectionButton.modelData.subtitle
                                     color: Theme.textMuted
+                                    renderType: Theme.controlTextRenderType
                                     font.pixelSize: Theme.fontMeta
                                     elide: Text.ElideRight
                                 }

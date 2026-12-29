@@ -120,7 +120,7 @@ ColumnLayout {
                 buttonSize: 32
                 source: "qrc:/icons/undo.svg"
                 toolTipText: qsTr("Undo stroke")
-                enabled: tools.editor.imageCompletionBrushPoints.length > 0
+                enabled: tools.editor.imageCompletionHasBrushPoints
                     && !tools.editor.imageCompletionBusy
                 onClicked: tools.editor.undoImageCompletionStroke()
             }
@@ -130,7 +130,7 @@ ColumnLayout {
                 buttonSize: 32
                 source: "qrc:/icons/clear.svg"
                 toolTipText: qsTr("Clear")
-                enabled: tools.editor.imageCompletionBrushPoints.length > 0
+                enabled: tools.editor.imageCompletionHasBrushPoints
                     && !tools.editor.imageCompletionBusy
                 onClicked: tools.editor.clearImageCompletionSelection()
             }
@@ -164,7 +164,7 @@ ColumnLayout {
             displayMultiplier: 100
             suffix: "%"
             value: tools.editor.imageCompletionSelectionExpansion
-            enabled: tools.editor.imageCompletionBrushPoints.length > 0
+            enabled: tools.editor.imageCompletionHasBrushPoints
                 && !tools.editor.imageCompletionBusy
             onEdited: value => tools.editor.imageCompletionSelectionExpansion = value
         }

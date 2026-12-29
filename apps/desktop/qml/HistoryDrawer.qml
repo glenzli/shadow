@@ -445,14 +445,15 @@ Drawer {
                                     elide: Text.ElideRight
                                 }
 
-                                ShadowButton {
+                                ShadowIconButton {
+                                    source: "qrc:/icons/export.svg"
+                                    accessibleName: text
                                     id: exportVersionButton
                                     objectName: "exportPhotoVersion-" + photoRow.commitId
                                     visible: drawer.canUsePhotoEditor && photoRow.isNamed
                                     enabled: visible && !drawer.exportBusy && !drawer.editor.stateBusy
                                         && Boolean(drawer.editor.representationId)
                                         && Boolean(drawer.editor.sourcePath)
-                                    compact: true
                                     text: qsTr("Export version…")
                                     toolTipText: qsTr("Export this version without loading it or changing your current edits.")
                                     onClicked: {

@@ -32,7 +32,12 @@ ShadowDialog {
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fontBody
             }
-            ShadowButton { text: qsTr("Choose…"); onClicked: folderPicker.open() }
+            ShadowIconButton {
+                source: "qrc:/icons/folder-open.svg"
+                text: qsTr("Choose…")
+                toolTipText: qsTr("Choose an output folder")
+                onClicked: folderPicker.open()
+            }
         }
         GridLayout {
             columns: 2

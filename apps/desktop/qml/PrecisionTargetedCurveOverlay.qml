@@ -68,7 +68,7 @@ Item {
             ShadowIconButton {
                 visible: Boolean(root.tool && !root.tool.ready && !root.tool.busy)
                 buttonSize: 26; iconSize: 16
-                source: "qrc:/icons/redo.svg"
+                source: "qrc:/icons/refresh.svg"
                 toolTipText: qsTr("Retry sampling")
                 onClicked: root.tool.refresh()
             }

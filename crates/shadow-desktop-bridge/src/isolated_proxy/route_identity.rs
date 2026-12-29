@@ -122,6 +122,15 @@ impl DecoderSafetyKey {
         )
     }
 
+    pub(super) fn raw_frame_staging(source_path: &Path, helper_path: &Path) -> Result<Self> {
+        Self::for_operation(
+            source_path,
+            helper_path,
+            super::raw_frame_staging::PROTOCOL,
+            "raw-frame-staging",
+        )
+    }
+
     pub(super) fn is_current(&self, source_path: &Path, helper_path: &Path) -> bool {
         let Ok(after) = Self::for_operation(
             source_path,

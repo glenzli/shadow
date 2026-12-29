@@ -1,6 +1,6 @@
 //! Local image evidence and bounded photographic policy for subject emphasis.
-//! Qwen supplies descriptions, never Recipe parameters. The user chooses a
-//! query; measured visible subject/background pixels determine one small edit.
+//! An admitted foreground raster is independent of how it was selected.
+//! Measured subject/background pixels may suggest a small, editable grade.
 
 use anyhow::{Context, Result, bail};
 use image::ImageFormat;
@@ -84,7 +84,6 @@ impl DesktopSession {
                 .into_iter()
                 .map(|item| item.display_label)
                 .collect();
-            result.analysis_preview_jpeg = input.bytes;
             result.analysis_model = evidence.provenance.physical_model;
         }
         Ok(result)

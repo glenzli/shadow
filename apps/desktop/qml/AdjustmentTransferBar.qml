@@ -88,13 +88,15 @@ Rectangle {
                 implicitWidth: copyAdjustmentsButton.implicitWidth
                 implicitHeight: copyAdjustmentsButton.implicitHeight
 
-                ShadowButton {
+                ShadowIconButton {
                     id: copyAdjustmentsButton
                     objectName: "copyAdjustmentsButton"
                     anchors.fill: parent
-                    compact: true
+                    source: "qrc:/icons/duplicate.svg"
+                    variant: ShadowIconButton.Secondary
                     text: qsTr("Copy style or reference…")
                     enabled: bar.canCopy
+                    accessibleName: text
                     toolTipText: qsTr("Choose a style, a lighting reference, or both")
                     onClicked: bar.copyAdjustments()
                 }
@@ -105,37 +107,53 @@ Rectangle {
                     objectName: "copyAdjustmentsUnavailableToolTip"
                     parent: copyAction
                     visible: copyScopeHover.hovered && !copyAdjustmentsButton.enabled
+                        && !copyAdjustmentsButton.hovered
                         && copyAdjustmentsButton.toolTipText.length > 0
                     delay: 450
                     text: copyAdjustmentsButton.toolTipText
                 }
             }
 
-            ShadowButton {
+            ShadowIconButton {
                 objectName: "pasteAdjustmentsButton"
-                compact: true
+                source: "qrc:/icons/grade-node-paste.svg"
+                variant: ShadowIconButton.Secondary
                 visible: bar.editorActive && bar.contextVisible
                 text: bar.hasClipboard && bar.transferController.matchesReference
                     ? qsTr("Apply reference") : qsTr("Paste style")
                 enabled: bar.admissionEnabled && bar.hasClipboard && !bar.busy
                     && bar.editorActive && !bar.editor.stateBusy
                     && String(bar.editor.photoId) !== String(bar.transferController.sourcePhotoId)
+                accessibleName: text
                 toolTipText: bar.hasClipboard && bar.transferController.matchesReference
                     ? qsTr("Match this photo to the copied reference")
                     : qsTr("Append copied adjustments and preserve this photo's existing edits")
                 onClicked: bar.transferController.pasteToCurrentPhoto()
             }
 
-            ShadowButton {
-                objectName: "applyAdjustmentsToSelectionButton"
-                compact: true
+            RowLayout {
                 visible: bar.contextVisible && bar.hasClipboard
                     && bar.destinationTargets.length > 0
-                text: qsTr("Apply to %1 selected").arg(bar.destinationTargets.length)
-                variant: ShadowButton.Tinted
-                enabled: bar.admissionEnabled && !bar.busy
-                toolTipText: qsTr("Apply to the selected photos other than the source")
-                onClicked: bar.transferController.applyToPhotos(bar.destinationTargets)
+                spacing: 4
+
+                ShadowIconButton {
+                    objectName: "applyAdjustmentsToSelectionButton"
+                    source: "qrc:/icons/check.svg"
+                    variant: ShadowIconButton.Tinted
+                    text: qsTr("Apply to %1 selected").arg(bar.destinationTargets.length)
+                    enabled: bar.admissionEnabled && !bar.busy
+                    accessibleName: text
+                    toolTipText: text + "\n"
+                        + qsTr("Apply to the selected photos other than the source")
+                    onClicked: bar.transferController.applyToPhotos(bar.destinationTargets)
+                }
+
+                Label {
+                    text: Number(bar.destinationTargets.length).toLocaleString(Qt.locale(), "f", 0)
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontMeta
+                    Accessible.ignored: true
+                }
             }
 
             Label {
@@ -172,13 +190,16 @@ Rectangle {
                 onClicked: bar.transferController.cancel()
             }
 
-            ShadowButton {
+            ShadowIconButton {
                 objectName: "adjustmentTransferResultsButton"
-                compact: true
+                source: "qrc:/icons/clipboard-list.svg"
                 visible: bar.hasResults
                 text: bar.available && bar.transferController.failed > 0
                     ? qsTr("Results · %1 need attention").arg(bar.transferController.failed)
                     : qsTr("Results")
+                toolTipText: text
+                foregroundColor: bar.available && bar.transferController.failed > 0
+                    ? Theme.warningText : Theme.transparent
                 onClicked: bar.openResults()
             }
         }

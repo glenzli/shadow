@@ -53,9 +53,10 @@ Rectangle {
             text: qsTr("Stop")
             onClicked: panel.linkController.cancel()
         }
-        ShadowButton {
+        ShadowIconButton {
+            source: "qrc:/icons/clipboard-list.svg"
+            toolTipText: text
             objectName: "sharedGradeLinkResultsButton"
-            compact: true
             text: qsTr("Shared node results")
             onClicked: panel.openResults()
         }

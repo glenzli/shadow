@@ -42,6 +42,12 @@ EditSubjectEmphasisController::EditSubjectEmphasisController(
         &EditSubjectEmphasisController::finish
     );
     connect(
+        &preview_worker_,
+        &QFutureWatcher<SubjectEmphasisPreview>::finished,
+        this,
+        &EditSubjectEmphasisController::finishPreview
+    );
+    connect(
         &apply_worker_,
         &QFutureWatcher<SubjectEmphasisApplyResult>::finished,
         this,
@@ -72,22 +78,38 @@ EditSubjectEmphasisController::EditSubjectEmphasisController(
     connect(&owner_, &EditController::autosavePendingChanged, this, resume);
     connect(&owner_, &EditController::stateBusyChanged, this, resume);
     if (owner_.ai_preferences_) {
-        const auto check_permission = [this] {
-            if (!owner_.subjectMaskExecutionAllowed()
-                || !owner_.ai_preferences_->imageUnderstandingExecutionAllowed())
-                cancel();
-        };
         connect(
             owner_.ai_preferences_,
             &AiPreferences::subjectMaskExecutionAllowedChanged,
             this,
-            check_permission
+            [this] {
+                if (!owner_.subjectMaskExecutionAllowed())
+                    cancel();
+                emit changed();
+            }
         );
         connect(
             owner_.ai_preferences_,
             &AiPreferences::imageUnderstandingExecutionAllowedChanged,
             this,
-            check_permission
+            [this] {
+                if (!owner_.ai_preferences_->imageUnderstandingExecutionAllowed()) {
+                    description_.clear();
+                    queries_.clear();
+                    described_ = false;
+                    if (active_ && kind_ == BackendSubjectMaskKind::SubjectAnalysis && busy()) {
+                        pending_ = false;
+                        ++generation_;
+                        if (job_) {
+                            try {
+                                backend_->cancelSubjectMaskJob(job_);
+                            } catch (...) {}
+                        }
+                        status_ = tr("Image description was cancelled.");
+                    }
+                }
+                notify();
+            }
         );
     }
 }
@@ -95,6 +117,12 @@ EditSubjectEmphasisController::EditSubjectEmphasisController(
 EditSubjectEmphasisController::~EditSubjectEmphasisController() {
     cancel();
     worker_.waitForFinished();
+    if (job_ && worker_.result().result.proposal_token) {
+        try {
+            backend_->discardSubjectMaskProposal(worker_.result().result.proposal_token);
+        } catch (...) {}
+    }
+    preview_worker_.waitForFinished();
     apply_worker_.waitForFinished();
     retireProposal();
     retireInput();
@@ -105,9 +133,30 @@ bool EditSubjectEmphasisController::current() const noexcept {
            && variant_id_ == owner_.active_variant_id_
            && photo_generation_ == owner_.photo_generation_ && before_ == owner_.grade_stack_;
 }
+bool EditSubjectEmphasisController::canDescribe() const noexcept {
+    return active_ && !busy() && owner_.ai_preferences_
+           && owner_.ai_preferences_->imageUnderstandingExecutionAllowed();
+}
+bool EditSubjectEmphasisController::automaticAvailable() const noexcept {
+#ifdef Q_OS_MACOS
+    return true;
+#else
+    return false;
+#endif
+}
+bool EditSubjectEmphasisController::hasAdjustment() const noexcept {
+    return hasMask() && (candidate_.emphasis_reason == 1 || candidate_.emphasis_reason == 2);
+}
+bool EditSubjectEmphasisController::canRefine() const noexcept {
+    return current() && !busy()
+           && (bounds_.isValid()
+               || std::any_of(points_.cbegin(), points_.cend(), [](const auto& p) {
+                      return p.foreground;
+                  }));
+}
 bool EditSubjectEmphasisController::canApply() const noexcept {
-    return current() && !busy() && candidate_.proposal_token != 0
-           && (candidate_.emphasis_reason == 1 || candidate_.emphasis_reason == 2) && strength_ > 0;
+    return current() && !busy() && hasMask() && !prompts_dirty_
+           && (!hasAdjustment() || strength_ == 0.0 || presented_revision_ == preview_revision_);
 }
 bool EditSubjectEmphasisController::applied() const noexcept {
     return !active_ && !applied_id_.isEmpty()
@@ -121,12 +170,101 @@ void EditSubjectEmphasisController::setStrength(double value) {
     if (!std::isfinite(value) || applying_)
         return;
     value = std::clamp(value, 0.0, 1.0);
-    if (applied())
+    if (applied()) {
         owner_.setGradeNodeStrength(value);
-    else
+    } else if (strength_ != value) {
         strength_ = value;
+        preview_enabled_ = true;
+        show_mask_ = false;
+        requestPreview();
+    }
     emit changed();
 }
+
+void EditSubjectEmphasisController::setShowMask(bool value) {
+    if (show_mask_ == value)
+        return;
+    show_mask_ = value;
+    emit changed();
+}
+
+void EditSubjectEmphasisController::setPreviewEnabled(bool value) {
+    if (preview_enabled_ == value)
+        return;
+    preview_enabled_ = value;
+    show_mask_ = false;
+    emit changed();
+}
+
+void EditSubjectEmphasisController::setPromptMode(int value) {
+    if (!active_ || busy() || value < 0 || value > 3 || value == prompt_mode_)
+        return;
+    prompt_mode_ = value;
+    if (value != 0)
+        show_mask_ = true;
+    emit changed();
+}
+
+QVariantList EditSubjectEmphasisController::promptPoints() const {
+    QVariantList points;
+    points.reserve(points_.size());
+    for (const auto& point : points_) {
+        points.push_back(
+            QVariantMap{
+                {QStringLiteral("x"), point.x},
+                {QStringLiteral("y"), point.y},
+                {QStringLiteral("foreground"), point.foreground},
+            }
+        );
+    }
+    return points;
+}
+
+void EditSubjectEmphasisController::setBox(double x1, double y1, double x2, double y2) {
+    if (!current() || busy() || !std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2)
+        || !std::isfinite(y2))
+        return;
+    const auto unit = [](double value) { return std::clamp(value, 0.0, 1.0); };
+    const QRectF box(QPointF(unit(x1), unit(y1)), QPointF(unit(x2), unit(y2)));
+    const auto normalized = box.normalized();
+    if (normalized.width() < 0.005 || normalized.height() < 0.005)
+        return;
+    bounds_ = normalized;
+    points_.clear();
+    prompts_dirty_ = true;
+    refine();
+}
+
+void EditSubjectEmphasisController::addPoint(double x, double y) {
+    if (!current() || busy() || (prompt_mode_ != 2 && prompt_mode_ != 3) || !std::isfinite(x)
+        || !std::isfinite(y) || x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0)
+        return;
+    if (points_.size() >= 16) {
+        status_ = tr("Use up to 16 points, or clear the guides to start again.");
+        emit changed();
+        return;
+    }
+    points_.push_back({x, y, prompt_mode_ == 2});
+    prompts_dirty_ = true;
+    if (!canRefine())
+        status_ = tr("Add an include point or draw a box before updating the mask.");
+    emit changed();
+}
+
+void EditSubjectEmphasisController::clearPrompts() {
+    if (!current() || busy())
+        return;
+    points_.clear();
+    bounds_ = {};
+    prompts_dirty_ = false;
+    emit changed();
+}
+
+void EditSubjectEmphasisController::refine() {
+    if (canRefine())
+        requestSelection(BackendSubjectMaskKind::SubjectEmphasisGuided);
+}
+
 void EditSubjectEmphasisController::notify() {
     emit changed();
     emit owner_.stateBusyChanged();
@@ -135,12 +273,18 @@ void EditSubjectEmphasisController::notify() {
 }
 
 void EditSubjectEmphasisController::analyze() {
+    beginDraft(automaticAvailable());
+}
+
+void EditSubjectEmphasisController::startGuided() {
+    beginDraft(false);
+}
+
+void EditSubjectEmphasisController::beginDraft(bool automatic) {
     if (active_ || busy() || !owner_.active_ || owner_.interactionLocked())
         return;
-    if (!owner_.subjectMaskExecutionAllowed()
-        || (owner_.ai_preferences_
-            && !owner_.ai_preferences_->imageUnderstandingExecutionAllowed())) {
-        status_ = tr("Enable local image understanding and subject selection in Settings first.");
+    if (!owner_.subjectMaskExecutionAllowed()) {
+        status_ = tr("Enable local subject selection in Settings first.");
         emit changed();
         return;
     }
@@ -172,36 +316,66 @@ void EditSubjectEmphasisController::analyze() {
     photo_generation_ = owner_.photo_generation_;
     ++generation_;
     active_ = true;
-    pending_ = true;
     strength_ = 1.0;
     applied_id_.clear();
     queries_.clear();
     description_.clear();
-    image_source_.clear();
-    mask_source_.clear();
+    described_ = false;
     query_.clear();
-    kind_ = BackendSubjectMaskKind::SubjectAnalysis;
-    status_ = tr("Preparing the current photo for local QwenVL…");
+    candidate_query_.clear();
+    preview_error_.clear();
+    preview_enabled_ = true;
+    show_mask_ = false;
+    prompt_mode_ = 0;
+    bounds_ = {};
+    points_.clear();
+    prompts_dirty_ = false;
+    if (automatic) {
+        requestSelection(BackendSubjectMaskKind::SubjectEmphasisAuto);
+        return;
+    }
+    prompt_mode_ = 1;
+    status_ = tr("Draw a box around the subject, or mark it with points.");
     notify();
-    startPending();
+}
+
+void EditSubjectEmphasisController::describe() {
+    if (current() && canDescribe())
+        requestSelection(BackendSubjectMaskKind::SubjectAnalysis);
 }
 
 void EditSubjectEmphasisController::selectSubject(const QString& query) {
     const QString cleaned = query.simplified();
-    if (!current() || busy() || !analyzed() || cleaned.isEmpty() || cleaned.toUtf8().size() > 128)
+    if (!current() || busy() || cleaned.isEmpty() || cleaned.toUtf8().size() > 128)
         return;
-    retireProposal();
     query_ = cleaned;
+    requestSelection(BackendSubjectMaskKind::SubjectEmphasis);
+}
+
+void EditSubjectEmphasisController::requestSelection(BackendSubjectMaskKind kind) {
     ++generation_;
-    kind_ = BackendSubjectMaskKind::SubjectEmphasis;
+    kind_ = kind;
     pending_ = true;
-    status_ = tr("Selecting “%1” locally…").arg(query_);
+    switch (kind_) {
+    case BackendSubjectMaskKind::SubjectEmphasisAuto:
+        status_ = tr("Finding the visible subject with Vision…");
+        break;
+    case BackendSubjectMaskKind::SubjectAnalysis:
+        status_ = tr("QwenVL is describing the photo locally…");
+        break;
+    case BackendSubjectMaskKind::SubjectEmphasis:
+        status_ = tr("Selecting “%1” locally…").arg(query_);
+        break;
+    default:
+        status_ = tr("Refining the selection with SAM…");
+        break;
+    }
     notify();
     startPending();
 }
 
 void EditSubjectEmphasisController::startPending() {
-    if (!pending_ || worker_.isRunning() || applying_)
+    if (!pending_ || job_ || applying_)
         return;
     if (!current()) {
         cancel();
@@ -237,14 +411,15 @@ void EditSubjectEmphasisController::startPending() {
         .target_grade_node_index = static_cast<std::uint32_t>(draft_.grade_nodes.size() - 1),
         .target_grade_node_id = target_id_,
         .kind = kind_,
-        .semantic_query = query_,
+        .semantic_query = kind_ == BackendSubjectMaskKind::SubjectEmphasis ? query_ : QString{},
         .semantic_maximum_regions = 1,
         .semantic_score_threshold_percent = 30,
+        .points = kind_ == BackendSubjectMaskKind::SubjectEmphasisGuided
+                      ? points_
+                      : QVector<BackendSubjectMaskPoint>{},
+        .bounds = kind_ == BackendSubjectMaskKind::SubjectEmphasisGuided ? bounds_ : QRectF{},
     };
     pending_ = false;
-    status_ = kind_ == BackendSubjectMaskKind::SubjectAnalysis
-                  ? tr("QwenVL is analyzing locally. The first run may take a minute…")
-                  : tr("Selecting “%1” locally…").arg(query_);
     worker_.setFuture(
         QtConcurrent::run([backend = backend_,
                            photo = photo_id_,
@@ -284,41 +459,48 @@ void EditSubjectEmphasisController::finish() {
     if (task.result.terminal == BackendSubjectMaskTerminal::AnalysisReady) {
         description_ = task.result.description;
         queries_ = task.result.subject_queries;
-        image_source_ = QStringLiteral("data:image/jpeg;base64,%1")
-                            .arg(QString::fromLatin1(task.result.analysis_preview_jpeg.toBase64()));
-        status_ = tr("%1 · choose the intended subject, or enter an English object name.")
-                      .arg(task.result.analysis_model);
+        described_ = true;
+        status_ = tr("Local description ready. Choose a suggestion or type a subject.");
     } else if (task.result.terminal == BackendSubjectMaskTerminal::Staged) {
-        candidate_ = std::move(task.result);
-        mask_source_ = ::maskSource(candidate_);
-        if (mask_source_.isEmpty()) {
-            retireProposal();
+        const QString mask = ::maskSource(task.result);
+        if (mask.isEmpty()) {
+            try {
+                backend_->discardSubjectMaskProposal(task.result.proposal_token);
+            } catch (...) {}
             status_ = tr("The selection preview is invalid. Try another subject.");
-        } else if (candidate_.emphasis_reason == 1)
-            status_ =
-                tr("Suggested: gently lift the subject (+0.18 EV). Check the blue selection before "
-                   "applying.");
+            notify();
+            return;
+        }
+        retireProposal();
+        candidate_ = std::move(task.result);
+        candidate_query_ = kind_ == BackendSubjectMaskKind::SubjectEmphasis ? query_ : QString{};
+        mask_source_ = mask;
+        preview_enabled_ = true;
+        prompt_mode_ = 0;
+        prompts_dirty_ = false;
+        show_mask_ = !hasAdjustment();
+        if (kind_ != BackendSubjectMaskKind::SubjectEmphasisGuided) {
+            bounds_ = {};
+            points_.clear();
+        }
+        if (candidate_.emphasis_reason == 1)
+            status_ = tr("Suggested: gently lift the subject (+0.18 EV).");
         else if (candidate_.emphasis_reason == 2)
-            status_ =
-                tr("Suggested: gently restrain the background (−0.12 EV), preserving subject "
-                   "highlights.");
-        else if (candidate_.emphasis_reason == 4)
-            status_ = tr(
-                "The selection is too broad, too small, or uncertain. Try a more specific subject."
-            );
+            status_ = tr("Suggested: gently restrain the background (−0.12 EV).");
         else
-            status_ =
-                tr("The subject is already distinct, or the lighting may be intentional. No "
-                   "adjustment is suggested.");
+            status_ = tr("Mask ready. Save it as a layer or refine the selection.");
+        requestPreview();
     } else {
-        status_ = tr("Local selection is unavailable · %1").arg(task.result.detail);
+        if (!hasMask() && kind_ != BackendSubjectMaskKind::SubjectAnalysis)
+            prompt_mode_ = 1;
+        status_ = task.result.detail.isEmpty()
+                      ? tr("No clear subject found. Draw a box or add points.")
+                      : tr("Local selection is unavailable · %1").arg(task.result.detail);
     }
     notify();
 }
 
-void EditSubjectEmphasisController::apply() {
-    if (!canApply())
-        return;
+BackendGradeStack EditSubjectEmphasisController::candidateStack() const {
     auto stack = draft_;
     auto& node = stack.grade_nodes.last();
     node.label = candidate_.emphasis_background ? tr("Subject emphasis · background")
@@ -326,18 +508,102 @@ void EditSubjectEmphasisController::apply() {
     node.basic.exposure_stops = candidate_.emphasis_exposure;
     node.basic.saturation_factor = candidate_.emphasis_saturation;
     node.opacity = strength_;
+    return stack;
+}
+
+void EditSubjectEmphasisController::requestPreview() {
+    ++preview_revision_;
+    preview_error_.clear();
+    startPreview();
+}
+
+void EditSubjectEmphasisController::retryPreview() {
+    requestPreview();
+    emit changed();
+}
+
+void EditSubjectEmphasisController::startPreview() {
+    if (!current() || !hasAdjustment() || strength_ == 0.0 || applying_ || render_token_)
+        return;
+    render_token_ = backend_->beginEditPreviewRequest();
+    if (!render_token_) {
+        preview_error_ = tr("The preview is busy. Retry in a moment.");
+        return;
+    }
+    const QVector<BackendAutoStartMask> masks{
+        {candidate_.proposal_token,
+         candidate_.generation,
+         target_id_,
+         candidate_.emphasis_background},
+    };
+    preview_worker_.setFuture(
+        QtConcurrent::run([backend = backend_,
+                           photo = photo_id_,
+                           source = source_path_,
+                           base = owner_.base_commit_id_,
+                           stack = candidateStack(),
+                           masks,
+                           token = render_token_,
+                           revision = preview_revision_] {
+            SubjectEmphasisPreview result;
+            result.revision = revision;
+            result.proposal = masks.front().proposal_token;
+            try {
+                result.frame =
+                    backend->renderAutoStartPreview(photo, source, base, stack, token, masks);
+            } catch (const std::exception& error) {
+                result.error = QString::fromUtf8(error.what());
+            }
+            return result;
+        })
+    );
+}
+
+void EditSubjectEmphasisController::finishPreview() {
+    const auto result = preview_worker_.result();
+    render_token_ = 0;
+    if (!current() || !hasAdjustment() || strength_ == 0.0)
+        return;
+    if (result.proposal == candidate_.proposal_token && result.revision > presented_revision_) {
+        if (result.error.isEmpty() && result.frame.terminal == EditPreviewTerminal::Completed
+            && !result.frame.bytes.isEmpty()) {
+            // Present in-order frames while dragging; the sole worker then
+            // consumes only the newest pending value, never the whole queue.
+            preview_source_ = QStringLiteral("data:image/jpeg;base64,%1")
+                                  .arg(QString::fromLatin1(result.frame.bytes.toBase64()));
+            presented_revision_ = result.revision;
+        } else if (result.revision == preview_revision_) {
+            preview_error_ = tr("Could not render the adjustment preview. Retry.");
+        }
+    }
+    if (result.revision != preview_revision_ || result.proposal != candidate_.proposal_token)
+        startPreview();
+    emit changed();
+}
+
+void EditSubjectEmphasisController::cancelPreview() {
+    if (render_token_)
+        (void)backend_->cancelEditPreviewRequest(render_token_);
+    ++preview_revision_;
+    preview_source_.clear();
+    preview_error_.clear();
+}
+
+void EditSubjectEmphasisController::apply() {
+    if (!canApply())
+        return;
     BackendSubjectMaskApplyRequest request{
         .proposal_token = candidate_.proposal_token,
         .generation = candidate_.generation,
         .base_commit_id = owner_.base_commit_id_,
         .expected_working_commit_id = owner_.durable_working_commit_id_,
         .expected_variant_id = variant_id_,
-        .grade_stack = std::move(stack),
+        .grade_stack = candidateStack(),
         .target_grade_node_index = static_cast<std::uint32_t>(draft_.grade_nodes.size() - 1),
         .target_grade_node_id = target_id_,
         .target_mask_operation = 0,
         .invert = candidate_.emphasis_background,
-        .semantic_query = query_,
+        .semantic_query = candidate_query_,
         .semantic_maximum_regions = 1,
         .semantic_score_threshold_percent = 30,
     };
@@ -369,6 +635,7 @@ void EditSubjectEmphasisController::finishApply() {
     auto task = apply_worker_.result();
     applying_ = false;
     if (!task.error.isEmpty()) {
+        retireProposal();
         status_ = tr("Could not apply subject emphasis · %1").arg(task.error);
         notify();
         return;
@@ -376,7 +643,7 @@ void EditSubjectEmphasisController::finishApply() {
     const bool valid = current();
     active_ = false;
     retireInput();
-    mask_source_.clear();
+    retireProposal();
     if (valid) {
         const QString id = target_id_;
         owner_.selected_recipe_node_kind_ = QStringLiteral("grade");
@@ -402,9 +669,13 @@ void EditSubjectEmphasisController::cancel() {
     }
     retireProposal();
     retireInput();
-    image_source_.clear();
     queries_.clear();
     description_.clear();
+    described_ = false;
+    bounds_ = {};
+    points_.clear();
+    prompts_dirty_ = false;
+    prompt_mode_ = 0;
     status_ = tr("Cancelled. The photo and edit history are unchanged.");
     notify();
 }
@@ -418,6 +689,7 @@ void EditSubjectEmphasisController::dismiss() {
     notify();
 }
 void EditSubjectEmphasisController::retireProposal() {
+    cancelPreview();
     if (candidate_.proposal_token) {
         try {
             backend_->discardSubjectMaskProposal(candidate_.proposal_token);

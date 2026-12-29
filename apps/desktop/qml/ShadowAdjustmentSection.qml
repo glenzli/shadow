@@ -35,13 +35,14 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         height: 32
-        color: headerMouse.containsMouse ? Theme.surfaceSubtle : Theme.transparent
+        color: headerMouse.pressed ? Theme.buttonGhostPressed
+            : headerMouse.containsMouse ? Theme.buttonGhostHover : Theme.transparent
 
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: root.resetAvailable ? 6 : 14
             anchors.rightMargin: 12
-            spacing: 8
+            spacing: 6
             z: 1
 
             ShadowIconButton {
@@ -65,9 +66,11 @@ Item {
                 Layout.minimumWidth: 0
                 text: root.title
                 color: root.sectionEnabled ? Theme.textPrimary : Theme.textDisabled
+                renderType: Theme.controlTextRenderType
                 font.pixelSize: Theme.fontSection
                 font.weight: Font.DemiBold
-                font.letterSpacing: 0.45
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
             }
 
@@ -77,7 +80,8 @@ Item {
                 Layout.minimumWidth: 0
                 text: root.summary
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontCaption
+                renderType: Theme.controlTextRenderType
+                font.pixelSize: Theme.fontMeta
                 elide: Text.ElideRight
             }
 

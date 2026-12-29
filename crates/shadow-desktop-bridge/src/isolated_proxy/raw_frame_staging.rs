@@ -1,4 +1,4 @@
-//! Short-lived provider-neutral `RawFrame` staging for local AI sidecars.
+//! Short-lived provider-neutral `RawFrame` staging from the isolated decoder.
 //!
 //! The private decoder stays in the existing crash-isolated helper. Only an
 //! active little-endian Bayer plane and a bounded technical manifest enter a
@@ -19,8 +19,13 @@ use super::helper_process::{
     HELPER_TIMEOUT, HelperExecution, HelperProcessOutput, execute_decode_helper,
     helper_stderr_suffix,
 };
+use super::helper_wire_fields::decode_printable_identity_field;
 
-const PROTOCOL: &str = "shadow-raw-frame-staging-20260822.1";
+mod edit_handoff;
+pub(crate) use edit_handoff::EditRawFrameHandoff;
+
+pub(super) const PROTOCOL: &str = "shadow-raw-frame-staging-20260822.1";
+const ROUTER_IDENTITY_ENVIRONMENT: &str = "SHADOW_RAW_FRAME_ROUTER_IDENTITY";
 const DESCRIPTOR_CONTRACT: &str = "active-camera-colour-response-20260822.1";
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024;
 const MAX_SAMPLE_BYTES: u64 = 512 * 1024 * 1024;
@@ -124,6 +129,15 @@ pub(crate) fn stage_isolated_raw_frame(
     staging_root: &Path,
     source_path: &Path,
 ) -> Result<IsolatedRawFrameStaging> {
+    stage_raw_frame(helper_path, staging_root, source_path, false).map(|(frame, _)| frame)
+}
+
+fn stage_raw_frame(
+    helper_path: &Path,
+    staging_root: &Path,
+    source_path: &Path,
+    report_router_identity: bool,
+) -> Result<(IsolatedRawFrameStaging, Option<String>)> {
     fs::create_dir_all(staging_root).with_context(|| {
         format!(
             "create isolated RAW frame staging root {}",
@@ -147,32 +161,41 @@ pub(crate) fn stage_isolated_raw_frame(
             .arg(source_path)
             .arg(&manifest_path)
             .arg(nonce.to_string());
+        if report_router_identity {
+            command.env(ROUTER_IDENTITY_ENVIRONMENT, "1");
+        } else {
+            command.env_remove(ROUTER_IDENTITY_ENVIRONMENT);
+        }
     })?;
-    match execution {
+    let router_identity = match execution {
         HelperExecution::TimedOut(output) => bail!(
             "isolated RAW decoder timed out after {} seconds{}",
             HELPER_TIMEOUT.as_secs(),
             helper_stderr_suffix(&output.stderr)
         ),
         HelperExecution::Completed(output) => {
-            validate_helper_output(&output, &manifest_path, nonce)?;
+            validate_helper_output(&output, &manifest_path, nonce, report_router_identity)?
         }
-    }
+    };
     let (_, sample, descriptor) = open_staged_frame(&manifest_path)?;
     directory_guard.disarm();
-    Ok(IsolatedRawFrameStaging {
-        directory,
-        manifest_path,
-        sample,
-        descriptor,
-    })
+    Ok((
+        IsolatedRawFrameStaging {
+            directory,
+            manifest_path,
+            sample,
+            descriptor,
+        },
+        router_identity,
+    ))
 }
 
 fn validate_helper_output(
     output: &HelperProcessOutput,
     manifest_path: &Path,
     nonce: Uuid,
-) -> Result<()> {
+    report_router_identity: bool,
+) -> Result<Option<String>> {
     if !output.status.success() {
         bail!(
             "isolated RAW decoder rejected AI Bayer staging{}",
@@ -182,7 +205,8 @@ fn validate_helper_output(
     let stdout =
         std::str::from_utf8(&output.stdout).context("decode isolated RAW frame staging receipt")?;
     let fields = stdout.split_whitespace().collect::<Vec<_>>();
-    if fields.len() != 6
+    let has_router_identity = report_router_identity && fields.len() == 7;
+    if (fields.len() != 6 && !has_router_identity)
         || fields[0] != PROTOCOL
         || fields[1] != "raw-frame-staging"
         || fields[2] != nonce.to_string()
@@ -225,7 +249,10 @@ fn validate_helper_output(
     if !sample_metadata.is_file() || sample_metadata.len() != sample_bytes {
         bail!("isolated RAW decoder returned incomplete staging samples");
     }
-    Ok(())
+    fields
+        .get(6)
+        .map(|value| decode_printable_identity_field(value, "staged RAW provider router"))
+        .transpose()
 }
 
 fn open_staged_frame(manifest_path: &Path) -> Result<(PathBuf, File, IsolatedRawFrameDescriptor)> {

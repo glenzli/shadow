@@ -63,9 +63,9 @@ Item {
             objectName: "analysisScopeTitleText"
             text: qsTranslate("EditHistogram", "ANALYSIS")
             color: toolbar.mutedTextColor
-            font.pixelSize: Theme.fontCaption
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontMeta
             font.weight: Font.DemiBold
-            font.letterSpacing: 1.1
         }
 
         Row {
@@ -108,7 +108,8 @@ Item {
                             toolbar.accentColor.b,
                             0.2
                         )
-                        : "transparent"
+                        : scopeHover.pressed ? Theme.buttonGhostPressed
+                        : scopeHover.containsMouse ? Theme.buttonGhostHover : Theme.transparent
                     border.width: selected ? 1 : 0
                     border.color: selected
                         ? toolbar.accentColor : "transparent"
@@ -118,13 +119,16 @@ Item {
                         text: scopeButton.modelData.label
                         color: scopeButton.selected
                             ? toolbar.accentColor : toolbar.mutedTextColor
-                        font.pixelSize: 7
+                        renderType: Theme.controlTextRenderType
+                        font.pixelSize: Theme.fontMicro
                         font.weight: Font.Bold
                         font.letterSpacing: 0.25
                     }
 
                     MouseArea {
+                        id: scopeHover
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: toolbar.scopeModeRequested(
                             scopeButton.modelData.mode)

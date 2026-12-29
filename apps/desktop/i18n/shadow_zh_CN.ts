@@ -3512,11 +3512,6 @@ R %2 · G %3 · B %4</translation>
 <context>
     <name>EditSubjectEmphasisController</name>
     <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="143"/>
-        <source>Enable local image understanding and subject selection in Settings first.</source>
-        <translation>请先在设置中启用本地图像理解和主体选择。</translation>
-    </message>
-    <message>
         <location filename="../src/edit_subject_emphasis_controller.cpp" line="148"/>
         <source>Subject emphasis needs room for one adjustment node.</source>
         <translation>主体增强需要一个可用的调整节点位置。</translation>
@@ -3530,11 +3525,6 @@ R %2 · G %3 · B %4</translation>
         <location filename="../src/edit_subject_emphasis_controller.cpp" line="165"/>
         <source>Could not start local analysis · %1</source>
         <translation>无法启动本地分析 · %1</translation>
-    </message>
-    <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="184"/>
-        <source>Preparing the current photo for local QwenVL…</source>
-        <translation>正在为本地 QwenVL 准备当前照片…</translation>
     </message>
     <message>
         <location filename="../src/edit_subject_emphasis_controller.cpp" line="198"/>
@@ -3554,39 +3544,9 @@ R %2 · G %3 · B %4</translation>
         <translation>本地分析失败 · %1</translation>
     </message>
     <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="246"/>
-        <source>QwenVL is analyzing locally. The first run may take a minute…</source>
-        <translation>QwenVL 正在本地分析，首次运行可能需要一分钟…</translation>
-    </message>
-    <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="289"/>
-        <source>%1 · choose the intended subject, or enter an English object name.</source>
-        <translation>%1 · 请选择想要突出的主体，或输入英文物体名称。</translation>
-    </message>
-    <message>
         <location filename="../src/edit_subject_emphasis_controller.cpp" line="296"/>
         <source>The selection preview is invalid. Try another subject.</source>
         <translation>选区预览无效，请尝试其他主体。</translation>
-    </message>
-    <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="299"/>
-        <source>Suggested: gently lift the subject (+0.18 EV). Check the blue selection before applying.</source>
-        <translation>建议：轻微提亮主体（+0.18 EV）。应用前请检查蓝色选区。</translation>
-    </message>
-    <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="303"/>
-        <source>Suggested: gently restrain the background (−0.12 EV), preserving subject highlights.</source>
-        <translation>建议：轻微压暗背景（−0.12 EV），保留主体高光。</translation>
-    </message>
-    <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="306"/>
-        <source>The selection is too broad, too small, or uncertain. Try a more specific subject.</source>
-        <translation>选区过大、过小或不够明确，请尝试更具体的主体名称。</translation>
-    </message>
-    <message>
-        <location filename="../src/edit_subject_emphasis_controller.cpp" line="311"/>
-        <source>The subject is already distinct, or the lighting may be intentional. No adjustment is suggested.</source>
-        <translation>主体已经突出，或当前明暗可能是有意安排，建议保持原样。</translation>
     </message>
     <message>
         <location filename="../src/edit_subject_emphasis_controller.cpp" line="314"/>
@@ -3622,6 +3582,66 @@ R %2 · G %3 · B %4</translation>
         <location filename="../src/edit_subject_emphasis_controller.cpp" line="408"/>
         <source>Cancelled. The photo and edit history are unchanged.</source>
         <translation>已取消，照片和编辑历史未改变。</translation>
+    </message>
+    <message>
+        <source>Add an include point or draw a box before updating the mask.</source>
+        <translation>先添加保留点或框选，再更新蒙版。</translation>
+    </message>
+    <message>
+        <source>Could not render the adjustment preview. Retry.</source>
+        <translation>无法渲染调色预览，请重试。</translation>
+    </message>
+    <message>
+        <source>Draw a box around the subject, or mark it with points.</source>
+        <translation>框选主体，或用标记点指定区域。</translation>
+    </message>
+    <message>
+        <source>Enable local subject selection in Settings first.</source>
+        <translation>请先在设置中启用本地主体选择。</translation>
+    </message>
+    <message>
+        <source>Finding the visible subject with Vision…</source>
+        <translation>正在用 Vision 寻找画面中的主体…</translation>
+    </message>
+    <message>
+        <source>Image description was cancelled.</source>
+        <translation>已取消图像描述。</translation>
+    </message>
+    <message>
+        <source>Local description ready. Choose a suggestion or type a subject.</source>
+        <translation>本地描述已就绪。可点选建议，也可输入要找的主体。</translation>
+    </message>
+    <message>
+        <source>Mask ready. Save it as a layer or refine the selection.</source>
+        <translation>蒙版已就绪，可以保存为调整层，或继续修正选区。</translation>
+    </message>
+    <message>
+        <source>No clear subject found. Draw a box or add points.</source>
+        <translation>没有找到明确的主体。请框选或添加标记点。</translation>
+    </message>
+    <message>
+        <source>QwenVL is describing the photo locally…</source>
+        <translation>QwenVL 正在本地描述照片…</translation>
+    </message>
+    <message>
+        <source>Refining the selection with SAM…</source>
+        <translation>正在用 SAM 修正选区…</translation>
+    </message>
+    <message>
+        <source>Suggested: gently lift the subject (+0.18 EV).</source>
+        <translation>建议轻微提亮主体（+0.18 EV）。</translation>
+    </message>
+    <message>
+        <source>Suggested: gently restrain the background (−0.12 EV).</source>
+        <translation>建议略微压暗背景（−0.12 EV）。</translation>
+    </message>
+    <message>
+        <source>The preview is busy. Retry in a moment.</source>
+        <translation>预览正在忙，请稍后重试。</translation>
+    </message>
+    <message>
+        <source>Use up to 16 points, or clear the guides to start again.</source>
+        <translation>最多添加 16 个点，也可以清空标记后重新选择。</translation>
     </message>
 </context>
 <context>
@@ -6428,26 +6448,38 @@ R %2 · G %3 · B %4</translation>
         <translation>正在解析全分辨率 RAW…</translation>
     </message>
     <message>
-        <location filename="../qml/MainTitleBar.qml" line="113"/>
-        <source>REVIEW</source>
+        <location filename="../qml/MainTitleBar.qml" line="132"/>
+        <source>Review</source>
         <translation>选片</translation>
     </message>
     <message>
         <location filename="../qml/MainStatusBar.qml" line="135"/>
-        <location filename="../qml/MainTitleBar.qml" line="128"/>
         <source>PRECISION</source>
         <translation>精修</translation>
     </message>
     <message>
+        <location filename="../qml/MainTitleBar.qml" line="146"/>
+        <source>Precision</source>
+        <translation>精修</translation>
+    </message>
+    <message>
         <location filename="../qml/MainStatusBar.qml" line="139"/>
-        <location filename="../qml/MainTitleBar.qml" line="160"/>
         <source>PEOPLE</source>
         <translation>人物</translation>
     </message>
     <message>
+        <location filename="../qml/MainTitleBar.qml" line="176"/>
+        <source>People</source>
+        <translation>人物</translation>
+    </message>
+    <message>
         <location filename="../qml/MainStatusBar.qml" line="137"/>
-        <location filename="../qml/MainTitleBar.qml" line="145"/>
         <source>MAP</source>
+        <translation>地图</translation>
+    </message>
+    <message>
+        <location filename="../qml/MainTitleBar.qml" line="161"/>
+        <source>Map</source>
         <translation>地图</translation>
     </message>
     <message>
@@ -11707,24 +11739,9 @@ R %2 · G %3 · B %4</translation>
         <translation>主体增强</translation>
     </message>
     <message>
-        <location filename="../qml/PrecisionSubjectEmphasis.qml" line="35"/>
-        <source>Local AI · Preview</source>
-        <translation>本地 AI · 预览版</translation>
-    </message>
-    <message>
         <location filename="../qml/PrecisionSubjectEmphasis.qml" line="24"/>
         <source>Assisted editing</source>
         <translation>辅助调整</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionSubjectEmphasis.qml" line="36"/>
-        <source>Use local QwenVL to describe this photo, then choose the subject. No cloud upload.</source>
-        <translation>使用本地 QwenVL 理解照片，再由你选择主体，不上传云端。</translation>
-    </message>
-    <message>
-        <location filename="../qml/PrecisionSubjectEmphasis.qml" line="115"/>
-        <source>Subject, e.g. bird</source>
-        <translation>主体，例如 bird（鸟）</translation>
     </message>
     <message>
         <location filename="../qml/PrecisionSubjectEmphasis.qml" line="122"/>
@@ -12068,6 +12085,74 @@ R %2 · G %3 · B %4</translation>
     <message>
         <source>Inspect spots at 100% or higher. Use Heal or Clone to repair them.</source>
         <translation>在 100% 或更高倍率下查看尘点。可用修复或仿制工具处理。</translation>
+    </message>
+    <message>
+        <source>Add exclude points</source>
+        <translation>添加排除点</translation>
+    </message>
+    <message>
+        <source>Add include points</source>
+        <translation>添加保留点</translation>
+    </message>
+    <message>
+        <source>Before</source>
+        <translation>调整前</translation>
+    </message>
+    <message>
+        <source>Clear box and points</source>
+        <translation>清除框选和标记点</translation>
+    </message>
+    <message>
+        <source>Click areas to exclude, then update the mask.</source>
+        <translation>点击要排除的区域，再更新蒙版。</translation>
+    </message>
+    <message>
+        <source>Click areas to include, then update the mask.</source>
+        <translation>点击要保留的区域，再更新蒙版。</translation>
+    </message>
+    <message>
+        <source>Describe with Qwen</source>
+        <translation>用 Qwen 描述</translation>
+    </message>
+    <message>
+        <source>Drag around the subject.</source>
+        <translation>在画面上拖出一个框，圈住主体。</translation>
+    </message>
+    <message>
+        <source>Draw subject box</source>
+        <translation>框选主体</translation>
+    </message>
+    <message>
+        <source>Find by description</source>
+        <translation>按描述查找</translation>
+    </message>
+    <message>
+        <source>Run local image understanding only when requested.</source>
+        <translation>点击后才在本地运行图像理解。</translation>
+    </message>
+    <message>
+        <source>Save mask</source>
+        <translation>保存蒙版</translation>
+    </message>
+    <message>
+        <source>Select the subject and preview a local adjustment.</source>
+        <translation>选择主体，并预览局部调色。</translation>
+    </message>
+    <message>
+        <source>Show adjustment</source>
+        <translation>显示调整</translation>
+    </message>
+    <message>
+        <source>Show mask</source>
+        <translation>显示蒙版</translation>
+    </message>
+    <message>
+        <source>Subject in English</source>
+        <translation>输入主体的英文名称</translation>
+    </message>
+    <message>
+        <source>Update mask</source>
+        <translation>更新蒙版</translation>
     </message>
 </context>
 <context>
@@ -13143,6 +13228,18 @@ Details: %3</source>
 <context>
     <name>ReviewPreviewViewport</name>
     <message>
+        <source>Loading original detail…</source>
+        <translation>正在载入原图细节…</translation>
+    </message>
+    <message>
+        <source>Original detail</source>
+        <translation>原图细节</translation>
+    </message>
+    <message>
+        <source>Show original pixels at 100%</source>
+        <translation>以 100% 显示原图像素</translation>
+    </message>
+    <message>
         <location filename="../qml/ReviewPreviewViewport.qml" line="199"/>
         <source>Preview 100%</source>
         <translation>预览 100%</translation>
@@ -14209,8 +14306,8 @@ Details: %3</source>
         <translation>%1%</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewLibrarySidebar.qml" line="34"/>
-        <source>LIBRARY</source>
+        <location filename="../qml/ReviewLibrarySidebar.qml" line="40"/>
+        <source>Library</source>
         <translation>图库</translation>
     </message>
     <message>
@@ -14623,6 +14720,7 @@ Already catalogued files remain safely stored.</source>
     <message>
         <location filename="../qml/ReviewGalleryActionsMenu.qml" line="93"/>
         <location filename="../qml/ReviewGallerySurface.qml" line="632"/>
+        <location filename="../qml/ReviewLibrarySidebar.qml" line="51"/>
         <source>Add Photo Folder…</source>
         <translation>添加照片文件夹…</translation>
     </message>
@@ -14638,7 +14736,7 @@ Already catalogued files remain safely stored.</source>
     </message>
     <message>
         <location filename="../qml/ReviewPhotoSummary.qml" line="25"/>
-        <source>PHOTO</source>
+        <source>Photo</source>
         <translation>照片</translation>
     </message>
     <message>

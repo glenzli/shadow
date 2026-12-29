@@ -144,9 +144,8 @@ Rectangle {
                             Layout.fillWidth: true
                             spacing: 5
 
-                            ShadowButton {
-                                compact: true
-                                minimumButtonWidth: 34
+                            ShadowIconButton {
+                                source: "qrc:/icons/chevron-left.svg"
                                 text: qsTr("‹")
                                 toolTipText: comparisonView.review.comparison.groupMode
                                     ? qsTr("Previous photo in this group")
@@ -166,9 +165,8 @@ Rectangle {
                                 font.weight: Font.Medium
                             }
 
-                            ShadowButton {
-                                compact: true
-                                minimumButtonWidth: 34
+                            ShadowIconButton {
+                                source: "qrc:/icons/chevron-right.svg"
                                 text: qsTr("›")
                                 toolTipText: comparisonView.review.comparison.groupMode
                                     ? qsTr("Next photo in this group")

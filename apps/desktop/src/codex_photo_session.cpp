@@ -1,6 +1,7 @@
 #include "codex_photo_session.hpp"
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -15,6 +16,7 @@ namespace {
 
 constexpr qsizetype maximum_frame = 4 * 1024 * 1024;
 constexpr qsizetype maximum_calls = 128;
+constexpr int interrupt_grace_ms = 250;
 constexpr const char* disabled_features[]{
     "apply_patch_freeform",
     "apps",
@@ -116,6 +118,35 @@ QByteArray asLine(const QJsonObject& message) {
     return QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
 }
 
+void drainInterruptedTurn(QProcess* child, const QString& thread, const QString& turn,
+                          QByteArray buffered) {
+    // EOF can stop the app-server before it reports the interrupted turn. Keep the
+    // pipe open while draining this child's replies, with no link to the new grant.
+    auto drain = [child, thread, turn, buffered = std::move(buffered)]() mutable {
+        buffered += child->readAllStandardOutput();
+        for (;;) {
+            const auto end = buffered.indexOf('\n');
+            if (buffered.size() > maximum_frame && (end < 0 || end > maximum_frame)) {
+                buffered.clear();
+                child->closeWriteChannel();
+                return;
+            }
+            if (end < 0)
+                return;
+            const auto frame = QJsonDocument::fromJson(buffered.first(end)).object();
+            buffered.remove(0, end + 1);
+            const auto params = frame["params"].toObject();
+            if (frame["method"] == "turn/completed" && params["threadId"] == thread
+                && params["turn"].toObject()["id"] == turn) {
+                child->closeWriteChannel();
+                return;
+            }
+        }
+    };
+    drain();
+    QObject::connect(child, &QProcess::readyReadStandardOutput, child, std::move(drain));
+}
+
 } // namespace
 
 CodexPhotoSession::CodexPhotoSession(QObject* parent, QString executable) :
@@ -125,7 +156,36 @@ CodexPhotoSession::CodexPhotoSession(QObject* parent, QString executable) :
 }
 
 CodexPhotoSession::~CodexPhotoSession() {
-    detach(false);
+    detach(true);
+
+    // The app event loop can already be stopped. Drain both the current child and
+    // children retired by stop() or a restart before QObject destroys them.
+    const auto children = findChildren<QProcess*>(Qt::FindDirectChildrenOnly);
+    const auto waitForExit = [&children](int timeout_ms) {
+        const QDeadlineTimer deadline(timeout_ms);
+        while (!deadline.hasExpired()) {
+            bool running = false;
+            for (auto* child : children) {
+                if (child->state() == QProcess::NotRunning)
+                    continue;
+                const auto remaining = deadline.remainingTime();
+                if (remaining == 0)
+                    return;
+                // waitForFinished services this child's pipes only. A short slice lets a
+                // replacement flush its interrupt even when an older child is stuck.
+                (void)child->waitForFinished(static_cast<int>(std::min<qint64>(remaining, 10)));
+                running = true;
+            }
+            if (!running)
+                return;
+        }
+    };
+    waitForExit(interrupt_grace_ms);
+    for (auto* child : children) {
+        if (child->state() != QProcess::NotRunning)
+            child->kill();
+    }
+    waitForExit(250);
 }
 
 void CodexPhotoSession::run(
@@ -220,15 +280,20 @@ void CodexPhotoSession::detach(bool interrupt) {
         return;
     }
     if (interrupt && !turn_.isEmpty()) {
-        child->write(asLine(
+        const auto frame = asLine(
             {{"id", ++request_id_},
              {"method", "turn/interrupt"},
              {"params", QJsonObject{{"threadId", thread_}, {"turnId", turn_}}}}
-        ));
+        );
+        if (child->write(frame) == frame.size())
+            drainInterruptedTurn(child, thread_, turn_, std::move(received_));
+        else
+            child->closeWriteChannel();
+    } else {
+        child->closeWriteChannel();
     }
-    child->closeWriteChannel();
     connect(child, &QProcess::finished, child, &QObject::deleteLater);
-    QTimer::singleShot(250, child, [child] {
+    QTimer::singleShot(interrupt_grace_ms, child, [child] {
         if (child->state() != QProcess::NotRunning)
             child->kill();
     });

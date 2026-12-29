@@ -7,12 +7,14 @@ TextField {
     id: control
 
     implicitHeight: Theme.controlHeight
+    renderType: Theme.controlTextRenderType
     font.pixelSize: Theme.fontBody
     color: enabled ? Theme.textPrimary : Theme.textDisabled
     placeholderTextColor: Theme.textPlaceholder
     selectionColor: Theme.accent
     selectedTextColor: Theme.selectionForeground
     selectByMouse: true
+    hoverEnabled: true
     leftPadding: 10
     rightPadding: 10
     topPadding: 6
@@ -20,9 +22,10 @@ TextField {
 
     background: Rectangle {
         radius: Theme.controlRadius
-        color: control.enabled ? Theme.control : Theme.controlDisabled
+        color: control.enabled ? Theme.controlQuiet : Theme.controlDisabled
         border.width: 1
         border.color: control.activeFocus ? Theme.focusRing
-            : control.enabled ? Theme.borderStrong : Theme.borderDisabled
+            : !control.enabled ? Theme.borderDisabled
+            : control.hovered ? Theme.borderEmphasis : Theme.borderStrong
     }
 }

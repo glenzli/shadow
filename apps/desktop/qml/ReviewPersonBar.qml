@@ -17,9 +17,11 @@ Rectangle {
         anchors.leftMargin: 12
         anchors.rightMargin: 12
         spacing: 12
-        ShadowButton {
+        ShadowIconButton {
+            source: "qrc:/icons/back-to-library.svg"
+            toolTipText: text
             text: qsTr("People")
-            variant: ShadowButton.Ghost
+            variant: ShadowIconButton.Ghost
             onClicked: bar.backRequested()
         }
         Label {
@@ -45,9 +47,11 @@ Rectangle {
                 bar.workspace.peopleController.splitGroupPhotos(bar.workspace.controller.personFilterId, photos)
             }
         }
-        ShadowButton {
+        ShadowIconButton {
+            source: "qrc:/icons/undo.svg"
+            toolTipText: text
             text: qsTr("Undo correction")
-            variant: ShadowButton.Ghost
+            variant: ShadowIconButton.Ghost
             enabled: bar.workspace.peopleController
                 && !bar.workspace.peopleController.busy
                 && bar.workspace.peopleController.canUndoMerge

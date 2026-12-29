@@ -433,9 +433,11 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 8
 
-                ShadowButton {
+                ShadowIconButton {
+                    source: "qrc:/icons/duplicate.svg"
+                    toolTipText: text
+                    variant: ShadowIconButton.Secondary
                     objectName: "libraryServerCopyTokenButton"
-                    compact: true
                     text: qsTr("Copy Access Token")
                     enabled: root.controller.secureStorageAvailable && !root.controller.busy
                     onClicked: root.controller.copyAccessToken()

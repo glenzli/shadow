@@ -27,5 +27,29 @@ void ReviewController::requestFocusDetail(
 }
 
 void ReviewController::clearFocusDetail() {
-    focus_detail_coordinator_.clear();
+    if (!focus_detail_coordinator_.viewportActive()) {
+        focus_detail_coordinator_.clear();
+    }
+}
+
+void ReviewController::requestViewportDetail(
+    const QString& photo_id,
+    const QString& source_path,
+    const QString& viewport_key,
+    const double center_x,
+    const double center_y,
+    const int width,
+    const int height
+) {
+    if (!viewport_key.isEmpty()) {
+        focus_detail_coordinator_.request(
+            photo_id, source_path, center_x, center_y, {width, height}, viewport_key
+        );
+    }
+}
+
+void ReviewController::clearViewportDetail() {
+    if (focus_detail_coordinator_.viewportActive()) {
+        focus_detail_coordinator_.clear();
+    }
 }

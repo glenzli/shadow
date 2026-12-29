@@ -39,6 +39,7 @@ class EditAiCompletionController final {
     [[nodiscard]] bool canGenerate() const noexcept;
     [[nodiscard]] bool hasCandidate() const noexcept;
     [[nodiscard]] QString candidateSource() const;
+    [[nodiscard]] bool hasBrushPoints() const noexcept;
     [[nodiscard]] QVariantList brushPoints() const;
     [[nodiscard]] double brushRadius() const noexcept;
     [[nodiscard]] double selectionExpansion() const noexcept;
@@ -74,8 +75,8 @@ class EditAiCompletionController final {
     void retireCandidate() noexcept;
     void discardProposal(std::uint64_t token) const noexcept;
     void publishStateChange();
+    void clearBrushPoints();
     [[nodiscard]] bool contextIsCurrent() const noexcept;
-    [[nodiscard]] bool hasPaintedPoint() const noexcept;
     [[nodiscard]] double
     effectiveRadius(const BackendImageCompletionBrushPoint& point) const noexcept;
 
@@ -86,6 +87,7 @@ class EditAiCompletionController final {
     QTimer pending_generation_retry_;
     std::optional<Context> context_;
     QVector<BackendImageCompletionBrushPoint> points_;
+    qsizetype painted_point_count_ = 0;
     BackendGradeStack submitted_grade_stack_;
     QString submitted_base_commit_id_;
     std::uint64_t active_job_token_ = 0;

@@ -24,7 +24,7 @@ use shadow_domain::{RawWhiteBalance, RepresentationId};
 
 use crate::{
     isolated_proxy::{
-        configured_helper_path, snapshot_isolated_photo_metadata, stage_isolated_raw_frame,
+        EditRawFrameHandoff, configured_helper_path, snapshot_isolated_photo_metadata,
     },
     photo_provider::isolated_edit_raster,
     preview_cache_identity::requested_raw_development_plan_cache_matches,
@@ -154,6 +154,7 @@ impl WarmEditPreviewSessionCache {
     pub(crate) fn get_or_prepare(
         &self,
         request: &WarmEditPreviewSourceRequest<'_>,
+        raw_frame_handoff: &EditRawFrameHandoff,
     ) -> AnyResult<Arc<PhotoEditPreviewSession>> {
         let WarmEditPreviewSourceRequest {
             runtime_cache_root,
@@ -212,6 +213,7 @@ impl WarmEditPreviewSessionCache {
                     max_edge,
                     raw_development_plan,
                     optics,
+                    raw_frame_handoff,
                 ),
             }
         })
@@ -452,6 +454,7 @@ fn prepare_preview_session(
     max_edge: u32,
     raw_development_plan: RawDevelopmentPlan,
     optics: &OpticsSettings,
+    raw_frame_handoff: &EditRawFrameHandoff,
 ) -> AnyResult<PhotoEditPreviewSession> {
     let public_decoder_error =
         match PhotoEditPreviewSession::open_with_raw_development_plan_and_optics(
@@ -491,39 +494,35 @@ fn prepare_preview_session(
             let metadata =
                 snapshot_isolated_photo_metadata(&helper_path, runtime_cache_root, native_path)
                     .context("snapshot isolated RAW metadata for staged preview preparation")?;
-            let staging = stage_isolated_raw_frame(&helper_path, &staging_root, native_path)
+            raw_frame_handoff
+                .prepare_preview(&helper_path, &staging_root, native_path, |manifest| {
+                    let staged =
+                        PhotoEditPreviewSession::open_with_staged_raw_development_plan_from_metadata(
+                            &metadata.metadata,
+                            manifest,
+                            max_edge,
+                            staged_plan,
+                            optics,
+                        )?;
+                    let prepared = if staged_plan == raw_development_plan {
+                        staged
+                    } else {
+                        staged
+                            .rebind_raw_development_plan(raw_development_plan)
+                            .context("rebind persisted manual Foundation RAW white balance from the staged as-shot source")?
+                    };
+                    ensure_foundation_development_receipt(
+                        raw_development_plan,
+                        prepared.raw_pipeline_receipt(),
+                    )?;
+                    Ok(prepared)
+                })
                 .with_context(|| {
                     format!(
-                        "stage provider-neutral RawFrame after public decoder could not prepare {}: {public_decoder_error}",
+                        "prepare isolated RAW preview for {} after public decoder failure: {public_decoder_error}",
                         native_path.display()
                     )
-                })?;
-            let staged =
-                PhotoEditPreviewSession::open_with_staged_raw_development_plan_from_metadata(
-                    &metadata.metadata,
-                    staging.manifest_path(),
-                    max_edge,
-                    staged_plan,
-                    optics,
-                )
-                .with_context(|| {
-                    format!(
-                        "prepare rebindable preview from the isolated RawFrame for {}",
-                        native_path.display()
-                    )
-                })?;
-            let prepared = if staged_plan == raw_development_plan {
-                staged
-            } else {
-                staged
-                    .rebind_raw_development_plan(raw_development_plan)
-                    .context("rebind persisted manual Foundation RAW white balance from the staged as-shot source")?
-            };
-            ensure_foundation_development_receipt(
-                raw_development_plan,
-                prepared.raw_pipeline_receipt(),
-            )?;
-            Ok(prepared)
+                })
         })();
         match staged_result {
             Ok(prepared) => return Ok(prepared),

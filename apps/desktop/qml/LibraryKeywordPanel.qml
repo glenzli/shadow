@@ -129,10 +129,11 @@ Item {
                 }
             }
 
-            ShadowButton {
+            ShadowIconButton {
+                source: "qrc:/icons/tag-add.svg"
+                toolTipText: text
                 visible: root.allowCreation
-                compact: true
-                variant: ShadowButton.Ghost
+                variant: ShadowIconButton.Ghost
                 text: qsTr("New keyword")
                 enabled: !root.controller.libraryKeywordsBusy
                 onClicked: dialogs.openCreateRoot()
@@ -160,9 +161,10 @@ Item {
                 wrapMode: Text.WordWrap
             }
 
-            ShadowButton {
-                compact: true
-                variant: ShadowButton.Ghost
+            ShadowIconButton {
+                source: "qrc:/icons/filter-off.svg"
+                toolTipText: text
+                variant: ShadowIconButton.Ghost
                 text: qsTr("Clear keyword filters")
                 enabled: root.controller.filterKeywordIdsAll.length > 0
                     || root.controller.filterExcludedKeywordIdsAny.length > 0
@@ -243,10 +245,10 @@ Item {
                             }
                         }
 
-                        ShadowButton {
+                        ShadowIconButton {
+                            source: "qrc:/icons/filter.svg"
+                            accessibleName: text
                             visible: root.allowFiltering
-                            compact: true
-                            minimumButtonWidth: 46
                             text: qsTr("Require")
                             selected: keywordRow.requiredFilter
                             toolTipText: qsTr(
@@ -255,10 +257,10 @@ Item {
                                 keywordRow.keywordId)
                         }
 
-                        ShadowButton {
+                        ShadowIconButton {
+                            source: "qrc:/icons/filter-exclude.svg"
+                            accessibleName: text
                             visible: root.allowFiltering
-                            compact: true
-                            minimumButtonWidth: 46
                             text: qsTr("Exclude")
                             selected: keywordRow.excludedFilter
                             toolTipText: qsTr(
@@ -267,10 +269,10 @@ Item {
                                 keywordRow.keywordId)
                         }
 
-                        ShadowButton {
+                        ShadowIconButton {
+                            source: "qrc:/icons/tag-add.svg"
+                            accessibleName: text
                             visible: root.allowAssignment
-                            compact: true
-                            minimumButtonWidth: 42
                             text: qsTr("Add")
                             selected: keywordRow.assigned
                                 && root.targets.length === 1
@@ -283,11 +285,11 @@ Item {
                                     keywordRow.keywordId, root.targets)
                         }
 
-                        ShadowButton {
+                        ShadowIconButton {
+                            source: "qrc:/icons/tag-remove.svg"
+                            accessibleName: text
                             visible: root.allowAssignment
-                            compact: true
-                            minimumButtonWidth: 42
-                            variant: ShadowButton.Ghost
+                            variant: ShadowIconButton.Ghost
                             text: qsTr("Remove")
                             enabled: root.targets.length > 0
                                 && !root.controller.libraryKeywordsBusy
@@ -301,7 +303,7 @@ Item {
                         ShadowIconButton {
                             id: manageButton
                             visible: root.manageTaxonomy
-                            source: "qrc:/icons/settings.svg"
+                            source: "qrc:/icons/more-horizontal.svg"
                             buttonSize: 26
                             iconSize: 13
                             toolTipText: qsTr("Manage keyword")
