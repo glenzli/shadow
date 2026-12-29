@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <stop_token>
 
 namespace image = shadow::image;
 
@@ -171,10 +172,30 @@ void brush_layers_use_resident_metal_and_failure_replays_atomically() {
     }
 }
 
+void layered_jpeg_cancellation_keeps_the_warm_preview_reusable() {
+    const RetainedRgbSession session(processed_linear_gradient());
+    const auto warm = image::prepare_warm_edit_preview(session, 96U);
+    const auto layers = supported_layers();
+    const auto expected = warm.render_jpeg_with_analysis_layers(layers, 90U).proxy;
+
+    std::stop_source stopped;
+    stopped.request_stop();
+    const auto cancelled = warm.render_jpeg_layers_cancellable(layers, 90U, stopped.get_token());
+    expect(cancelled.cancelled(), "a cancelled masked preview publishes no JPEG");
+
+    const auto next = warm.render_jpeg_layers_cancellable(layers, 90U, std::stop_token{});
+    expect(
+        next.completed && next.completed->dimensions == expected.dimensions
+            && next.completed->bytes == expected.bytes,
+        "cancellation leaves the warm source reusable with identical layered JPEG bytes"
+    );
+}
+
 } // namespace
 
 int main() {
     supported_layers_publish_the_effective_resident_route();
     brush_layers_use_resident_metal_and_failure_replays_atomically();
+    layered_jpeg_cancellation_keeps_the_warm_preview_reusable();
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

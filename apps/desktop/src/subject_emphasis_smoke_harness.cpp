@@ -26,6 +26,7 @@ enum class Stage {
     Start,
     Cancelled,
     Automatic,
+    InterruptDescription,
     Box,
     Points,
     Description,
@@ -125,6 +126,8 @@ void installSubjectEmphasisSmokeHarness(
         QJsonDocument::fromJson(qgetenv("SHADOW_SUBJECT_EMPHASIS_SMOKE_GUIDES")).object();
     const auto box = guides.value(QStringLiteral("box")).toObject();
     const auto points = guides.value(QStringLiteral("points")).toArray();
+    const bool interrupt_description =
+        qEnvironmentVariableIsSet("SHADOW_SUBJECT_EMPHASIS_SMOKE_INTERRUPT_DESCRIPTION");
     auto* const feature = qobject_cast<EditSubjectEmphasisController*>(editor.subjectEmphasis());
     const bool guidedOnly = qEnvironmentVariableIsSet("SHADOW_SUBJECT_EMPHASIS_SMOKE_GUIDED_ONLY")
                             || !feature->automaticAvailable();
@@ -136,7 +139,16 @@ void installSubjectEmphasisSmokeHarness(
         timer,
         &QTimer::timeout,
         &pipeline,
-        [&, query, evidence, box, points, feature, guidedOnly, timer, state] {
+        [&,
+         query,
+         evidence,
+         box,
+         points,
+         feature,
+         guidedOnly,
+         interrupt_description,
+         timer,
+         state] {
             const auto fail = [&](const QString& message) {
                 qCritical().noquote()
                     << "Subject emphasis acceptance failed at stage"
@@ -189,8 +201,10 @@ void installSubjectEmphasisSmokeHarness(
                 fail(QStringLiteral("timeout or autosave failed"));
                 return;
             }
-            if (!editor.active() || (pipeline.busy() && !feature->active()) || feature->busy()
-                || editor.busy() || editor.autosavePending())
+            const bool awaiting_description = state->stage == Stage::InterruptDescription;
+            if (!editor.active() || (pipeline.busy() && !feature->active())
+                || (!awaiting_description && (feature->busy() || editor.busy()))
+                || editor.autosavePending())
                 return;
             auto* const workspace =
                 engine.rootObjects().front()->findChild<QObject*>("pipelinePrecisionWorkspace");
@@ -247,7 +261,21 @@ void installSubjectEmphasisSmokeHarness(
                 state->mask_generation = feature->maskGeneration();
                 if (feature->hasMask())
                     recordFrame(evidence, QStringLiteral("vision-mask.png"), feature->maskSource());
-                if (!query.isEmpty()) {
+                if (interrupt_description) {
+                    auto* const details =
+                        workspace->findChild<QQuickItem*>("subjectEmphasisFindByDescription");
+                    auto* const describe =
+                        workspace->findChild<QQuickItem*>("subjectEmphasisDescribe");
+                    if (!details || !describe || (!feature->hasMask() && box.isEmpty())
+                        || !QMetaObject::invokeMethod(details, "clicked") || !describe->isEnabled()
+                        || !QMetaObject::invokeMethod(describe, "clicked")
+                        || !feature->describing()) {
+                        fail(QStringLiteral("could not start optional description from the panel"));
+                        return;
+                    }
+                    state->initial_mask = feature->maskSource();
+                    next(Stage::InterruptDescription);
+                } else if (!query.isEmpty()) {
                     next(Stage::Description);
                     feature->describe();
                 } else if (!box.isEmpty()) {
@@ -268,6 +296,39 @@ void installSubjectEmphasisSmokeHarness(
                     next(Stage::Preview);
                 }
                 return;
+            case Stage::InterruptDescription: {
+                if (state->step.elapsed() < 800)
+                    return;
+                auto* const describe = workspace->findChild<QQuickItem*>("subjectEmphasisDescribe");
+                auto* const box_button =
+                    workspace->findChild<QQuickItem*>("subjectEmphasisBoxMode");
+                if (!expectPristine() || !feature->describing() || feature->selectionBusy()
+                    || !describe || !describe->isEnabled() || !box_button
+                    || !box_button->isEnabled() || state->initial_mask != feature->maskSource()) {
+                    fail(QStringLiteral("optional description blocked the selection controls"));
+                    return;
+                }
+                if (!box.isEmpty()) {
+                    next(Stage::Box);
+                    dragBox(*canvas, *feature, box);
+                    if (feature->describing() || !feature->selectionBusy()
+                        || feature->promptBox().isEmpty()) {
+                        fail(QStringLiteral("canvas did not immediately take over description"));
+                        return;
+                    }
+                    metric("description_replaced_by_box", 1);
+                } else {
+                    if (!QMetaObject::invokeMethod(describe, "clicked") || feature->describing()
+                        || feature->maskGeneration() != state->mask_generation
+                        || feature->maskSource() != state->initial_mask) {
+                        fail(QStringLiteral("stopping the description changed the staged mask"));
+                        return;
+                    }
+                    metric("description_stopped_with_mask_intact", 1);
+                    next(Stage::Preview);
+                }
+                return;
+            }
             case Stage::Box:
                 if (!expectPristine() || feature->promptBox().isEmpty() || !feature->hasMask()
                     || feature->maskGeneration() == state->mask_generation) {
@@ -315,8 +376,8 @@ void installSubjectEmphasisSmokeHarness(
                 next(Stage::Preview);
                 return;
             case Stage::Preview:
-                if (!expectPristine() || !feature->previewError().isEmpty()
-                    || !feature->hasMask()) {
+                if (!expectPristine() || !feature->previewError().isEmpty() || !feature->hasMask()
+                    || (interrupt_description && feature->analyzed())) {
                     fail(QStringLiteral("invalid draft preview"));
                     return;
                 }

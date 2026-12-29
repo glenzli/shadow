@@ -29,8 +29,10 @@ class EditSubjectEmphasisController final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool selectionBusy READ selectionBusy NOTIFY changed)
     Q_PROPERTY(bool applying READ applying NOTIFY changed)
     Q_PROPERTY(bool analyzed READ analyzed NOTIFY changed)
+    Q_PROPERTY(bool describing READ describing NOTIFY changed)
     Q_PROPERTY(bool automaticAvailable READ automaticAvailable CONSTANT)
     Q_PROPERTY(bool canDescribe READ canDescribe NOTIFY changed)
     Q_PROPERTY(bool hasMask READ hasMask NOTIFY changed)
@@ -60,6 +62,8 @@ class EditSubjectEmphasisController final : public QObject {
     bool busy() const noexcept {
         return pending_ || job_ != 0 || applying_;
     }
+    bool selectionBusy() const noexcept;
+    bool describing() const noexcept;
     bool applying() const noexcept {
         return applying_;
     }
@@ -120,6 +124,7 @@ class EditSubjectEmphasisController final : public QObject {
     Q_INVOKABLE void analyze();
     Q_INVOKABLE void startGuided();
     Q_INVOKABLE void describe();
+    Q_INVOKABLE void stopDescription();
     Q_INVOKABLE void selectSubject(const QString& query);
     Q_INVOKABLE void setBox(double start_x, double start_y, double end_x, double end_y);
     Q_INVOKABLE void addPoint(double x, double y);
@@ -134,6 +139,8 @@ class EditSubjectEmphasisController final : public QObject {
 
   private:
     bool current() const noexcept;
+    bool selectionRequestActive() const noexcept;
+    bool interruptDescription();
     void beginDraft(bool automatic);
     void requestSelection(BackendSubjectMaskKind kind);
     void notify();
@@ -160,7 +167,8 @@ class EditSubjectEmphasisController final : public QObject {
     QStringList queries_;
     QRectF bounds_;
     QVector<BackendSubjectMaskPoint> points_;
-    std::uint64_t photo_generation_ = 0, generation_ = 0, job_ = 0, input_ = 0;
+    std::uint64_t photo_generation_ = 0, generation_ = 0, running_generation_ = 0;
+    std::uint64_t job_ = 0, input_ = 0;
     std::uint64_t render_token_ = 0, preview_revision_ = 0, presented_revision_ = 0;
     BackendSubjectMaskKind kind_ = BackendSubjectMaskKind::SubjectEmphasisAuto;
     double strength_ = 1.0;

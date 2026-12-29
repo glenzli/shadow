@@ -773,35 +773,22 @@ FfiCancellableEncodedProxy EditPreviewHandle::render_adjustment_plan_cancellable
     const auto layers = adjustment_render_wire::adjustment_layers(request.nodes);
     const auto geometry = photo_geometry(request.geometry);
     const auto liquify = adjustment_render_wire::photo_liquify(request.liquify);
-    if (layers.has_value()) {
-        if (cancellation.token().stop_requested()) {
-            return FfiCancellableEncodedProxy{
-                .cancelled = true,
-                .proxy = {},
-                .mask_coverage = {},
-            };
-        }
-        auto rendered = session_.render_jpeg_layers(
-            *layers,
-            request.jpeg_quality,
-            geometry,
-            liquify.has_value() ? &*liquify : nullptr
-        );
-        return FfiCancellableEncodedProxy{
-            .cancelled = cancellation.token().stop_requested(),
-            .proxy =
-                cancellation.token().stop_requested() ? FfiEncodedProxy{} : encoded_proxy(rendered),
-            .mask_coverage = {},
-        };
-    }
-    const auto nodes = adjustment_render_wire::adjustment_nodes(request.nodes);
-    auto rendered = session_.render_jpeg_cancellable(
-        nodes,
-        request.jpeg_quality,
-        cancellation.token(),
-        geometry,
-        liquify.has_value() ? &*liquify : nullptr
-    );
+    const auto* liquify_plan = liquify.has_value() ? &*liquify : nullptr;
+    const auto rendered = layers.has_value()
+                              ? session_.render_jpeg_layers_cancellable(
+                                    *layers,
+                                    request.jpeg_quality,
+                                    cancellation.token(),
+                                    geometry,
+                                    liquify_plan
+                                )
+                              : session_.render_jpeg_cancellable(
+                                    adjustment_render_wire::adjustment_nodes(request.nodes),
+                                    request.jpeg_quality,
+                                    cancellation.token(),
+                                    geometry,
+                                    liquify_plan
+                                );
     if (rendered.cancelled()) {
         return FfiCancellableEncodedProxy{
             .cancelled = true,

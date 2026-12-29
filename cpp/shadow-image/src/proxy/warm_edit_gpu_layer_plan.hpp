@@ -17,8 +17,7 @@ namespace shadow::image::detail {
 struct WarmGpuLayerPlanEntry final {
     std::size_t layer_index = 0U;
     EditExecutionPlan execution;
-    WarmLayerBlendParameters blend;
-    std::optional<WarmGpuBrushIndex> brush_index;
+    WarmGpuMaskPlan mask;
     bool needs_blend = false;
 };
 

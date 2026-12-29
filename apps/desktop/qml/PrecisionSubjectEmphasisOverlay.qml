@@ -68,7 +68,7 @@ Item {
         id: pointer
         objectName: "subjectEmphasisPromptSurface"
         anchors.fill: parent
-        enabled: overlay.guiding && !overlay.controller.busy
+        enabled: overlay.guiding && !overlay.controller.selectionBusy
         preventStealing: true
         cursorShape: Qt.CrossCursor
         property point start

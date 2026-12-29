@@ -35,8 +35,8 @@ struct WarmLayerBlendParameters {
     uint brush_grid_rows;
     uint brush_capsule_count;
     uint brush_reference_count;
-    uint reserved_1;
-    uint reserved_2;
+    uint mask_raster_width;
+    uint mask_raster_height;
     float4 rgb_to_xyz_row_0;
     float4 rgb_to_xyz_row_1;
     float4 rgb_to_xyz_row_2;

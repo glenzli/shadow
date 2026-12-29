@@ -2171,8 +2171,11 @@ opt-in smoke harness, not normal interactive sessions or export deadlines.
 foreground instance. The adjacent Draw subject box action starts directly with manual guidance
 on any platform. A canvas box and include/exclude guides in
 [`PrecisionSubjectEmphasisOverlay.qml`](qml/PrecisionSubjectEmphasisOverlay.qml) refine it with
-local SAM. Other platforms start with manual guidance. Typing a subject uses local grounding;
-the optional Qwen description is a separate action under Find by description.
+local SAM. Other platforms start with manual guidance. Typing a subject uses local grounding.
+Find by description offers optional Qwen captions. While a caption is running, the user can
+continue adjusting the staged selection, stop the caption, or start another selection. Applying
+the staged result or requesting a new selection cancels the caption with the previous draft intact
+until the apply or selection completes.
 
 The main canvas can show mask coverage, the current working image, or the actual transient grade.
 Visible subject/background measurements can suggest a restrained adjustment. Either way the

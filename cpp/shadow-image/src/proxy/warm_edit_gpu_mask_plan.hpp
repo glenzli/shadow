@@ -17,6 +17,9 @@ namespace shadow::image::detail {
 struct WarmGpuMaskPlan final {
     WarmLayerBlendParameters parameters;
     std::optional<WarmGpuBrushIndex> brush_index;
+    // Borrowed from the layer while its transaction uploads or reuses the
+    // immutable raster. The resident buffer owns the submitted device bytes.
+    const ManagedRasterMask* managed_raster = nullptr;
 };
 
 struct WarmGpuMaskPlanPreparation final {

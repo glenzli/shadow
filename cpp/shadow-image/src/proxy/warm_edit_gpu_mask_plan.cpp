@@ -42,11 +42,21 @@ WarmGpuMaskPlanPreparation prepare_warm_gpu_mask_plan(
     case LocalMaskKind::color_range:
         parameters.mask_kind = WarmLayerMaskKind::color_range;
         break;
-    case LocalMaskKind::managed_raster:
-        return WarmGpuMaskPlanPreparation{
-            .plan = std::nullopt,
-            .diagnostic = "resident Metal does not yet support immutable managed raster masks",
-        };
+    case LocalMaskKind::managed_raster: {
+        if (!mask.managed_raster.has_value()
+            || mask.managed_raster->encoding != ManagedRasterMaskEncoding::gray8
+            || mask.radius_y != 0.0 || mask.feather != 0.0) {
+            return WarmGpuMaskPlanPreparation{
+                .plan = std::nullopt,
+                .diagnostic = "resident Metal needs an unrefined Gray8 managed raster mask",
+            };
+        }
+        plan.managed_raster = &*mask.managed_raster;
+        parameters.mask_kind = WarmLayerMaskKind::managed_gray8;
+        parameters.mask_raster_width = plan.managed_raster->raster_dimensions.width;
+        parameters.mask_raster_height = plan.managed_raster->raster_dimensions.height;
+        break;
+    }
     case LocalMaskKind::condition_expression:
         validate_condition_program(mask.condition_program);
         parameters.mask_kind = WarmLayerMaskKind::condition_expression;

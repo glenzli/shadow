@@ -80,7 +80,7 @@ struct WarmProgramBufferAttempt final {
     std::string diagnostic;
 };
 
-struct WarmBrushBufferAttempt final {
+struct WarmSideBufferAttempt final {
     RetainedMetalBuffer buffer;
     bool cancelled = false;
     std::string diagnostic;
@@ -165,8 +165,12 @@ class WarmGpuResidentResources final {
 
     [[nodiscard]] WarmProgramBufferAttempt
     acquire_program_buffers(const PreparedMetalAdjustment& program, std::stop_token cancellation);
-    [[nodiscard]] WarmBrushBufferAttempt acquire_brush_index_buffer(
+    [[nodiscard]] WarmSideBufferAttempt acquire_brush_index_buffer(
         const std::vector<std::uint32_t>& words,
+        std::stop_token cancellation
+    );
+    [[nodiscard]] WarmSideBufferAttempt acquire_managed_mask_buffer(
+        const std::vector<std::uint8_t>& samples,
         std::stop_token cancellation
     );
     [[nodiscard]] WarmRetouchBufferAttempt acquire_retouch_geometry_buffer(

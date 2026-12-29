@@ -302,6 +302,13 @@ class WarmEditPreviewSession final {
         const PhotoGeometry& geometry = {},
         const PhotoLiquify* liquify = nullptr
     ) const;
+    [[nodiscard]] CancellableEditPreviewResult<EncodedProxy> render_jpeg_layers_cancellable(
+        std::span<const AdjustmentLayer> layers,
+        std::uint8_t jpeg_quality,
+        std::stop_token cancellation,
+        const PhotoGeometry& geometry = {},
+        const PhotoLiquify* liquify = nullptr
+    ) const;
     [[nodiscard]] CancellableEditPreviewResult<EncodedProxy> render_rgb8_cancellable(
         std::span<const AdjustmentNode> nodes,
         std::stop_token cancellation,

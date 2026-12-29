@@ -5,6 +5,7 @@
 #include <shadow/image/display_output.hpp>
 #include <shadow/image/warm_edit_preview.hpp>
 
+#include "../../src/edit/local_mask_coverage.hpp"
 #include "../../src/proxy/warm_edit_gpu.hpp"
 
 #include <array>
@@ -308,6 +309,92 @@ void indexed_brush_masks_match_the_continuous_cpu_oracle_and_reuse_resources() {
     );
 }
 
+void managed_gray8_subject_layer_is_resident_and_matches_the_cpu() {
+    const auto source = make_random_image(193U, 113U, true);
+    auto preparation = image::detail::prepare_warm_edit_gpu_session(source);
+    if (!preparation.session) {
+        expect(
+            std::getenv("SHADOW_TEST_REQUIRE_WARM_METAL") == nullptr,
+            "managed Gray8 subject composition requires a real Metal session"
+        );
+        return;
+    }
+    const image::detail::WarmEditGpuRenderContext context{
+        .adjustment = {.origin_x = 17U, .origin_y = 11U, .full_dimensions = {219U, 141U}},
+    };
+    std::array layers{
+        image::AdjustmentLayer{
+            .layer_id = "subject",
+            .mask =
+                image::LocalMask{
+                    .kind = image::LocalMaskKind::managed_raster,
+                    .managed_raster =
+                        image::ManagedRasterMask{
+                            .raster_dimensions = {3U, 2U},
+                            .coordinate_dimensions = {219U, 141U},
+                            .samples = {0U, 63U, 255U, 179U, 128U, 14U},
+                        },
+                },
+            .nodes = {
+                image::AdjustmentNode{
+                    .node_id = "subject-exposure",
+                    .parameters = image::ExposureAdjustment{.stops = 0.18},
+                },
+            },
+        },
+    };
+    for (const bool invert : {false, true}) {
+        layers.front().mask->invert = invert;
+        layers.front().opacity = invert ? 0.32 : 0.78;
+        const auto cpu = image::detail::execute_adjustment_layers_with_mask_coverage(
+            source,
+            layers,
+            0U,
+            context.adjustment,
+            {}
+        );
+        const auto metal = preparation.session->render_layers(layers, true, context, 0U);
+        expect(
+            metal.output.has_value() && metal.output->mask_coverage.has_value()
+                && metal.output->analyzed_linear.has_value(),
+            "managed Gray8 renders RGB and coverage on resident Metal"
+        );
+        if (!cpu || !cpu->mask_coverage || !metal.output || !metal.output->mask_coverage
+            || !metal.output->analyzed_linear) {
+            std::cerr << "Managed Gray8 Metal diagnostic: " << metal.diagnostic << '\n';
+            return;
+        }
+        const auto cpu_r8 =
+            image::detail::apply_local_mask_coverage_geometry(*cpu->mask_coverage, {}, {});
+        const auto& metal_r8 = *metal.output->mask_coverage;
+        expect(
+            cpu_r8 && metal_r8.dimensions == cpu_r8->dimensions
+                && std::ranges::equal(
+                    metal_r8.samples,
+                    cpu_r8->samples,
+                    [](auto a, auto b) { return std::abs(int(a) - int(b)) <= 1; }
+                ),
+            "managed Gray8 R8 coverage preserves pixel centers and inversion"
+        );
+        double maximum_error = 0.0;
+        expect(
+            linear_close(*metal.output->analyzed_linear, cpu->pixels, maximum_error, 1.2e-3),
+            "managed Gray8 resident pixels match the CPU reference at an offset in the photo"
+        );
+    }
+
+    const auto warm = preparation.session->stats();
+    layers.front().opacity = 0.57;
+    const auto preview = preparation.session->render_layers(layers, false, context);
+    const auto after = preparation.session->stats();
+    expect(
+        preview.output.has_value()
+            && after.gpu_buffer_allocation_count == warm.gpu_buffer_allocation_count
+            && after.resource_cache_hit_count > warm.resource_cache_hit_count,
+        "a strength edit reuses the resident Gray8 plane and requires no new GPU allocations"
+    );
+}
+
 template <typename Callable>
 [[nodiscard]] double median_milliseconds(const std::size_t iterations, Callable&& callable) {
     std::vector<double> samples;
@@ -464,6 +551,7 @@ int run_resident_gpu_layer_composition_contract() {
     resident_layers_match_the_cpu_oracle();
     condition_masks_match_node_input_selection_on_resident_metal();
     indexed_brush_masks_match_the_continuous_cpu_oracle_and_reuse_resources();
+    managed_gray8_subject_layer_is_resident_and_matches_the_cpu();
     benchmark_gradient_layer_transaction_when_requested();
     benchmark_indexed_brush_transaction_when_requested();
     return failures;

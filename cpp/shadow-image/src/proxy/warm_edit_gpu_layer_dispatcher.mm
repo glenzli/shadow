@@ -22,8 +22,8 @@
 
 #include <atomic>
 #include <chrono>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -41,8 +41,22 @@ namespace {
 struct PreparedWarmLayer final {
     std::size_t plan_index = 0U;
     PreparedWarmTransaction transaction;
-    RetainedMetalBuffer brush_index_buffer;
+    RetainedMetalBuffer mask_buffer;
 };
+
+[[nodiscard]] WarmSideBufferAttempt acquire_mask_buffer(
+    WarmGpuResidentResources& resident,
+    const WarmGpuMaskPlan& mask,
+    const std::stop_token cancellation
+) {
+    if (mask.managed_raster != nullptr) {
+        return resident.acquire_managed_mask_buffer(mask.managed_raster->samples, cancellation);
+    }
+    if (mask.brush_index.has_value()) {
+        return resident.acquire_brush_index_buffer(mask.brush_index->words, cancellation);
+    }
+    return {};
+}
 
 [[nodiscard]] bool force_test_failure() noexcept {
     const char* configured = std::getenv("SHADOW_TEST_WARM_METAL_FORCE_FAILURE");
@@ -100,10 +114,9 @@ WarmEditGpuSession::RenderAttempt dispatch_warm_edit_gpu_layers(
 
     using TimingClock = std::chrono::steady_clock;
     const char* timing_setting = std::getenv("SHADOW_INTERACTIVE_TIMING");
-    const bool timing_enabled = timing_setting != nullptr
-                                && std::string_view(timing_setting) == "1"
-                                && render_context.output_intent
-                                       == WarmEditGpuOutputIntent::metal_presentation_surface;
+    const bool timing_enabled =
+        timing_setting != nullptr && std::string_view(timing_setting) == "1"
+        && render_context.output_intent == WarmEditGpuOutputIntent::metal_presentation_surface;
     static std::atomic<std::uint64_t> timing_sequence{0U};
     const std::uint64_t timing_id =
         timing_enabled ? timing_sequence.fetch_add(1U, std::memory_order_relaxed) + 1U : 0U;
@@ -176,48 +189,32 @@ WarmEditGpuSession::RenderAttempt dispatch_warm_edit_gpu_layers(
         if (!preparation.transaction.has_value()) {
             return failed(std::move(preparation.diagnostic));
         }
-        RetainedMetalBuffer brush_index_buffer;
-        if (entry.brush_index.has_value()) {
-            auto buffer_attempt =
-                resident.acquire_brush_index_buffer(entry.brush_index->words, cancellation);
-            if (buffer_attempt.cancelled) {
-                return cancelled();
-            }
-            if (!buffer_attempt.buffer) {
-                return failed(
-                    buffer_attempt.diagnostic.empty()
-                        ? "resident Metal could not upload the brush spatial index"
-                        : std::move(buffer_attempt.diagnostic)
-                );
-            }
-            brush_index_buffer = std::move(buffer_attempt.buffer);
+        auto mask_buffer = acquire_mask_buffer(resident, entry.mask, cancellation);
+        if (mask_buffer.cancelled) {
+            return cancelled();
+        }
+        if (!mask_buffer.diagnostic.empty()) {
+            return failed(std::move(mask_buffer.diagnostic));
         }
         prepared_layers.push_back(
             PreparedWarmLayer{
                 .plan_index = index,
                 .transaction = std::move(*preparation.transaction),
-                .brush_index_buffer = std::move(brush_index_buffer),
+                .mask_buffer = std::move(mask_buffer.buffer),
             }
         );
     }
-    RetainedMetalBuffer mask_coverage_brush_index_buffer;
-    if (layer_plan.mask_coverage.has_value()
-        && layer_plan.mask_coverage->mask.brush_index.has_value()) {
-        auto buffer_attempt = resident.acquire_brush_index_buffer(
-            layer_plan.mask_coverage->mask.brush_index->words,
-            cancellation
-        );
+    RetainedMetalBuffer mask_coverage_buffer;
+    if (layer_plan.mask_coverage.has_value()) {
+        auto buffer_attempt =
+            acquire_mask_buffer(resident, layer_plan.mask_coverage->mask, cancellation);
         if (buffer_attempt.cancelled) {
             return cancelled();
         }
-        if (!buffer_attempt.buffer) {
-            return failed(
-                buffer_attempt.diagnostic.empty()
-                    ? "resident Metal could not upload mask-coverage brush index"
-                    : std::move(buffer_attempt.diagnostic)
-            );
+        if (!buffer_attempt.diagnostic.empty()) {
+            return failed(std::move(buffer_attempt.diagnostic));
         }
-        mask_coverage_brush_index_buffer = std::move(buffer_attempt.buffer);
+        mask_coverage_buffer = std::move(buffer_attempt.buffer);
     }
 
     const EditExecutionPlan empty_plan{};
@@ -308,24 +305,24 @@ WarmEditGpuSession::RenderAttempt dispatch_warm_edit_gpu_layers(
                 layer_plan.mask_coverage->mask.brush_index.has_value()
                     ? &*layer_plan.mask_coverage->mask.brush_index
                     : nullptr;
-            id<MTLBuffer> brush_buffer = mask_coverage_brush_index_buffer
-                                             ? mask_coverage_brush_index_buffer.get()
-                                             : slot.before_operations;
+            id<MTLBuffer> mask_buffer =
+                mask_coverage_buffer ? mask_coverage_buffer.get() : slot.before_operations;
             [encoder setComputePipelineState:context.mask_coverage_pipeline()];
             [encoder setBuffer:input offset:0U atIndex:0U];
             [encoder setBuffer:slot.mask_coverage_linear offset:0U atIndex:1U];
             [encoder setBuffer:slot.mask_coverage_r8 offset:0U atIndex:2U];
             [encoder setBytes:&parameters length:sizeof(parameters) atIndex:3U];
             [encoder setBuffer:slot.status offset:0U atIndex:4U];
-            [encoder setBuffer:brush_buffer
+            [encoder setBuffer:mask_buffer
                         offset:brush_index == nullptr ? 0U : brush_index->capsule_offset_bytes
                        atIndex:5U];
-            [encoder setBuffer:brush_buffer
+            [encoder setBuffer:mask_buffer
                         offset:brush_index == nullptr ? 0U : brush_index->cell_range_offset_bytes
                        atIndex:6U];
-            [encoder setBuffer:brush_buffer
+            [encoder setBuffer:mask_buffer
                         offset:brush_index == nullptr ? 0U : brush_index->reference_offset_bytes
                        atIndex:7U];
+            [encoder setBuffer:mask_buffer offset:0U atIndex:8U];
             dispatch_warm_gpu_raster(encoder, context.mask_coverage_pipeline(), layout.dimensions);
         };
 
@@ -345,13 +342,14 @@ WarmEditGpuSession::RenderAttempt dispatch_warm_edit_gpu_layers(
                 continue;
             }
             ++prepared_layer_index;
+            auto& blend = entry.mask.parameters;
             if (entry.needs_blend) {
-                entry.blend.input_row_floats =
+                blend.input_row_floats =
                     current == resident.source_buffer() ? source_row_floats : packed_row_floats;
                 [encoder setComputePipelineState:context.layer_copy_pipeline()];
                 [encoder setBuffer:current offset:0U atIndex:0U];
                 [encoder setBuffer:slot.layer_before offset:0U atIndex:1U];
-                [encoder setBytes:&entry.blend length:sizeof(entry.blend) atIndex:2U];
+                [encoder setBytes:&blend length:sizeof(blend) atIndex:2U];
                 dispatch_warm_gpu_raster(encoder, context.layer_copy_pipeline(), layout.dimensions);
             }
 
@@ -381,29 +379,29 @@ WarmEditGpuSession::RenderAttempt dispatch_warm_edit_gpu_layers(
 
             if (entry.needs_blend) {
                 const WarmGpuBrushIndex* brush_index =
-                    entry.brush_index.has_value() ? &*entry.brush_index : nullptr;
-                id<MTLBuffer> brush_buffer = layer.brush_index_buffer
-                                                 ? layer.brush_index_buffer.get()
-                                                 : slot.before_operations;
-                id<MTLBuffer> precomputed_coverage = entry.blend.use_precomputed_coverage != 0U
+                    entry.mask.brush_index.has_value() ? &*entry.mask.brush_index : nullptr;
+                id<MTLBuffer> mask_buffer =
+                    layer.mask_buffer ? layer.mask_buffer.get() : slot.before_operations;
+                id<MTLBuffer> precomputed_coverage = blend.use_precomputed_coverage != 0U
                                                          ? slot.mask_coverage_linear
                                                          : slot.before_operations;
                 [encoder setComputePipelineState:context.layer_blend_pipeline()];
                 [encoder setBuffer:slot.layer_before offset:0U atIndex:0U];
                 [encoder setBuffer:current offset:0U atIndex:1U];
-                [encoder setBytes:&entry.blend length:sizeof(entry.blend) atIndex:2U];
+                [encoder setBytes:&blend length:sizeof(blend) atIndex:2U];
                 [encoder setBuffer:slot.status offset:0U atIndex:3U];
-                [encoder setBuffer:brush_buffer
+                [encoder setBuffer:mask_buffer
                             offset:brush_index == nullptr ? 0U : brush_index->capsule_offset_bytes
                            atIndex:4U];
                 [encoder
-                    setBuffer:brush_buffer
+                    setBuffer:mask_buffer
                        offset:brush_index == nullptr ? 0U : brush_index->cell_range_offset_bytes
                       atIndex:5U];
-                [encoder setBuffer:brush_buffer
+                [encoder setBuffer:mask_buffer
                             offset:brush_index == nullptr ? 0U : brush_index->reference_offset_bytes
                            atIndex:6U];
                 [encoder setBuffer:precomputed_coverage offset:0U atIndex:7U];
+                [encoder setBuffer:mask_buffer offset:0U atIndex:8U];
                 dispatch_warm_gpu_raster(
                     encoder,
                     context.layer_blend_pipeline(),
@@ -487,8 +485,7 @@ WarmEditGpuSession::RenderAttempt dispatch_warm_edit_gpu_layers(
         [encoder setBuffer:display_program.buffers.perceptual_range.get() offset:0U atIndex:10U];
         [encoder setBuffer:display_program.buffers.selective_color.get() offset:0U atIndex:11U];
         [encoder setBuffer:display_program.buffers.paint.get() offset:0U atIndex:12U];
-        [encoder setBuffer:display_program.buffers.completion.get()
-                    offset:0U atIndex:13U];
+        [encoder setBuffer:display_program.buffers.completion.get() offset:0U atIndex:13U];
         dispatch_warm_gpu_raster(encoder, context.display_pipeline(), output_dimensions);
         [encoder endEncoding];
 
@@ -603,7 +600,8 @@ WarmEditGpuSession::RenderAttempt dispatch_warm_edit_gpu_layers(
             };
             std::fprintf(
                 stderr,
-                "shadow.interactive-gpu-timing native_seq=%llu layers=%zu width=%u height=%u prepare_ms=%lld encode_ms=%lld wait_ms=%lld readback_ms=%lld elapsed_ms=%lld\n",
+                "shadow.interactive-gpu-timing native_seq=%llu layers=%zu width=%u height=%u "
+                "prepare_ms=%lld encode_ms=%lld wait_ms=%lld readback_ms=%lld elapsed_ms=%lld\n",
                 static_cast<unsigned long long>(timing_id),
                 prepared_layers.size(),
                 output_dimensions.width,

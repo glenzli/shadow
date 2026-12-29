@@ -1105,6 +1105,24 @@ EncodedProxy WarmEditPreviewSession::render_jpeg_layers(
     const PhotoGeometry& geometry,
     const PhotoLiquify* liquify
 ) const {
+    auto rendered = render_jpeg_layers_cancellable(layers, jpeg_quality, {}, geometry, liquify);
+    if (rendered.cancelled()) {
+        throw DecodeError(
+            DecodeErrorCode::internal,
+            0,
+            "non-cancellable local-mask warm preview was unexpectedly cancelled"
+        );
+    }
+    return std::move(*rendered.completed);
+}
+
+CancellableEditPreviewResult<EncodedProxy> WarmEditPreviewSession::render_jpeg_layers_cancellable(
+    const std::span<const AdjustmentLayer> layers,
+    const std::uint8_t jpeg_quality,
+    const std::stop_token cancellation,
+    const PhotoGeometry& geometry,
+    const PhotoLiquify* liquify
+) const {
     proxy_detail::validate_jpeg_quality(jpeg_quality);
     auto prepared = prepare_edit_preview_layer_pixels(
         working_proxy_,
@@ -1116,20 +1134,27 @@ EncodedProxy WarmEditPreviewSession::render_jpeg_layers(
         sensor_clipping_mask_.has_value() ? &*sensor_clipping_mask_ : nullptr,
         highlight_chroma_risk_map_.has_value() ? &*highlight_chroma_risk_map_ : nullptr,
         false,
-        {},
+        cancellation,
         std::nullopt,
         detail::WarmEditGpuOutputIntent::host_rgb8
     );
     if (!prepared.has_value()) {
-        throw DecodeError(
-            DecodeErrorCode::internal,
-            0,
-            "non-cancellable local-mask warm preview was unexpectedly cancelled"
-        );
+        return {};
     }
-    return EncodedProxy{
-        .dimensions = prepared->dimensions,
-        .bytes = proxy_detail::encode_proxy_jpeg(prepared->rgb, prepared->dimensions, jpeg_quality),
+    auto encoded = proxy_detail::encode_proxy_jpeg_cancellable(
+        prepared->rgb,
+        prepared->dimensions,
+        jpeg_quality,
+        cancellation
+    );
+    if (!encoded.has_value()) {
+        return {};
+    }
+    return {
+        .completed = EncodedProxy{
+            .dimensions = prepared->dimensions,
+            .bytes = std::move(*encoded),
+        },
     };
 }
 

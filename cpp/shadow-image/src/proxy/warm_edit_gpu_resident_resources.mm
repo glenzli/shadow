@@ -36,6 +36,7 @@ inline constexpr std::size_t maximum_resident_perceptual_mixer_tables = 16U;
 inline constexpr std::size_t maximum_resident_perceptual_range_tables = 16U;
 inline constexpr std::size_t maximum_resident_selective_color_tables = 16U;
 inline constexpr std::size_t maximum_resident_brush_index_tables = 4U;
+inline constexpr std::size_t maximum_resident_managed_masks = 4U;
 inline constexpr std::size_t maximum_resident_retouch_geometry_tables = 4U;
 inline constexpr std::size_t maximum_resident_liquify_geometry_tables = 4U;
 
@@ -83,11 +84,7 @@ struct WarmSlot final {
     bool busy = false;
 };
 
-struct SideBufferAttempt final {
-    RetainedMetalBuffer buffer;
-    bool cancelled = false;
-    std::string diagnostic;
-};
+using SideBufferAttempt = WarmSideBufferAttempt;
 
 [[nodiscard]] std::uint64_t
 side_table_content_hash(const std::span<const std::byte> bytes) noexcept {
@@ -168,6 +165,7 @@ struct WarmGpuResidentResources::Impl final {
     std::vector<ResidentSideTable> perceptual_range_tables;
     std::vector<ResidentSideTable> selective_color_tables;
     std::vector<ResidentSideTable> brush_index_tables;
+    std::vector<ResidentSideTable> managed_mask_tables;
     std::vector<ResidentSideTable> retouch_geometry_tables;
     std::vector<ResidentSideTable> liquify_geometry_tables;
     std::uint64_t side_table_use_sequence = 0U;
@@ -203,6 +201,7 @@ struct WarmGpuResidentResources::Impl final {
         [empty_side_table release];
         [highlight_clipping release];
         brush_index_tables.clear();
+        managed_mask_tables.clear();
         retouch_geometry_tables.clear();
         liquify_geometry_tables.clear();
         selective_color_tables.clear();
@@ -227,9 +226,10 @@ struct WarmGpuResidentResources::Impl final {
                && checked_add(combined, addition, combined) && combined <= resident_allowance_bytes;
     }
 
-    template <typename Element>
+    template <typename Element, bool managed_mask = false>
     [[nodiscard]] SideBufferAttempt
     acquire_side_buffer(const std::vector<Element>& elements, const std::stop_token cancellation) {
+        static_assert(!managed_mask || std::is_same_v<Element, std::uint8_t>);
         static_assert(
             std::is_same_v<Element, MetalCurveSegment> || std::is_same_v<Element, MetalLutEntry>
             || std::is_same_v<Element, MetalPerceptualMixerEntry>
@@ -256,7 +256,7 @@ struct WarmGpuResidentResources::Impl final {
             if constexpr (std::is_same_v<Element, MetalPaintPixel>) {
                 return paint_tables;
             } else if constexpr (std::is_same_v<Element, std::uint8_t>) {
-                return completion_tables;
+                return managed_mask ? managed_mask_tables : completion_tables;
             } else if constexpr (std::is_same_v<Element, MetalCurveSegment>) {
                 return curve_tables;
             } else if constexpr (std::is_same_v<Element, MetalLutEntry>) {
@@ -279,7 +279,7 @@ struct WarmGpuResidentResources::Impl final {
             if constexpr (std::is_same_v<Element, MetalPaintPixel>) {
                 return 2U;
             } else if constexpr (std::is_same_v<Element, std::uint8_t>) {
-                return 2U;
+                return managed_mask ? maximum_resident_managed_masks : 2U;
             } else if constexpr (std::is_same_v<Element, MetalCurveSegment>) {
                 return maximum_resident_curve_tables;
             } else if constexpr (std::is_same_v<Element, MetalLutEntry>) {
@@ -483,18 +483,6 @@ struct WarmGpuResidentResources::Impl final {
         }
         result.buffers.completion = std::move(completion.buffer);
         return result;
-    }
-
-    [[nodiscard]] WarmBrushBufferAttempt acquire_brush_index_buffer(
-        const std::vector<std::uint32_t>& words,
-        const std::stop_token cancellation
-    ) {
-        auto attempt = acquire_side_buffer(words, cancellation);
-        return WarmBrushBufferAttempt{
-            .buffer = std::move(attempt.buffer),
-            .cancelled = attempt.cancelled,
-            .diagnostic = std::move(attempt.diagnostic),
-        };
     }
 
     [[nodiscard]] WarmRetouchBufferAttempt acquire_retouch_geometry_buffer(
@@ -930,11 +918,18 @@ WarmProgramBufferAttempt WarmGpuResidentResources::acquire_program_buffers(
     return impl_->acquire_program_buffers(program, cancellation);
 }
 
-WarmBrushBufferAttempt WarmGpuResidentResources::acquire_brush_index_buffer(
+WarmSideBufferAttempt WarmGpuResidentResources::acquire_brush_index_buffer(
     const std::vector<std::uint32_t>& words,
     const std::stop_token cancellation
 ) {
-    return impl_->acquire_brush_index_buffer(words, cancellation);
+    return impl_->acquire_side_buffer(words, cancellation);
+}
+
+WarmSideBufferAttempt WarmGpuResidentResources::acquire_managed_mask_buffer(
+    const std::vector<std::uint8_t>& samples,
+    const std::stop_token cancellation
+) {
+    return impl_->acquire_side_buffer<std::uint8_t, true>(samples, cancellation);
 }
 
 WarmRetouchBufferAttempt WarmGpuResidentResources::acquire_retouch_geometry_buffer(
@@ -1367,6 +1362,7 @@ WarmGpuResidentPreparation prepare_warm_gpu_resident_resources(
     impl->selective_color_tables.reserve(maximum_resident_selective_color_tables);
     impl->completion_tables.reserve(2U);
     impl->brush_index_tables.reserve(maximum_resident_brush_index_tables);
+    impl->managed_mask_tables.reserve(maximum_resident_managed_masks);
     impl->retouch_geometry_tables.reserve(maximum_resident_retouch_geometry_tables);
     impl->liquify_geometry_tables.reserve(maximum_resident_liquify_geometry_tables);
     impl->stats = WarmEditPreviewGpuStats{

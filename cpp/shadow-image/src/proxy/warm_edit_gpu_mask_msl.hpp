@@ -58,6 +58,7 @@ inline float warm_layer_coverage(
     device const WarmBrushCapsule* brush_capsules,
     device const WarmBrushCellRange* brush_cells,
     device const uint* brush_references,
+    device const uchar* managed_mask,
     uint2 position
 ) {
     const float x = (
@@ -223,7 +224,27 @@ inline float warm_layer_coverage(
             }
         }
         coverage = stack[0];
-    } else if (parameters.mask_kind > 7u) {
+    } else if (parameters.mask_kind == 8u) {
+        const uint2 extent = uint2(parameters.mask_raster_width, parameters.mask_raster_height);
+        if (any(extent == 0u)) {
+            return -1.0f;
+        }
+        const float2 position_in_mask = clamp(
+            clamp(float2(x, y), 0.0f, 1.0f) * float2(extent) - 0.5f,
+            0.0f,
+            float2(extent - 1u)
+        );
+        const uint2 first = uint2(position_in_mask);
+        const uint2 next = min(first + 1u, extent - 1u);
+        const float2 fraction = position_in_mask - float2(first);
+        const uint upper = first.y * extent.x;
+        const uint lower = next.y * extent.x;
+        const float top = mix(float(managed_mask[upper + first.x]),
+                              float(managed_mask[upper + next.x]), fraction.x);
+        const float bottom = mix(float(managed_mask[lower + first.x]),
+                                 float(managed_mask[lower + next.x]), fraction.x);
+        coverage = mix(top, bottom, fraction.y) / 255.0f;
+    } else if (parameters.mask_kind > 8u) {
         return -1.0f;
     }
     if (parameters.invert != 0u) {
@@ -241,6 +262,7 @@ kernel void warm_mask_coverage_v1(
     device const WarmBrushCapsule* brush_capsules [[buffer(5)]],
     device const WarmBrushCellRange* brush_cells [[buffer(6)]],
     device const uint* brush_references [[buffer(7)]],
+    device const uchar* managed_mask [[buffer(8)]],
     uint2 position [[thread_position_in_grid]]
 ) {
     if (position.x >= parameters.width || position.y >= parameters.height) {
@@ -253,6 +275,7 @@ kernel void warm_mask_coverage_v1(
         brush_capsules,
         brush_cells,
         brush_references,
+        managed_mask,
         position
     );
     if (!(coverage >= 0.0f) || !isfinite(coverage)) {
@@ -274,6 +297,7 @@ kernel void warm_layer_blend_v1(
     device const WarmBrushCellRange* brush_cells [[buffer(5)]],
     device const uint* brush_references [[buffer(6)]],
     device const float* precomputed_coverage [[buffer(7)]],
+    device const uchar* managed_mask [[buffer(8)]],
     uint2 position [[thread_position_in_grid]]
 ) {
     if (position.x >= parameters.width || position.y >= parameters.height) {
@@ -290,6 +314,7 @@ kernel void warm_layer_blend_v1(
             brush_capsules,
             brush_cells,
             brush_references,
+            managed_mask,
             position
         );
     if (!(coverage >= 0.0f) || !isfinite(coverage)) {

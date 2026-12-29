@@ -70,7 +70,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 4
         visible: root.controller.active
-        enabled: !root.controller.busy
+        enabled: !root.controller.selectionBusy
         ShadowIconButton {
             objectName: "subjectEmphasisBoxMode"
             source: "qrc:/icons/crop.svg"
@@ -157,7 +157,7 @@ ColumnLayout {
         decimals: 0
         suffix: "%"
         value: root.controller.strength
-        enabled: !root.controller.busy && (root.controller.active || !root.editor.stateBusy)
+        enabled: !root.controller.selectionBusy && (root.controller.active || !root.editor.stateBusy)
         onGestureStarted: if (root.controller.applied) root.editor.beginParameterEdit("node/strength")
         onEdited: value => root.controller.strength = value
         onGestureFinished: if (root.controller.applied) root.editor.endParameterEdit("node/strength")
@@ -184,6 +184,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.controller.active
         ShadowIconButton {
+            objectName: "subjectEmphasisFindByDescription"
             source: root.detailsOpen ? "qrc:/icons/chevron-up.svg" : "qrc:/icons/chevron-down.svg"
             accessibleName: qsTr("Find by description")
             toolTipText: accessibleName
@@ -224,17 +225,23 @@ ColumnLayout {
                 source: "qrc:/icons/search.svg"
                 accessibleName: qsTr("Select")
                 toolTipText: accessibleName
-                enabled: query.text.trim().length > 0 && !root.controller.busy
+                enabled: query.text.trim().length > 0 && !root.controller.selectionBusy
                 onClicked: root.controller.selectSubject(query.text)
             }
         }
         ShadowButton {
             objectName: "subjectEmphasisDescribe"
             compact: true
-            text: qsTr("Describe with Qwen")
-            toolTipText: qsTr("Run local image understanding only when requested.")
-            enabled: root.controller.canDescribe
-            onClicked: root.controller.describe()
+            text: root.controller.describing ? qsTr("Stop description") : qsTr("Describe with Qwen")
+            toolTipText: root.controller.describing
+                ? text : qsTr("Run local image understanding only when requested.")
+            enabled: root.controller.describing || root.controller.canDescribe
+            onClicked: {
+                if (root.controller.describing)
+                    root.controller.stopDescription()
+                else
+                    root.controller.describe()
+            }
         }
         Label {
             Layout.fillWidth: true
@@ -255,7 +262,7 @@ ColumnLayout {
                     required property string modelData
                     compact: true
                     text: modelData
-                    enabled: !root.controller.busy
+                    enabled: !root.controller.selectionBusy
                     onClicked: root.controller.selectSubject(modelData)
                 }
             }

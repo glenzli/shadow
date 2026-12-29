@@ -97,16 +97,8 @@ EditSubjectEmphasisController::EditSubjectEmphasisController(
                     description_.clear();
                     queries_.clear();
                     described_ = false;
-                    if (active_ && kind_ == BackendSubjectMaskKind::SubjectAnalysis && busy()) {
-                        pending_ = false;
-                        ++generation_;
-                        if (job_) {
-                            try {
-                                backend_->cancelSubjectMaskJob(job_);
-                            } catch (...) {}
-                        }
+                    if (interruptDescription())
                         status_ = tr("Image description was cancelled.");
-                    }
                 }
                 notify();
             }
@@ -133,6 +125,16 @@ bool EditSubjectEmphasisController::current() const noexcept {
            && variant_id_ == owner_.active_variant_id_
            && photo_generation_ == owner_.photo_generation_ && before_ == owner_.grade_stack_;
 }
+bool EditSubjectEmphasisController::selectionRequestActive() const noexcept {
+    return active_ && (pending_ || (job_ && running_generation_ == generation_));
+}
+bool EditSubjectEmphasisController::selectionBusy() const noexcept {
+    return applying_
+           || (kind_ != BackendSubjectMaskKind::SubjectAnalysis && selectionRequestActive());
+}
+bool EditSubjectEmphasisController::describing() const noexcept {
+    return kind_ == BackendSubjectMaskKind::SubjectAnalysis && selectionRequestActive();
+}
 bool EditSubjectEmphasisController::canDescribe() const noexcept {
     return active_ && !busy() && owner_.ai_preferences_
            && owner_.ai_preferences_->imageUnderstandingExecutionAllowed();
@@ -148,14 +150,14 @@ bool EditSubjectEmphasisController::hasAdjustment() const noexcept {
     return hasMask() && (candidate_.emphasis_reason == 1 || candidate_.emphasis_reason == 2);
 }
 bool EditSubjectEmphasisController::canRefine() const noexcept {
-    return current() && !busy()
+    return current() && !selectionBusy()
            && (bounds_.isValid()
                || std::any_of(points_.cbegin(), points_.cend(), [](const auto& p) {
                       return p.foreground;
                   }));
 }
 bool EditSubjectEmphasisController::canApply() const noexcept {
-    return current() && !busy() && hasMask() && !prompts_dirty_
+    return current() && !selectionBusy() && hasMask() && !prompts_dirty_
            && (!hasAdjustment() || strength_ == 0.0 || presented_revision_ == preview_revision_);
 }
 bool EditSubjectEmphasisController::applied() const noexcept {
@@ -197,7 +199,7 @@ void EditSubjectEmphasisController::setPreviewEnabled(bool value) {
 }
 
 void EditSubjectEmphasisController::setPromptMode(int value) {
-    if (!active_ || busy() || value < 0 || value > 3 || value == prompt_mode_)
+    if (!active_ || selectionBusy() || value < 0 || value > 3 || value == prompt_mode_)
         return;
     prompt_mode_ = value;
     if (value != 0)
@@ -221,8 +223,8 @@ QVariantList EditSubjectEmphasisController::promptPoints() const {
 }
 
 void EditSubjectEmphasisController::setBox(double x1, double y1, double x2, double y2) {
-    if (!current() || busy() || !std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2)
-        || !std::isfinite(y2))
+    if (!current() || selectionBusy() || !std::isfinite(x1) || !std::isfinite(y1)
+        || !std::isfinite(x2) || !std::isfinite(y2))
         return;
     const auto unit = [](double value) { return std::clamp(value, 0.0, 1.0); };
     const QRectF box(QPointF(unit(x1), unit(y1)), QPointF(unit(x2), unit(y2)));
@@ -236,8 +238,8 @@ void EditSubjectEmphasisController::setBox(double x1, double y1, double x2, doub
 }
 
 void EditSubjectEmphasisController::addPoint(double x, double y) {
-    if (!current() || busy() || (prompt_mode_ != 2 && prompt_mode_ != 3) || !std::isfinite(x)
-        || !std::isfinite(y) || x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0)
+    if (!current() || selectionBusy() || (prompt_mode_ != 2 && prompt_mode_ != 3)
+        || !std::isfinite(x) || !std::isfinite(y) || x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0)
         return;
     if (points_.size() >= 16) {
         status_ = tr("Use up to 16 points, or clear the guides to start again.");
@@ -252,7 +254,7 @@ void EditSubjectEmphasisController::addPoint(double x, double y) {
 }
 
 void EditSubjectEmphasisController::clearPrompts() {
-    if (!current() || busy())
+    if (!current() || selectionBusy())
         return;
     points_.clear();
     bounds_ = {};
@@ -344,15 +346,37 @@ void EditSubjectEmphasisController::describe() {
         requestSelection(BackendSubjectMaskKind::SubjectAnalysis);
 }
 
+bool EditSubjectEmphasisController::interruptDescription() {
+    if (!describing())
+        return false;
+    pending_ = false;
+    ++generation_;
+    if (job_) {
+        try {
+            backend_->cancelSubjectMaskJob(job_);
+        } catch (...) {}
+    }
+    return true;
+}
+
+void EditSubjectEmphasisController::stopDescription() {
+    if (!interruptDescription())
+        return;
+    status_ = tr("Image description was cancelled.");
+    notify();
+}
+
 void EditSubjectEmphasisController::selectSubject(const QString& query) {
     const QString cleaned = query.simplified();
-    if (!current() || busy() || cleaned.isEmpty() || cleaned.toUtf8().size() > 128)
+    if (!current() || selectionBusy() || cleaned.isEmpty() || cleaned.toUtf8().size() > 128)
         return;
     query_ = cleaned;
     requestSelection(BackendSubjectMaskKind::SubjectEmphasis);
 }
 
 void EditSubjectEmphasisController::requestSelection(BackendSubjectMaskKind kind) {
+    if (kind != BackendSubjectMaskKind::SubjectAnalysis)
+        interruptDescription();
     ++generation_;
     kind_ = kind;
     pending_ = true;
@@ -402,10 +426,11 @@ void EditSubjectEmphasisController::startPending() {
         notify();
         return;
     }
+    running_generation_ = generation_;
     BackendSubjectMaskRequest request{
         .input_session_token = input_,
         .job_token = job_,
-        .generation = generation_,
+        .generation = running_generation_,
         .base_commit_id = owner_.base_commit_id_,
         .grade_stack = draft_,
         .target_grade_node_index = static_cast<std::uint32_t>(draft_.grade_nodes.size() - 1),
@@ -449,6 +474,8 @@ void EditSubjectEmphasisController::finish() {
             } catch (...) {}
         }
         notify();
+        // A new selection may be waiting for the cancelled caption to release the worker.
+        startPending();
         return;
     }
     if (!task.error.isEmpty()) {
@@ -592,6 +619,7 @@ void EditSubjectEmphasisController::cancelPreview() {
 void EditSubjectEmphasisController::apply() {
     if (!canApply())
         return;
+    interruptDescription();
     BackendSubjectMaskApplyRequest request{
         .proposal_token = candidate_.proposal_token,
         .generation = candidate_.generation,

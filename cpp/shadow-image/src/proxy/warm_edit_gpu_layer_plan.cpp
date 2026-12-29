@@ -33,8 +33,8 @@ WarmGpuLayerPlan prepare_warm_gpu_layer_plan(
         if (target.mask.has_value()) {
             if (!target.mask->components.empty()) {
                 result.complete = false;
-                result.diagnostic =
-                    "composite local-mask coverage requires exact CPU replay; resident Metal supports legacy leaves only";
+                result.diagnostic = "composite local-mask coverage requires exact CPU replay; "
+                                    "resident Metal supports legacy leaves only";
                 return result;
             }
             auto preparation = prepare_warm_gpu_mask_plan(
@@ -46,10 +46,9 @@ WarmGpuLayerPlan prepare_warm_gpu_layer_plan(
             );
             if (!preparation.plan.has_value()) {
                 result.complete = false;
-                result.diagnostic =
-                    preparation.diagnostic.empty()
-                        ? "resident Metal could not prepare mask coverage capture"
-                        : std::move(preparation.diagnostic);
+                result.diagnostic = preparation.diagnostic.empty()
+                                        ? "resident Metal could not prepare mask coverage capture"
+                                        : std::move(preparation.diagnostic);
                 return result;
             }
             result.mask_coverage = WarmGpuLayerPlan::MaskCoverageCapture{
@@ -74,22 +73,23 @@ WarmGpuLayerPlan prepare_warm_gpu_layer_plan(
         if (layer.mask.has_value() && !layer.mask->components.empty()) {
             result.complete = false;
             result.active_layers.clear();
-            result.diagnostic =
-                "active composite local masks require exact CPU replay; resident Metal supports legacy leaves only";
+            result.diagnostic = "active composite local masks require exact CPU replay; resident "
+                                "Metal supports legacy leaves only";
             return result;
         }
-        WarmLayerBlendParameters blend{
-            .width = source_layout.dimensions.width,
-            .height = source_layout.dimensions.height,
-            .input_row_floats =
-                static_cast<std::uint32_t>(source_layout.row_stride_bytes / sizeof(float)),
-            .origin_x = context.adjustment.origin_x,
-            .origin_y = context.adjustment.origin_y,
-            .full_width = full.width,
-            .full_height = full.height,
-            .opacity = static_cast<float>(layer.opacity),
+        WarmGpuMaskPlan mask{
+            .parameters = WarmLayerBlendParameters{
+                .width = source_layout.dimensions.width,
+                .height = source_layout.dimensions.height,
+                .input_row_floats =
+                    static_cast<std::uint32_t>(source_layout.row_stride_bytes / sizeof(float)),
+                .origin_x = context.adjustment.origin_x,
+                .origin_y = context.adjustment.origin_y,
+                .full_width = full.width,
+                .full_height = full.height,
+                .opacity = static_cast<float>(layer.opacity),
+            }
         };
-        std::optional<WarmGpuBrushIndex> brush_index;
         if (layer.mask.has_value()) {
             auto preparation = prepare_warm_gpu_mask_plan(
                 source_layout,
@@ -101,29 +101,24 @@ WarmGpuLayerPlan prepare_warm_gpu_layer_plan(
             if (!preparation.plan.has_value()) {
                 result.complete = false;
                 result.active_layers.clear();
-                result.diagnostic =
-                    preparation.diagnostic.empty()
-                        ? "resident Metal could not prepare the layer mask"
-                        : std::move(preparation.diagnostic);
+                result.diagnostic = preparation.diagnostic.empty()
+                                        ? "resident Metal could not prepare the layer mask"
+                                        : std::move(preparation.diagnostic);
                 return result;
             }
-            blend = preparation.plan->parameters;
-            brush_index = std::move(preparation.plan->brush_index);
-            if (blend.mask_kind == WarmLayerMaskKind::empty) {
+            mask = std::move(*preparation.plan);
+            if (mask.parameters.mask_kind == WarmLayerMaskKind::empty) {
                 continue;
             }
-            blend.use_precomputed_coverage =
-                result.mask_coverage.has_value()
-                    && result.mask_coverage->layer_index == index
-                ? 1U
-                : 0U;
+            mask.parameters.use_precomputed_coverage =
+                result.mask_coverage.has_value() && result.mask_coverage->layer_index == index ? 1U
+                                                                                               : 0U;
         }
         result.active_layers.push_back(
             WarmGpuLayerPlanEntry{
                 .layer_index = index,
                 .execution = std::move(execution),
-                .blend = blend,
-                .brush_index = std::move(brush_index),
+                .mask = std::move(mask),
                 .needs_blend = layer.mask.has_value() || layer.opacity != 1.0,
             }
         );

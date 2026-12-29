@@ -12147,6 +12147,10 @@ R %2 · G %3 · B %4</translation>
         <translation>显示蒙版</translation>
     </message>
     <message>
+        <source>Stop description</source>
+        <translation>停止描述</translation>
+    </message>
+    <message>
         <source>Subject in English</source>
         <translation>输入主体的英文名称</translation>
     </message>

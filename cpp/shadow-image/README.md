@@ -709,6 +709,8 @@ its optional generation-paired R8 coverage without copying either vector.
 `src/proxy/warm_edit_preview.cpp` owns the retained interactive lifecycle: bounded source and
 optics preparation, resident GPU session creation, cancellation result orchestration, transient
 RGB8 versus settled analysis/JPEG output policy, and source/execution receipt delivery.
+Preview cancellation reaches the layer executor and the JPEG scanline encoder for both flat and
+layered renders.
 `src/edit/adjustment_graph.cpp` closes the complete parameter-variant to operation/id registry;
 execution backends consume that graph identity instead of redefining it.
 `src/edit/working_color_math.*` owns D65 working-space validation, RGB↔XYZ matrices, Oklab
@@ -828,8 +830,10 @@ the same command transaction as surrounding pixel-local and neighborhood stages.
 Geometry output never exceeds the resident source allocation, so previews and full-detail tiles
 reuse the existing two synchronized RGB slots without another upload or host round trip.
 `src/proxy/warm_edit_gpu_layer_plan.*` is the portable layer-composition admission and lowering
-owner. It maps opacity, unmasked layers, normalized linear/radial gradients, and indexed
-continuous brushes to the mirrored Metal blend ABI. `src/proxy/warm_edit_gpu_layer_dispatcher.*`
+owner. It maps opacity, unmasked layers, normalized linear/radial gradients, indexed
+continuous brushes and unrefined Gray8 raster masks to the mirrored Metal blend ABI. Gray8 uses
+the same normalized pixel-center coordinates as CPU execution and reuses the immutable mask bytes
+from the bounded resident resource cache. `src/proxy/warm_edit_gpu_layer_dispatcher.*`
 executes every admitted layer sequentially in one command buffer, snapshots only layers that
 require blending, captures a requested mask before its own adjustment, reuses that resident float
 coverage for the target blend, applies the same geometry into tightly packed R8, preserves the
@@ -870,7 +874,9 @@ and irregular tiled output on resident Metal.
 `tests/local_mask_coverage_contract_test.cpp` owns the public CPU paired-frame contract, all five
 mask kinds, inactive/no-op targets, geometry, typed target rejection, and cancellation.
 `tests/managed_raster_mask_contract_test.cpp` owns immutable raster encoding, bilinear sampling,
-malformed-payload rejection, inversion, and the explicit resident-Metal-to-CPU fallback boundary.
+malformed-payload rejection, inversion and Metal admission. Refined and Gray16Float masks retain
+the exact CPU path. The resident layer contract checks Gray8 pixel and coverage parity over a
+nonzero photo origin, inversion and reuse across strength changes.
 `tests/warm_edit_gpu_contract/mask_coverage_contract_test.cpp` owns real-device CPU/Metal R8
 parity, pre-adjustment-input order, resident target-blend reuse, inactive targets, geometry, and
 atomic cancellation.

@@ -115,6 +115,7 @@ enum class WarmLayerMaskKind : std::uint32_t {
     color_range = 5U,
     empty = 6U,
     condition_expression = 7U,
+    managed_gray8 = 8U,
 };
 
 struct WarmLayerBlendParameters final {
@@ -140,8 +141,8 @@ struct WarmLayerBlendParameters final {
     std::uint32_t brush_grid_rows = 0U;
     std::uint32_t brush_capsule_count = 0U;
     std::uint32_t brush_reference_count = 0U;
-    std::uint32_t reserved_1 = 0U;
-    std::uint32_t reserved_2 = 0U;
+    std::uint32_t mask_raster_width = 0U;
+    std::uint32_t mask_raster_height = 0U;
     std::array<float, 4U> rgb_to_xyz_row_0{};
     std::array<float, 4U> rgb_to_xyz_row_1{};
     std::array<float, 4U> rgb_to_xyz_row_2{};

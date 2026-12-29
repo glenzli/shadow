@@ -180,8 +180,7 @@ void composite_topology_is_bounded_and_non_nested() {
         };
     };
     image::LocalMask too_many;
-    for (std::size_t index = 0U; index <= image::maximum_composite_local_mask_components;
-         ++index) {
+    for (std::size_t index = 0U; index <= image::maximum_composite_local_mask_components; ++index) {
         too_many.components.push_back(
             image::LocalMaskComponent{
                 .operation = index == 0U ? image::LocalMaskComponentOperation::base
@@ -270,8 +269,8 @@ void refinement_is_recomputed_from_the_immutable_soft_mask() {
     );
 }
 
-void resident_gpu_declines_without_changing_the_cpu_contract() {
-    const image::LocalMask mask{
+void resident_gpu_admits_only_unrefined_gray8() {
+    image::LocalMask mask{
         .kind = image::LocalMaskKind::managed_raster,
         .managed_raster = raster(image::ManagedRasterMaskEncoding::gray8, {0U, 255U, 128U, 64U}),
     };
@@ -282,8 +281,29 @@ void resident_gpu_declines_without_changing_the_cpu_contract() {
     const auto preparation =
         image::detail::prepare_warm_gpu_mask_plan(source, mask, source.dimensions, {}, 1.0);
     expect(
-        !preparation.plan.has_value() && !preparation.diagnostic.empty(),
-        "resident Metal explicitly declines managed rasters so the caller can use CPU"
+        preparation.plan.has_value() && preparation.plan->managed_raster == &*mask.managed_raster,
+        "resident Metal borrows the original immutable Gray8 plane"
+    );
+    mask.radius_y = -0.1;
+    expect(
+        !image::detail::prepare_warm_gpu_mask_plan(source, mask, source.dimensions, {}, 1.0)
+             .plan.has_value(),
+        "contracted rasters still use the CPU refinement path"
+    );
+    mask.radius_y = 0.0;
+    mask.feather = 0.1;
+    expect(
+        !image::detail::prepare_warm_gpu_mask_plan(source, mask, source.dimensions, {}, 1.0)
+             .plan.has_value(),
+        "feathered rasters still use the CPU refinement path"
+    );
+    mask.feather = 0.0;
+    mask.managed_raster =
+        raster(image::ManagedRasterMaskEncoding::gray16_float, {0U, 0U, 0U, 56U, 0U, 60U, 0U, 52U});
+    expect(
+        !image::detail::prepare_warm_gpu_mask_plan(source, mask, source.dimensions, {}, 1.0)
+             .plan.has_value(),
+        "Gray16Float retains its portable CPU sampling path"
     );
 }
 
@@ -295,6 +315,6 @@ int main() {
     malformed_payloads_fail_closed();
     composite_topology_is_bounded_and_non_nested();
     refinement_is_recomputed_from_the_immutable_soft_mask();
-    resident_gpu_declines_without_changing_the_cpu_contract();
+    resident_gpu_admits_only_unrefined_gray8();
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
