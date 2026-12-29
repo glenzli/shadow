@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QGuiApplication>
+#include <QImage>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPointingDevice>
@@ -9,9 +10,11 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QString>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QUrl>
 
 #include <cstdlib>
 #include <iostream>
@@ -21,8 +24,8 @@ class FakeCulling final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool arenaActive MEMBER arena_active NOTIFY stateChanged)
     Q_PROPERTY(bool arenaComplete MEMBER arena_complete NOTIFY stateChanged)
-    Q_PROPERTY(QVariantMap currentLeft READ currentLeft CONSTANT)
-    Q_PROPERTY(QVariantMap currentRight READ currentRight CONSTANT)
+    Q_PROPERTY(QVariantMap currentLeft READ currentLeft NOTIFY stateChanged)
+    Q_PROPERTY(QVariantMap currentRight READ currentRight NOTIFY stateChanged)
     Q_PROPERTY(int rankedCandidateCount MEMBER ranked_count NOTIFY stateChanged)
     Q_PROPERTY(int totalArenaCandidateCount MEMBER total_count CONSTANT)
     Q_PROPERTY(int comparisonCount MEMBER comparison_count NOTIFY stateChanged)
@@ -30,17 +33,18 @@ class FakeCulling final : public QObject {
     Q_PROPERTY(bool canRefineRunnerUps MEMBER can_refine_runner_ups NOTIFY stateChanged)
     Q_PROPERTY(QVariantList history MEMBER history NOTIFY stateChanged)
     Q_PROPERTY(QVariantList tiers MEMBER tiers NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList topResults MEMBER top_results NOTIFY stateChanged)
     Q_PROPERTY(QVariantList unresolvedCandidates MEMBER unresolved NOTIFY stateChanged)
 
   public:
     using QObject::QObject;
 
     [[nodiscard]] QVariantMap currentLeft() const {
-        return photo(QStringLiteral("left-photo"));
+        return photo(QStringLiteral("left-photo"), left_source);
     }
 
     [[nodiscard]] QVariantMap currentRight() const {
-        return photo(QStringLiteral("right-photo"));
+        return photo(QStringLiteral("right-photo"), right_source);
     }
 
     Q_INVOKABLE void chooseLeft() {
@@ -59,12 +63,12 @@ class FakeCulling final : public QObject {
     Q_INVOKABLE void refineRunnerUps() {}
     Q_INVOKABLE void clearCandidates() {}
 
-    static QVariantMap photo(const QString& id) {
+    static QVariantMap photo(const QString& id, const QUrl& source) {
         return {
             {QStringLiteral("photoId"), id},
             {QStringLiteral("representationId"), id + QStringLiteral("-representation")},
             {QStringLiteral("title"), id},
-            {QStringLiteral("visualSource"), QString{}},
+            {QStringLiteral("visualSource"), source.toString()},
         };
     }
 
@@ -77,7 +81,10 @@ class FakeCulling final : public QObject {
     bool can_refine_runner_ups = false;
     QVariantList history;
     QVariantList tiers;
+    QVariantList top_results;
     QVariantList unresolved;
+    QUrl left_source;
+    QUrl right_source;
     int left_choice_count = 0;
     int right_choice_count = 0;
     int equal_choice_count = 0;
@@ -198,6 +205,31 @@ int main(int argc, char* argv[]) {
         "the arena presents one visible 1:1 pair"
     );
     valid &= require(left_button != nullptr, "the guided left-choice action is reachable");
+    if (left_button != nullptr) {
+        click(window, *left_button);
+    }
+    valid &= require(
+        review.culling_.left_choice_count == 0 && !root->property("canJudge").toBool(),
+        "a click cannot choose a photo while the pair has no visible images"
+    );
+
+    const QTemporaryDir images;
+    QImage sample(160, 120, QImage::Format_RGB32);
+    sample.fill(Qt::gray);
+    const auto left_path = images.filePath(QStringLiteral("left.png"));
+    const auto right_path = images.filePath(QStringLiteral("right.png"));
+    if (!images.isValid() || !sample.save(left_path) || !sample.save(right_path)) {
+        return EXIT_FAILURE;
+    }
+    review.culling_.left_source = QUrl::fromLocalFile(left_path);
+    emit review.culling_.stateChanged();
+    drain_bindings();
+    valid &= require(!root->property("canJudge").toBool(), "one loaded image cannot decide a pair");
+    review.culling_.right_source = QUrl::fromLocalFile(right_path);
+    emit review.culling_.stateChanged();
+    for (int iteration = 0; iteration < 25 && !root->property("canJudge").toBool(); ++iteration) {
+        drain_bindings();
+    }
     if (left_button != nullptr) {
         click(window, *left_button);
     }

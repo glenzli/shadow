@@ -279,7 +279,7 @@ QtObject {
     // A two-photo comparison needs both immutable visual projections. Store
     // those projections at selection time rather than trying to recover a
     // recycled grid delegate later.
-    function selectedVisualSnapshots() {
+    function selectedVisualSnapshots(includeWaiting = false) {
         const snapshots = []
         const keys = Object.keys(selectedPhotoTargets)
         for (let index = 0; index < keys.length; ++index) {
@@ -287,7 +287,7 @@ QtObject {
             if (snapshot !== null
                     && String(snapshot.photoId || "").length > 0
                     && String(snapshot.representationId || "").length > 0
-                    && String(snapshot.visualSource || "").length > 0)
+                    && (includeWaiting || String(snapshot.visualSource || "").length > 0))
                 snapshots.push(snapshot)
         }
         return snapshots

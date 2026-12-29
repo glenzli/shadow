@@ -1369,24 +1369,21 @@ Review presentation keeps the workspace as the composition and compatibility sur
   before that preview arrives discards the waiting shortcut.
   Review exposes causal decision undo independently of whether a photo remains selected.
 - [`qml/ReviewComparisonState.qml`](qml/ReviewComparisonState.qml) and
-  [`qml/ReviewComparisonView.qml`](qml/ReviewComparisonView.qml) own ordinary non-mutating 1:1
-  comparison. Entry either freezes the selected photo and one adjacent visible result, or starts
-  from exactly two selected photos, as independent left/right snapshots; either side can then
-  navigate the current sorted and filtered Library
-  result without moving the other. Swapping, navigating, entering, or leaving never writes a
-  decision or preference event, and the surface consumes the same repeatable cached visuals as
-  Library browsing rather than opening the exact-evidence backend lifecycle.
+  [`qml/ReviewComparisonView.qml`](qml/ReviewComparisonView.qml) own the group contact sheet,
+  two-pane navigation and linked zoom. Multiselection and similar groups capture exact member
+  identities. The overview requests only the current page of small previews, and the pair uses
+  the shared progressive viewport. A flag or rating applies to the active visible photo after its
+  preview has arrived. Accepted flags drive album membership actions through the existing Library
+  decision and album owners. Unavailable members remain represented in the group while their
+  previews are pending.
 - [`qml/ReviewCullingState.qml`](qml/ReviewCullingState.qml) owns the temporary candidate draft,
-  guided pairwise schedule, equal-preference top tier, direct runner-up pool, unresolved skips, and
-  exact one-step undo.
-  [`qml/ReviewCullingArena.qml`](qml/ReviewCullingArena.qml) owns its focused 1:1 presentation and
-  compact results. Candidates enter from the secondary photo context menu and the duel opens from
-  the gallery's secondary actions. The duel
-  uses one winner-stays comparison per entrant. Only photos that lose directly to the eventual
-  winner remain in the runner-up pool, so a normal pass finds the best choice without fully sorting
-  discarded photos. The user may launch one more bounded duel from that pool when a clearer second
-  choice matters. Completing a session changes no photo metadata. Selecting a result returns to
-  Library, where the existing Like, flag, and rating tools remain the explicit final keep action.
+  guided pairwise schedule, equal-preference top tier, direct runner-up pool, unresolved skips,
+  same-session resumption and exact one-step undo. The backup round preserves the top tier and
+  outstanding skips. An all-skip round leaves every candidate undecided.
+  [`qml/ReviewCullingArena.qml`](qml/ReviewCullingArena.qml) uses the same viewport as group
+  comparison. The keyboard and buttons share a gate that requires both current previews. Start from
+  a grouped shortlist or the Gallery candidate menu. Exiting keeps the active pair, and the result
+  can be opened in the Library or added directly to a manual album.
 - [`src/review_comparison_coordinator.cpp`](src/review_comparison_coordinator.cpp) owns the complete
   Compare lifecycle after cross-workflow admission: exact presentation preparation, decoded-frame
   verification, cancellation, serialized record/forget workers, receipt validation, session-local

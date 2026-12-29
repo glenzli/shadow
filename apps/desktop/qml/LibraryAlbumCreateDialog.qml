@@ -21,9 +21,10 @@ Popup {
     padding: 16
 
     property string creationKind: "manual"
+    property bool manualOnly: false
 
     onOpened: {
-        if (!createDialog.hasActiveLibraryFilter)
+        if (createDialog.manualOnly || !createDialog.hasActiveLibraryFilter)
             creationKind = "manual";
         albumNameInput.text = "";
         albumNameInput.forceActiveFocus();
@@ -58,6 +59,7 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
+            visible: !createDialog.manualOnly
 
             ShadowButton {
                 Layout.fillWidth: true
@@ -90,6 +92,7 @@ Popup {
 
         ShadowTextField {
             id: albumNameInput
+            objectName: "createLibraryAlbumName"
             Layout.fillWidth: true
             placeholderText: qsTr("Album name")
             selectByMouse: true
@@ -112,6 +115,7 @@ Popup {
 
             ShadowButton {
                 id: createAlbumButton
+                objectName: "createLibraryAlbumConfirm"
                 compact: true
                 variant: ShadowButton.Primary
                 text: qsTr("Create")

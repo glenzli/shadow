@@ -956,7 +956,11 @@
         NO_PLUGIN
         QML_FILES
             qml/ReviewCullingArena.qml
+            qml/ReviewPreviewViewport.qml
+            qml/PrecisionViewportState.qml
+            qml/PrecisionCanvasZoomInput.qml
             qml/ShadowButton.qml
+            qml/ShadowCheckBox.qml
             qml/ShadowIconButton.qml
             qml/ShadowIcon.qml
             qml/Theme.qml
@@ -967,10 +971,9 @@
         BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
         FILES
             icons/clear.svg
-            icons/skip.svg
-            icons/slot-left.svg
-            icons/slot-right.svg
-            icons/tie.svg
+            icons/zoom-out.svg
+            icons/zoom-in.svg
+            icons/fit-view.svg
     )
     if(MSVC)
         target_compile_options(

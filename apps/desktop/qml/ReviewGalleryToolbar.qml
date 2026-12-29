@@ -228,22 +228,23 @@ Rectangle {
 
         ShadowIconButton {
             id: comparePhotosButton
+            objectName: "reviewComparePhotosButton"
             source: "qrc:/icons/compare.svg"
-            toolTipText: toolbar.workspace.selectedPhotoCount === 2
-                ? qsTr("Compare the two selected photos")
+            toolTipText: toolbar.workspace.selectedPhotoCount >= 2
+                ? qsTr("Compare selected photos (C)")
                 : qsTr("Compare the selected photo with the next photo")
             accessibleName: toolTipText
             enabled: toolbar.workspace.selectedPhotoCount > 0
                 && toolbar.workspace.selectedRepresentationId.length > 0
-                && toolbar.workspace.selectedVisualSource.length > 0
+                && (toolbar.workspace.selectedPhotoCount >= 2
+                    || toolbar.workspace.selectedVisualSource.length > 0)
                 && !toolbar.workspace.controller.comparisonBusy
                 && !toolbar.workspace.controller.decisionBusy
-                && !toolbar.workspace.controller.scanning
                 && !toolbar.workspace.controller.refreshing
                 && !toolbar.workspace.controller.busy
                 && !toolbar.workspace.controller.loadingMore
             onClicked: {
-                if (toolbar.workspace.selectedPhotoCount === 2)
+                if (toolbar.workspace.selectedPhotoCount >= 2)
                     toolbar.workspace.compareSelectedPhotos()
                 else
                     toolbar.workspace.comparison.startQuickComparison()

@@ -13,9 +13,12 @@ QtObject {
     id: culling
 
     required property var selection
+    signal resultSelected()
 
     property var candidates: []
     property var arenaCandidates: []
+    property var originalArenaCandidates: []
+    property var firstRoundLeaders: []
     property var leaders: []
     property var runnerUps: []
     property var tiers: []
@@ -32,7 +35,9 @@ QtObject {
     readonly property int candidateCount: candidates.length
     readonly property bool canStartArena: candidateCount >= 2
     readonly property bool canRefineRunnerUps:
-        arenaComplete && runnerUps.length >= 2
+        arenaComplete && refinementRound === 0 && runnerUps.length >= 2
+    readonly property bool canResumeCandidates: canResumeGroup(candidates)
+    readonly property var topResults: refinementRound > 0 ? firstRoundLeaders : leaders
     readonly property int rankedCandidateCount: nextCandidateIndex
     readonly property int totalArenaCandidateCount: arenaCandidates.length
 
@@ -57,6 +62,7 @@ QtObject {
             "remoteOriginalCached": Boolean(value.remoteOriginalCached),
             "visualRole": String(value.visualRole || ""),
             "visualSource": String(value.visualSource || ""),
+            "visualAutoTransform": Boolean(value.visualAutoTransform),
             "visualWidth": Number(value.visualWidth || 0),
             "visualHeight": Number(value.visualHeight || 0),
             "hasMetadata": Boolean(value.hasMetadata),
@@ -141,6 +147,8 @@ QtObject {
 
     function refreshTiers() {
         const next = []
+        if (firstRoundLeaders.length > 0)
+            next.push(firstRoundLeaders.slice())
         if (leaders.length > 0)
             next.push(leaders.slice())
         if (runnerUps.length > 0)
@@ -150,6 +158,8 @@ QtObject {
 
     function resetArena() {
         arenaCandidates = []
+        originalArenaCandidates = []
+        firstRoundLeaders = []
         leaders = []
         runnerUps = []
         tiers = []
@@ -164,13 +174,13 @@ QtObject {
         arenaComplete = false
     }
 
-    function startDuel(values, round) {
+    function startDuel(values, round, pending) {
         if (values.length < 2)
             return false
         arenaCandidates = values.slice()
         leaders = [arenaCandidates[0]]
         runnerUps = []
-        unresolvedCandidates = []
+        unresolvedCandidates = pending.slice()
         nextCandidateIndex = 1
         refinementRound = round
         comparisonCount = 0
@@ -183,16 +193,41 @@ QtObject {
     }
 
     function startArena() {
-        return canStartArena ? startDuel(candidates, 0) : false
+        return openGroupArena(candidates)
+    }
+
+    function canResumeGroup(values) {
+        return values.length >= 2 && values.length === originalArenaCandidates.length
+            && values.every((photo, index) => identityKey(photo)
+                === identityKey(originalArenaCandidates[index]))
+    }
+
+    function openGroupArena(values) {
+        if (canResumeGroup(values)) {
+            arenaActive = true
+            return true
+        }
+        const snapshots = values.map(value => normalizedSnapshot(value))
+        if (snapshots.length < 2 || !snapshots.every(snapshotReady))
+            return false
+        originalArenaCandidates = snapshots.slice()
+        firstRoundLeaders = []
+        return startDuel(snapshots, 0, [])
     }
 
     function refineRunnerUps() {
-        return canRefineRunnerUps
-            ? startDuel(runnerUps, refinementRound + 1) : false
+        if (!canRefineRunnerUps)
+            return false
+        firstRoundLeaders = leaders.slice()
+        return startDuel(runnerUps, 1, unresolvedCandidates)
     }
 
     function beginNextDuel() {
         if (nextCandidateIndex >= arenaCandidates.length) {
+            if (comparisonCount === 0) {
+                unresolvedCandidates = leaders.concat(unresolvedCandidates)
+                leaders = []
+            }
             currentLeft = null
             currentRight = null
             arenaComplete = true
@@ -281,9 +316,9 @@ QtObject {
     }
 
     function selectTopResult() {
-        if (leaders.length === 0)
+        if (topResults.length === 0)
             return
-        selectResult(leaders[0])
+        selectResult(topResults[0])
     }
 
     function selectResult(value) {
@@ -292,5 +327,6 @@ QtObject {
             return
         selection.selectPhoto(snapshot, 0)
         arenaActive = false
+        resultSelected()
     }
 }

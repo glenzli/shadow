@@ -5,211 +5,425 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Ordinary comparison is a repeatable, non-mutating 1:1 viewing surface.
-// Both panes navigate the current filtered Library order independently.
 Rectangle {
-    id: comparisonView
+    id: view
+    objectName: "reviewGroupComparison"
 
     required property var review
+    readonly property var comparison: review.comparison
     property bool linkedViews: true
-
-    function synchronizeView(paneIndex, transform) {
-        if (!linkedViews)
-            return
-        const otherPane = comparisonPanes.itemAt(1 - paneIndex)
-        if (otherPane)
-            otherPane.viewport.applyView(transform)
-    }
+    readonly property var activePhoto: comparison.activeSnapshot()
+    readonly property int activeDisplayIndex: comparison.showingGroup
+        ? comparison.activeGroupIndex - comparison.pageStart : comparison.activePane
+    property Item activeItem: null
+    readonly property bool activeImageReady: Boolean(activeItem)
+        && activeItem.visible && activeItem.active && activeItem.frameReady
+        && comparison.frameKey(activeItem.snapshot) === comparison.frameKey(activePhoto)
+    readonly property bool canMark: activeImageReady && !review.controller.decisionBusy
+        && !review.controller.comparisonBusy
+    readonly property var choices: comparison.pickedTargets
+    readonly property var duelTargets: choices.length >= 2 ? choices : comparison.groupSnapshots
 
     anchors.fill: parent
-    anchors.margins: 18
-    visible: review.comparison.compareMode
-    enabled: visible
-    focus: visible
+    anchors.margins: 12
+    visible: comparison.compareMode
+    enabled: visible && !review.culling.arenaActive
+    focus: enabled
     z: 5
     radius: Theme.controlRadius
     color: Theme.window
     border.width: 1
-    border.color: review.border
+    border.color: Theme.border
 
-    onVisibleChanged: {
-        if (visible)
+    onEnabledChanged: {
+        if (enabled)
             forceActiveFocus()
+    }
+    onActiveDisplayIndexChanged: updateActiveItem()
+
+    function updateActiveItem() {
+        const displayed = comparison.showingGroup ? groupTiles : panes
+        activeItem = displayed.itemAt(activeDisplayIndex)
+    }
+
+    function synchronizeView(paneIndex, transform) {
+        if (!linkedViews)
+            return
+        const other = panes.itemAt(1 - paneIndex)
+        if (other)
+            other.viewport.applyView(transform)
+    }
+
+    function move(direction) {
+        if (comparison.showingGroup)
+            comparison.selectGroupPhoto(comparison.activeGroupIndex + direction)
+        else
+            comparison.navigatePane(comparison.activePane, direction)
+    }
+
+    function mark(flag) {
+        if (canMark)
+            review.controller.setPhotoFlag(activePhoto.photoId, flag)
     }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
-            review.comparison.exitComparison()
-        } else {
+        if (event.modifiers !== Qt.NoModifier)
             return
+        switch (event.key) {
+        case Qt.Key_Escape:
+            comparison.exitComparison()
+            break
+        case Qt.Key_Left:
+            move(-1)
+            break
+        case Qt.Key_Right:
+            move(1)
+            break
+        case Qt.Key_Up:
+            if (!comparison.showingGroup)
+                return
+            move(-contactSheet.columns)
+            break
+        case Qt.Key_Down:
+            if (!comparison.showingGroup)
+                return
+            move(contactSheet.columns)
+            break
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+            if (!comparison.showingGroup)
+                return
+            comparison.showGroupPair()
+            break
+        case Qt.Key_P:
+            mark("picked")
+            break
+        case Qt.Key_U:
+            mark("unflagged")
+            break
+        case Qt.Key_X:
+            mark("rejected")
+            break
+        default:
+            if (event.key < Qt.Key_0 || event.key > Qt.Key_5)
+                return
+            if (canMark)
+                review.controller.setPhotoRating(activePhoto.photoId, event.key - Qt.Key_0)
+            break
         }
         event.accepted = true
     }
 
+    Connections {
+        target: view.comparison.navigationModel
+        function onDataChanged() { Qt.callLater(view.comparison.refreshDisplayedGroupPreviews) }
+        function onModelReset() { Qt.callLater(view.comparison.refreshDisplayedGroupPreviews) }
+        function onRowsInserted() { Qt.callLater(view.comparison.refreshDisplayedGroupPreviews) }
+    }
+    Shortcut {
+        sequences: [StandardKey.Undo]
+        enabled: view.visible && view.enabled && !view.review.textInputActive
+            && view.review.controller.canUndoDecision && !view.review.controller.decisionBusy
+        onActivated: view.review.controller.undoLastDecision()
+    }
+    Connections {
+        target: view.comparison
+        function onPageStartChanged() { Qt.callLater(view.comparison.refreshDisplayedGroupPreviews) }
+        function onShowingGroupChanged() {
+            Qt.callLater(view.updateActiveItem)
+            Qt.callLater(view.comparison.refreshDisplayedGroupPreviews)
+        }
+        function onLeftComparisonSnapshotChanged() { Qt.callLater(view.comparison.refreshDisplayedGroupPreviews) }
+        function onRightComparisonSnapshotChanged() { Qt.callLater(view.comparison.refreshDisplayedGroupPreviews) }
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 12
+        anchors.margins: 12
+        spacing: 10
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-
-                Label {
-                    text: qsTr("PHOTO COMPARISON")
-                    color: comparisonView.review.textPrimary
-                    font.pixelSize: Theme.fontTitle
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.0
-                }
-
-                Label {
-                    text: comparisonView.review.comparison.groupMode
-                        ? qsTr("Similar group · %L1 photos · arrows stay within this group. Check each photo before deciding.")
-                            .arg(comparisonView.review.comparison.groupCount)
-                        : qsTr("Preview comparison · double-click to zoom, drag to pan. Use Precision for original detail.")
-                    color: comparisonView.review.textMuted
-                    font.pixelSize: Theme.fontMeta
-                }
-            }
-
-            ShadowCheckBox {
-                objectName: "comparisonLinkViews"
-                text: qsTr("Link zoom and pan")
-                checked: comparisonView.linkedViews
-                onToggled: {
-                    comparisonView.linkedViews = checked
-                    const leftPane = comparisonPanes.itemAt(0)
-                    if (checked && leftPane)
-                        comparisonView.synchronizeView(0, leftPane.viewport.currentView())
-                }
-            }
-
-            ShadowIconButton {
-                source: "qrc:/icons/swap.svg"
-                toolTipText: qsTr("Swap the left and right photos")
-                accessibleName: toolTipText
-                onClicked: comparisonView.review.comparison.swapPanes()
-            }
+            spacing: 8
 
             ShadowIconButton {
                 source: "qrc:/icons/clear.svg"
                 toolTipText: qsTr("Exit comparison (Esc)")
                 accessibleName: toolTipText
-                onClicked: comparisonView.review.comparison.exitComparison()
+                onClicked: view.comparison.exitComparison()
+            }
+            Label {
+                Layout.fillWidth: true
+                text: view.comparison.groupMode
+                    ? qsTr("%L1 photos in group").arg(view.comparison.groupCount)
+                    : qsTr("Photo comparison")
+                color: Theme.textPrimary
+                font.pixelSize: Theme.fontSection
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+            ShadowButton {
+                objectName: "groupCullingToggleView"
+                visible: view.comparison.groupCount > 2
+                compact: true
+                text: view.comparison.showingGroup ? qsTr("Compare two") : qsTr("Show group")
+                onClicked: {
+                    if (view.comparison.showingGroup)
+                        view.comparison.showGroupPair()
+                    else
+                        view.comparison.showGroupOverview()
+                    view.forceActiveFocus()
+                }
+            }
+            ShadowCheckBox {
+                objectName: "comparisonLinkViews"
+                visible: !view.comparison.showingGroup
+                text: qsTr("Link zoom and pan")
+                checked: view.linkedViews
+                onToggled: {
+                    view.linkedViews = checked
+                    const pane = panes.itemAt(view.comparison.activePane)
+                    if (checked && pane)
+                        view.synchronizeView(view.comparison.activePane, pane.viewport.currentView())
+                    view.forceActiveFocus()
+                }
+            }
+            ShadowIconButton {
+                visible: !view.comparison.showingGroup
+                source: "qrc:/icons/swap.svg"
+                toolTipText: qsTr("Swap the left and right photos")
+                accessibleName: toolTipText
+                onClicked: {
+                    view.comparison.swapPanes()
+                    view.forceActiveFocus()
+                }
+            }
+        }
+
+        GridLayout {
+            id: contactSheet
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: view.comparison.showingGroup
+            columns: width >= 760 ? 3 : 2
+            columnSpacing: 8
+            rowSpacing: 8
+            uniformCellWidths: true
+            uniformCellHeights: true
+
+            Repeater {
+                id: groupTiles
+                model: contactSheet.visible ? Math.min(view.comparison.pageSize,
+                    view.comparison.groupCount - view.comparison.pageStart) : 0
+                onItemAdded: Qt.callLater(view.updateActiveItem)
+                onItemRemoved: Qt.callLater(view.updateActiveItem)
+                delegate: Rectangle {
+                    id: tile
+                    required property int index
+                    readonly property int groupIndex: view.comparison.pageStart + index
+                    readonly property var snapshot: view.comparison.groupSnapshots[groupIndex]
+                    readonly property bool active: groupIndex === view.comparison.activeGroupIndex
+                    readonly property bool frameReady: snapshot !== undefined
+                        && tileImage.status === Image.Ready
+                        && String(tileImage.source) === snapshot.visualSource
+                    readonly property var decision: snapshot ? view.comparison.decisionFor(snapshot) : ({})
+                    objectName: "groupCullingTile" + index
+                    Accessible.role: Accessible.Button
+                    Accessible.name: snapshot ? snapshot.title : ""
+                    Accessible.onPressAction: view.comparison.selectGroupPhoto(groupIndex)
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    Layout.minimumHeight: 120
+                    color: active ? Theme.accentSurface : Theme.panelRaised
+                    radius: Theme.controlRadius
+                    border.width: active ? 2 : 1
+                    border.color: active ? Theme.accentBorder : Theme.border
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 5
+                        spacing: 4
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            color: Theme.comparisonCanvas
+                            Image {
+                                id: tileImage
+                                anchors.fill: parent
+                                source: tile.snapshot ? tile.snapshot.visualSource : ""
+                                autoTransform: tile.snapshot ? tile.snapshot.visualAutoTransform : false
+                                asynchronous: true
+                                cache: true
+                                fillMode: Image.PreserveAspectFit
+                                sourceSize: Qt.size(Theme.reviewThumbnailEdge, Theme.reviewThumbnailEdge)
+                            }
+                            Label {
+                                anchors.centerIn: parent
+                                visible: !tile.frameReady
+                                text: tileImage.status === Image.Error
+                                    ? qsTr("IMAGE LOAD FAILED") : qsTr("LOADING PHOTO…")
+                                color: "white"
+                                font.pixelSize: Theme.fontMeta
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label {
+                                Layout.fillWidth: true
+                                text: tile.snapshot ? tile.snapshot.title : ""
+                                color: Theme.textPrimary
+                                elide: Text.ElideMiddle
+                                font.pixelSize: Theme.fontMeta
+                            }
+                            ShadowIcon {
+                                visible: tile.decision.flag === "picked" || tile.decision.flag === "rejected"
+                                source: tile.decision.flag === "picked"
+                                    ? "qrc:/icons/pick.svg" : "qrc:/icons/reject.svg"
+                                color: tile.decision.flag === "picked" ? Theme.warningText : Theme.errorText
+                                size: 14
+                            }
+                            Label {
+                                visible: tile.decision.rating > 0
+                                text: visible ? qsTr("%L1 ★").arg(tile.decision.rating) : ""
+                                color: Theme.warningText
+                                font.pixelSize: Theme.fontMeta
+                            }
+                        }
+                    }
+                    TapHandler {
+                        onTapped: {
+                            view.comparison.selectGroupPhoto(tile.groupIndex)
+                            view.forceActiveFocus()
+                        }
+                        onDoubleTapped: {
+                            view.comparison.selectGroupPhoto(tile.groupIndex)
+                            view.comparison.showGroupPair()
+                            view.forceActiveFocus()
+                        }
+                    }
+                }
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 12
+            visible: !view.comparison.showingGroup
+            spacing: 8
 
             Repeater {
-                id: comparisonPanes
-                model: [0, 1]
+                id: panes
+                model: !view.comparison.showingGroup && view.visible ? [0, 1] : []
+                onItemAdded: Qt.callLater(view.updateActiveItem)
+                onItemRemoved: Qt.callLater(view.updateActiveItem)
 
                 delegate: Rectangle {
-                    id: comparisonPane
+                    id: pane
 
                     required property int modelData
                     readonly property int paneIndex: modelData
-                    property alias viewport: comparisonViewport
+                    readonly property bool active: paneIndex === view.comparison.activePane
                     readonly property var snapshot: paneIndex === 0
-                        ? comparisonView.review.comparison.leftComparisonSnapshot
-                        : comparisonView.review.comparison.rightComparisonSnapshot
-
-                    objectName: paneIndex === 0
-                        ? "ordinaryComparisonLeftPane"
-                        : "ordinaryComparisonRightPane"
+                        ? view.comparison.leftComparisonSnapshot : view.comparison.rightComparisonSnapshot
+                    readonly property bool frameReady: preview.imageReady
+                    readonly property var decision: snapshot ? view.comparison.decisionFor(snapshot) : ({})
+                    property alias viewport: preview
+                    objectName: paneIndex === 0 ? "ordinaryComparisonLeftPane" : "ordinaryComparisonRightPane"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
                     Layout.minimumWidth: 0
                     radius: Theme.controlRadius
-                    color: comparisonView.review.panelRaised
-                    border.width: 1
-                    border.color: comparisonView.review.border
+                    color: active ? Theme.accentSurface : Theme.panelRaised
+                    border.width: active ? 2 : 1
+                    border.color: active ? Theme.accentBorder : Theme.border
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 8
+                        anchors.margins: 6
+                        spacing: 4
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 5
-
                             ShadowIconButton {
                                 source: "qrc:/icons/chevron-left.svg"
-                                text: qsTr("‹")
-                                toolTipText: comparisonView.review.comparison.groupMode
-                                    ? qsTr("Previous photo in this group")
-                                    : qsTr("Previous photo in this pane")
-                                onClicked: comparisonView.review.comparison
-                                    .navigatePane(comparisonPane.paneIndex, -1)
+                                toolTipText: qsTr("Previous photo in this pane")
+                                accessibleName: toolTipText
+                                onClicked: {
+                                    view.comparison.activePane = pane.paneIndex
+                                    view.comparison.navigatePane(pane.paneIndex, -1)
+                                    view.forceActiveFocus()
+                                }
                             }
-
                             Label {
                                 Layout.fillWidth: true
-                                text: comparisonPane.snapshot
-                                    ? String(comparisonPane.snapshot.title || "") : ""
-                                color: comparisonView.review.textPrimary
+                                text: pane.snapshot ? pane.snapshot.title : ""
+                                color: Theme.textPrimary
                                 horizontalAlignment: Text.AlignHCenter
                                 elide: Text.ElideMiddle
-                                font.pixelSize: Theme.fontBody
-                                font.weight: Font.Medium
+                                font.pixelSize: Theme.fontMeta
                             }
-
+                            ShadowIcon {
+                                visible: pane.decision.flag === "picked" || pane.decision.flag === "rejected"
+                                source: pane.decision.flag === "picked"
+                                    ? "qrc:/icons/pick.svg" : "qrc:/icons/reject.svg"
+                                color: pane.decision.flag === "picked" ? Theme.warningText : Theme.errorText
+                                size: 14
+                            }
+                            Label {
+                                visible: pane.decision.rating > 0
+                                text: visible ? qsTr("%L1 ★").arg(pane.decision.rating) : ""
+                                color: Theme.warningText
+                                font.pixelSize: Theme.fontMeta
+                            }
                             ShadowIconButton {
                                 source: "qrc:/icons/chevron-right.svg"
-                                text: qsTr("›")
-                                toolTipText: comparisonView.review.comparison.groupMode
-                                    ? qsTr("Next photo in this group")
-                                    : qsTr("Next photo in this pane")
-                                onClicked: comparisonView.review.comparison
-                                    .navigatePane(comparisonPane.paneIndex, 1)
+                                toolTipText: qsTr("Next photo in this pane")
+                                accessibleName: toolTipText
+                                onClicked: {
+                                    view.comparison.activePane = pane.paneIndex
+                                    view.comparison.navigatePane(pane.paneIndex, 1)
+                                    view.forceActiveFocus()
+                                }
                             }
                         }
 
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.minimumHeight: 220
+                            Layout.minimumHeight: 160
                             color: Theme.comparisonCanvas
-                            border.width: 1
-                            border.color: Theme.imageBorder
                             clip: true
 
                             ReviewPreviewViewport {
-                                id: comparisonViewport
-                                objectName: comparisonPane.paneIndex === 0
-                                    ? "ordinaryComparisonLeftImage"
-                                    : "ordinaryComparisonRightImage"
+                                id: preview
+                                objectName: pane.paneIndex === 0
+                                    ? "ordinaryComparisonLeftImage" : "ordinaryComparisonRightImage"
                                 anchors.fill: parent
-                                anchors.margins: 1
-                                source: comparisonPane.snapshot
-                                    ? String(comparisonPane.snapshot.visualSource || "")
-                                    : ""
-                                autoTransform: false
-                                selectionKey: source.toString()
-                                onViewChanged: transform => comparisonView.synchronizeView(
-                                    comparisonPane.paneIndex, transform)
-                            }
+                                source: pane.snapshot ? pane.snapshot.visualSource : ""
+                                autoTransform: pane.snapshot ? pane.snapshot.visualAutoTransform : false
+                                progressiveLoading: view.comparison.groupMode
+                                selectionKey: view.comparison.frameKey(pane.snapshot)
+                                onViewChanged: transform => view.synchronizeView(pane.paneIndex, transform)
 
+                                TapHandler {
+                                    onPressedChanged: {
+                                        if (pressed) {
+                                            view.comparison.activePane = pane.paneIndex
+                                            preview.forceActiveFocus()
+                                        }
+                                    }
+                                }
+                            }
                             Label {
                                 anchors.centerIn: parent
-                                visible: !comparisonViewport.imageReady
-                                text: comparisonViewport.imageFailed
-                                    ? qsTr("IMAGE LOAD FAILED") : qsTr("LOADING PHOTO…")
-                                color: comparisonViewport.imageFailed
-                                    ? Theme.errorText : comparisonView.review.textMuted
+                                visible: !pane.frameReady
+                                text: preview.imageFailed ? qsTr("IMAGE LOAD FAILED") : qsTr("LOADING PHOTO…")
+                                color: "white"
                                 font.pixelSize: Theme.fontMeta
-                                font.weight: Font.DemiBold
                             }
                         }
                     }
@@ -217,14 +431,140 @@ Rectangle {
             }
         }
 
-        Label {
+        ListView {
             Layout.fillWidth: true
-            visible: comparisonView.review.comparison
-                .localComparisonStatus.length > 0
-            text: comparisonView.review.comparison.localComparisonStatus
-            color: Theme.warningText
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: Theme.fontMeta
+            Layout.preferredHeight: visible ? 62 : 0
+            visible: view.comparison.groupCount > 2 && !view.comparison.showingGroup
+            orientation: ListView.Horizontal
+            spacing: 5
+            clip: true
+            model: visible ? view.comparison.groupSnapshots : []
+            delegate: Rectangle {
+                id: stripPhoto
+                required property var modelData
+                readonly property bool active: view.comparison.sameIdentity(modelData, view.activePhoto)
+                width: 80
+                height: 60
+                radius: Theme.compactControlRadius
+                color: active ? Theme.accentSurface : Theme.panelRaised
+                border.color: active ? Theme.accentBorder : Theme.border
+                border.width: active ? 2 : 1
+                Accessible.role: Accessible.Button
+                Accessible.name: modelData.title
+                Accessible.onPressAction: activate()
+
+                function activate() {
+                    const state = view.comparison
+                    if (state.sameIdentity(modelData, state.leftComparisonSnapshot))
+                        state.activePane = 0
+                    else {
+                        state.rightComparisonSnapshot = modelData
+                        state.activePane = 1
+                    }
+                    view.forceActiveFocus()
+                }
+
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    source: stripPhoto.modelData.visualSource
+                    autoTransform: stripPhoto.modelData.visualAutoTransform
+                    asynchronous: true
+                    cache: true
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize: Qt.size(Theme.reviewThumbnailEdge, Theme.reviewThumbnailEdge)
+                }
+                ShadowIcon {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 4
+                    visible: view.comparison.decisionFor(stripPhoto.modelData).flag === "picked"
+                    source: "qrc:/icons/pick.svg"
+                    color: Theme.warningText
+                    size: 14
+                }
+                TapHandler { onTapped: stripPhoto.activate() }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            ShadowIconButton {
+                visible: view.comparison.showingGroup && view.comparison.groupCount > view.comparison.pageSize
+                source: "qrc:/icons/chevron-left.svg"
+                toolTipText: qsTr("Previous page")
+                accessibleName: toolTipText
+                enabled: view.comparison.pageStart > 0
+                onClicked: {
+                    view.comparison.selectGroupPhoto(view.comparison.pageStart - view.comparison.pageSize)
+                    view.forceActiveFocus()
+                }
+            }
+            ShadowIconButton {
+                visible: view.comparison.showingGroup && view.comparison.groupCount > view.comparison.pageSize
+                source: "qrc:/icons/chevron-right.svg"
+                toolTipText: qsTr("Next page")
+                accessibleName: toolTipText
+                enabled: view.comparison.pageStart + view.comparison.pageSize < view.comparison.groupCount
+                onClicked: {
+                    view.comparison.selectGroupPhoto(view.comparison.pageStart + view.comparison.pageSize)
+                    view.forceActiveFocus()
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: view.comparison.localComparisonStatus.length > 0
+                    ? view.comparison.localComparisonStatus
+                    : view.activePhoto ? view.activePhoto.title : ""
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontMeta
+                elide: Text.ElideMiddle
+            }
+            ShadowIconButton {
+                source: "qrc:/icons/undo.svg"
+                toolTipText: qsTr("Undo")
+                accessibleName: toolTipText
+                enabled: view.review.controller.canUndoDecision && !view.review.controller.decisionBusy
+                onClicked: {
+                    view.review.controller.undoLastDecision()
+                    view.forceActiveFocus()
+                }
+            }
+            ShadowButton {
+                objectName: "groupCullingPickButton"
+                compact: true
+                text: qsTr("Pick (P)")
+                enabled: view.canMark
+                onClicked: {
+                    view.mark("picked")
+                    view.forceActiveFocus()
+                }
+            }
+            ShadowButton {
+                objectName: "groupCullingDuelButton"
+                visible: view.comparison.groupMode
+                    && view.duelTargets.length >= 2
+                    && view.duelTargets.length <= view.comparison.pageSize
+                compact: true
+                text: view.review.culling.canResumeGroup(view.duelTargets)
+                    ? qsTr("Resume candidate duel") : qsTr("Choose one…")
+                enabled: visible
+                    && view.duelTargets.every(photo => view.comparison.snapshotReady(photo))
+                onClicked: view.review.culling.openGroupArena(view.duelTargets)
+            }
+            ShadowButton {
+                objectName: "groupCullingAlbumButton"
+                visible: view.comparison.groupMode
+                compact: true
+                variant: ShadowButton.Primary
+                text: qsTr("Add picks to album (%L1)").arg(view.choices.length)
+                enabled: view.choices.length > 0 && !view.choices.some(photo => photo.isRemote)
+                    && !view.review.controller.libraryAlbumsBusy
+                onClicked: view.review.addTargetsToManualAlbum(view.choices)
+            }
         }
     }
 }

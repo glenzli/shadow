@@ -46,6 +46,7 @@ Item {
     ReviewCullingState {
         id: cullingState
         selection: selectionState
+        onResultSelected: comparisonState.exitComparison()
     }
 
     ReviewDecisionFlow {
@@ -461,13 +462,10 @@ Item {
     }
 
     function compareSelectedPhotos() {
-        if (selectedPhotoCount !== 2 || comparison.compareMode
+        if (selectedPhotoCount < 2 || comparison.compareMode
                 || culling.arenaActive)
             return false
-        const snapshots = selectionState.selectedVisualSnapshots()
-        if (snapshots.length !== 2)
-            return false
-        return comparison.startSelectedComparison(snapshots[0], snapshots[1])
+        return comparison.startGroupComparison(selectionState.selectedVisualSnapshots(true))
     }
 
     function findSimilarReview() {
@@ -958,6 +956,7 @@ Item {
         }
         function onDecisionChanged(photoId, headSequence, flag, rating) {
             selectionState.applyDecisionChanged(photoId, headSequence, flag, rating)
+            comparisonState.applyDecision(photoId, flag, rating)
         }
         function onColorLabelChanged(photoId, colorLabel) {
             selectionState.applyColorLabelChanged(photoId, colorLabel)
@@ -1006,13 +1005,13 @@ Item {
     Shortcut {
         sequence: "Escape"
         enabled: review.visible && review.comparison.compareMode
-            && !review.controller.comparisonBusy
+            && !review.controller.comparisonBusy && !review.culling.arenaActive
         onActivated: review.comparison.exitComparison()
     }
 
     Shortcut {
         sequence: "C"
-        enabled: review.visible && !review.textInputActive && review.selectedPhotoCount === 2
+        enabled: review.visible && !review.textInputActive && review.selectedPhotoCount >= 2
             && !review.comparison.compareMode && !review.culling.arenaActive
         onActivated: review.compareSelectedPhotos()
     }

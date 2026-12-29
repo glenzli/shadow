@@ -165,6 +165,12 @@ int main(int argc, char* argv[]) {
             "a new winner discards indirect losses and keeps only its direct runner-up pool"
         )
         || !require(
+            invoke(culling.get(), "leaveArena") && invoke(culling.get(), "startArena")
+                && culling->property("arenaComplete").toBool()
+                && tier_id(culling.get(), 0, 0) == QStringLiteral("photo-d"),
+            "reopening the same candidates retains the previous run"
+        )
+        || !require(
             invoke(culling.get(), "refineRunnerUps")
                 && culling->property("refinementRound").toInt() == 1
                 && current_id(culling.get(), "currentLeft") == QStringLiteral("photo-b")
@@ -174,13 +180,14 @@ int main(int argc, char* argv[]) {
         || !require(
             invoke(culling.get(), "chooseLeft")
                 && culling->property("arenaComplete").toBool()
-                && tier_id(culling.get(), 0, 0) == QStringLiteral("photo-b")
-                && tier_id(culling.get(), 1, 0) == QStringLiteral("photo-c"),
-            "runner-up refinement remains another bounded top-choice pass"
+                && tier_id(culling.get(), 0, 0) == QStringLiteral("photo-d")
+                && tier_id(culling.get(), 1, 0) == QStringLiteral("photo-b")
+                && tier_id(culling.get(), 2, 0) == QStringLiteral("photo-c"),
+            "runner-up refinement ranks backups beneath the original top pick"
         )
         || !require(
             invoke(culling.get(), "selectTopResult")
-                && selection.selected_photo_id == QStringLiteral("photo-b")
+                && selection.selected_photo_id == QStringLiteral("photo-d")
                 && !culling->property("arenaActive").toBool(),
             "the top result returns to ordinary Library selection without applying metadata"
         )
@@ -188,6 +195,38 @@ int main(int argc, char* argv[]) {
             invoke(culling.get(), "clearCandidates")
                 && culling->property("candidateCount").toInt() == 0,
             "the temporary draft clears only on an explicit action"
+        )) {
+        return EXIT_FAILURE;
+    }
+
+    (void)invoke(culling.get(), "addCandidate", snapshot(QStringLiteral("photo-a")));
+    (void)invoke(culling.get(), "addCandidate", snapshot(QStringLiteral("photo-b")));
+    (void)invoke(culling.get(), "addCandidate", snapshot(QStringLiteral("photo-c")));
+    (void)invoke(culling.get(), "addCandidate", snapshot(QStringLiteral("photo-d")));
+    (void)invoke(culling.get(), "startArena");
+    (void)invoke(culling.get(), "chooseLeft");
+    (void)invoke(culling.get(), "chooseLeft");
+    (void)invoke(culling.get(), "skipCurrent");
+    (void)invoke(culling.get(), "refineRunnerUps");
+    (void)invoke(culling.get(), "skipCurrent");
+    if (!require(
+            tier_id(culling.get(), 0, 0) == QStringLiteral("photo-a")
+                && culling->property("unresolvedCandidates").toList().size() == 3,
+            "refinement preserves earlier skips and does not promote an unjudged backup"
+        )) {
+        return EXIT_FAILURE;
+    }
+
+    (void)invoke(culling.get(), "clearCandidates");
+    (void)invoke(culling.get(), "addCandidate", snapshot(QStringLiteral("photo-a")));
+    (void)invoke(culling.get(), "addCandidate", snapshot(QStringLiteral("photo-b")));
+    (void)invoke(culling.get(), "startArena");
+    (void)invoke(culling.get(), "skipCurrent");
+    if (!require(
+            culling->property("arenaComplete").toBool()
+                && culling->property("tiers").toList().isEmpty()
+                && culling->property("unresolvedCandidates").toList().size() == 2,
+            "an all-skip round does not manufacture a winner"
         )) {
         return EXIT_FAILURE;
     }

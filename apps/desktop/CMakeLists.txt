@@ -403,6 +403,7 @@ qt_add_executable(
     src/desktop_smoke/library_lifecycle.cpp
     src/desktop_smoke/library_lifecycle.hpp
     src/desktop_smoke/bulk_import.cpp
+    src/desktop_smoke/group_culling.cpp
     src/desktop_smoke/bulk_import.hpp
     src/desktop_smoke/culling_navigation.cpp
     src/desktop_smoke/culling_navigation.hpp

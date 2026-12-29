@@ -32,7 +32,7 @@ Shadow 的 AI 会话可以在授权的照片范围内协助选片、提出标记
 ### 当前可体验
 
 - **图库与整理**：导入本地文件夹，连接可选的局域网 Library；按照片身份合并多来源与 RAW/JPEG 等表现形式，并通过网格、胶片带、地图、筛选、评分、颜色标记、关键词、相册和检查器组织照片。
-- **选片**：并排比较与候选竞技场支持海选和逐轮比较，并以“更好”“同等”等判断记录选择过程。
+- **选片**：多选后按 `C` 进入组内选片。每页同屏看六张，也能切到联动缩放的双图。用 `P`、`X`、`U` 和 `0`–`5` 标记当前照片，再把入选照片加入相册。最后两到六张可以开启可续选的逐张决选，两侧预览都显示后才可判定。
 - **非破坏性精修**：节点化 Recipe 覆盖基础 RAW 开发、白平衡、色调与颜色、裁剪、旋转、透视/几何、局部蒙版、修复和液化；AI 主体与人物细节选择会自动创建并绑定新的调色节点。
 - **本地智能辅助**：人物分组、语义发现、AI RAW 降噪、焦点细节检查以及基于 SAM 2.1 和人脸解析的选择性蒙版，通过本地 Infer Runtime 执行并保留来源与执行信息。
 - **位置与交付**：地图浏览、逆地理信息、手动位置补全、无 GPS 照片的拍摄事件聚类，以及导出预设、格式/尺寸/质量控制和水印管理。
@@ -43,7 +43,7 @@ Shadow 的 AI 会话可以在授权的照片范围内协助选片、提出标记
 
 ### 从选片到交付
 
-1. 在选片页点击「添加照片文件夹…」。已有照片时，可以从「更多」打开同一入口。导入时图库优先加载当前屏幕的缩略图。用方向键浏览，按 `P` 标为选中、`X` 标为拒选、`U` 清除标记。
+1. 在选片页点击「添加照片文件夹…」。已有照片时，可以从「更多」打开同一入口。导入时图库优先加载当前屏幕的缩略图。多选照片后按 `C`，按方向键换图、`P` 标为入选、`X` 标为拒选、`U` 清除标记，再用「将入选照片加入相册」整理结果。
 2. 需要协助选片时，打开标题栏的「AI 会话」图标，从当前选择、筛选结果、文件夹或相册准备照片集，再授权会话查看小预览。会话使用已登录的 Codex CLI。选片、星级和结果相册先进入草稿，确认后才保存。撤回授权会结束本次访问。
 3. 在精修中用「上一张」「下一张」连续看图，加载期间也能继续选择。打开参考片后选择「复制风格或参考片…」，勾选「按此参考片匹配曝光和白平衡」。回到图库选中目标照片并应用。Shadow 根据每张照片的亮度和可用 RAW 中性色估计调整，应用结果会显示实际处理情况。
 4. 在导出面板启用「同时导出多个预设」并勾选要交付的规格。点击预设名称可查看和调整设置，实际文件数由勾选项决定。目标文件夹暂时不可用时，受影响的文件会在渲染前标记为失败。恢复目标目录后，使用「重试失败的输出」续跑失败项，保留已经交付的文件。
@@ -104,7 +104,7 @@ Shadow's AI conversation can help cull authorized photos, propose flags and resu
 ### Available in the current build
 
 - **Library and organization**: import local folders and connect an optional LAN Library; merge multiple sources and representations such as RAW/JPEG by photo identity, then organize them through grid, filmstrip, map, filters, ratings, color labels, keywords, albums, and inspectors.
-- **Culling**: side-by-side comparison and a candidate arena support shortlisting and successive rounds, recording the selection process through judgments such as “better” and “equal.”
+- **Culling**. Press `C` with multiple photos selected to review six at a time. Compare two with linked zoom, flag and rate the active photo with `P`, `X`, `U`, and `0`–`5`, then add your picks to an album. A resumable duel is available for the final two to six candidates and accepts a judgment once both previews are visible.
 - **Non-destructive refinement**: a node-based Recipe covers foundational RAW development, white balance, tone and color, crop, rotation, perspective/geometry, local masks, retouch, and Liquify. AI subject and people-detail selections automatically create and bind a new grading node.
 - **Local intelligent assistance**: people grouping, semantic discovery, AI RAW denoise, focus-detail inspection, and selective masks based on SAM 2.1 and face parsing run through the local Infer Runtime and retain source and execution information.
 - **Location and delivery**: map browsing, reverse-geographic information, manual location completion, capture-event grouping for photos without GPS, plus export presets, format/size/quality control, and watermark management.
@@ -115,7 +115,7 @@ Shadow's AI conversation can help cull authorized photos, propose flags and resu
 
 ### From culling to delivery
 
-1. In Review, click **Add Photo Folder…**. If the Library already contains photos, open the same action from **More**. During import, the Library prioritizes thumbnails in view. Browse with the arrow keys, press `P` to pick, `X` to reject, and `U` to clear a flag.
+1. In Review, click **Add Photo Folder…**. If the Library already contains photos, open the same action from **More**. During import, the Library prioritizes thumbnails in view. Select several photos and press `C`. Move through the group with the arrow keys, press `P` to pick, `X` to reject, or `U` to clear a flag, then use **Add picks to album**.
 2. For help culling, open the **AI conversation** icon in the title bar. Prepare a photo set from the selection, filtered Library, a folder, or an album, then authorize access to small previews. The conversation uses a signed-in Codex CLI. Flags, star ratings, and result albums are saved after you review and apply the draft. Withdrawing access ends the grant.
 3. Use **Previous photo** and **Next photo** in Precision to keep moving while photos load. Open the reference, choose **Copy style or reference…**, and enable **Match exposure and white balance to this photo**. Select targets in the Library and apply. Shadow estimates corrections from each target's brightness and available RAW neutral evidence and reports the outcome for each photo.
 4. Enable **Multiple presets** in Export and check the formats or sizes to deliver. Open any preset row to inspect or adjust its settings. The checked presets determine the exported files. Shadow marks affected files as failed before rendering if their destination folder is unavailable. When it becomes available again, use **Retry failed outputs** to finish the failed items and retain the files already delivered.

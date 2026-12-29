@@ -107,7 +107,7 @@ ShadowMenu {
     }
     ShadowMenuItem {
         text: qsTr("Compare selected photos (C)")
-        enabled: menu.workspace !== null && menu.workspace.selectedPhotoCount === 2
+        enabled: menu.workspace !== null && menu.workspace.selectedPhotoCount >= 2
             && !menu.workspace.culling.arenaActive
         onTriggered: menu.workspace.compareSelectedPhotos()
     }

@@ -3,9 +3,8 @@ pragma Translator: "ReviewWorkspace"
 
 import QtQuick
 
-// Ordinary comparison is a non-mutating two-photo workspace. Each pane owns
-// an independent navigation cursor and consumes repeatable Library visuals;
-// exact one-purpose evidence tickets belong only to explicit feedback capture.
+// Comparison keeps presentation identities separate from the Gallery selection.
+// A group's flag badges follow confirmed Library decision events.
 QtObject {
     id: comparison
 
@@ -19,6 +18,21 @@ QtObject {
     property var groupSnapshots: []
     readonly property bool groupMode: groupSnapshots.length > 1
     readonly property int groupCount: groupSnapshots.length
+    property bool showingGroup: false
+    property int pageStart: 0
+    readonly property int pageSize: 6
+    property int activeGroupIndex: 0
+    property int activePane: 1
+    property var groupDecisions: ({})
+    readonly property var pickedTargets: {
+        const seen = new Set()
+        return groupSnapshots.filter(snapshot => {
+            if (seen.has(snapshot.photoId) || decisionFor(snapshot).flag !== "picked")
+                return false
+            seen.add(snapshot.photoId)
+            return true
+        })
+    }
     property string localComparisonStatusKey: ""
     property int localComparisonStatusSlot: -1
 
@@ -54,6 +68,9 @@ QtObject {
             "remoteOriginalCached": Boolean(value.remoteOriginalCached),
             "visualRole": String(value.visualRole || ""),
             "visualSource": String(value.visualSource || ""),
+            "visualAutoTransform": Boolean(value.visualAutoTransform),
+            "decisionFlag": String(value.decisionFlag || "unflagged"),
+            "decisionRating": Number(value.decisionRating || 0),
             "visualWidth": Number(value.visualWidth || 0),
             "visualHeight": Number(value.visualHeight || 0)
         }
@@ -75,15 +92,94 @@ QtObject {
         })
     }
 
-    function snapshotReady(snapshot) {
-        return snapshot !== null
+    function hasIdentity(snapshot) {
+        return Boolean(snapshot)
             && String(snapshot.photoId || "").length > 0
             && String(snapshot.representationId || "").length > 0
-            && String(snapshot.visualSource || "").length > 0
+    }
+
+    function snapshotReady(snapshot) {
+        return hasIdentity(snapshot) && String(snapshot.visualSource || "").length > 0
+    }
+
+    function frameKey(snapshot) {
+        return hasIdentity(snapshot)
+            ? snapshot.photoId + "/" + snapshot.representationId + "/" + snapshot.visualSource : ""
+    }
+
+    function decisionFor(snapshot) {
+        return groupDecisions[snapshot.photoId]
+            || {flag: snapshot.decisionFlag, rating: snapshot.decisionRating}
+    }
+
+    function applyDecision(photoId, flag, rating) {
+        if (!compareMode)
+            return
+        const next = Object.assign({}, groupDecisions)
+        next[photoId] = {flag: flag, rating: rating}
+        groupDecisions = next
+    }
+
+    function selectGroupPhoto(index) {
+        if (index < 0 || index >= groupCount)
+            return
+        activeGroupIndex = index
+        pageStart = Math.floor(index / pageSize) * pageSize
+    }
+
+    function activeSnapshot() {
+        if (showingGroup)
+            return groupSnapshots[activeGroupIndex] || null
+        return activePane === 0 ? leftComparisonSnapshot : rightComparisonSnapshot
+    }
+
+    function showGroupPair() {
+        const target = groupSnapshots[activeGroupIndex]
+        if (!target || groupCount < 2)
+            return
+        leftComparisonSnapshot = groupSnapshots[activeGroupIndex === 0 ? 1 : 0]
+        rightComparisonSnapshot = target
+        activePane = 1
+        showingGroup = false
+    }
+
+    function showGroupOverview() {
+        const current = activeSnapshot()
+        const index = groupSnapshots.findIndex(value => sameIdentity(value, current))
+        if (index >= 0)
+            selectGroupPhoto(index)
+        showingGroup = true
+    }
+
+    function refreshDisplayedGroupPreviews() {
+        if (!compareMode || !groupMode)
+            return
+        const displayed = showingGroup ? groupSnapshots.slice(pageStart, pageStart + pageSize)
+            : [leftComparisonSnapshot, rightComparisonSnapshot]
+        let next = null
+        for (const snapshot of displayed) {
+            if (!hasIdentity(snapshot) || snapshotReady(snapshot))
+                continue
+            const updated = normalizedSnapshot(navigationModel.navigationTarget(
+                snapshot.photoId, snapshot.representationId, 0, 0))
+            if (!snapshotReady(updated) || !sameIdentity(snapshot, updated))
+                continue
+            if (next === null)
+                next = groupSnapshots.slice()
+            const index = next.findIndex(value => sameIdentity(value, updated))
+            if (index >= 0)
+                next[index] = updated
+            if (sameIdentity(snapshot, leftComparisonSnapshot))
+                leftComparisonSnapshot = updated
+            if (sameIdentity(snapshot, rightComparisonSnapshot))
+                rightComparisonSnapshot = updated
+        }
+        if (next !== null)
+            groupSnapshots = next
     }
 
     function sameIdentity(left, right) {
-        return left !== null && right !== null
+        return Boolean(left) && Boolean(right)
             && String(left.photoId || "") === String(right.photoId || "")
             && String(left.representationId || "")
                 === String(right.representationId || "")
@@ -150,19 +246,30 @@ QtObject {
 
     function startGroupComparison(values) {
         const snapshots = []
+        const seen = new Map()
         for (let index = 0; index < values.length; ++index) {
             const snapshot = normalizedSnapshot(values[index])
-            if (!snapshotReady(snapshot))
+            if (!hasIdentity(snapshot))
                 continue
-            if (snapshots.some(value => sameIdentity(value, snapshot)))
+            let representations = seen.get(snapshot.photoId)
+            if (!representations) {
+                representations = new Set()
+                seen.set(snapshot.photoId, representations)
+            }
+            if (representations.has(snapshot.representationId))
                 continue
+            representations.add(snapshot.representationId)
             snapshots.push(snapshot)
         }
         if (snapshots.length < 2)
             return false
+        groupDecisions = ({})
         groupSnapshots = snapshots
+        selectGroupPhoto(0)
         leftComparisonSnapshot = snapshots[0]
         rightComparisonSnapshot = snapshots[1]
+        showingGroup = snapshots.length > 2
+        activePane = 0
         compareMode = true
         clearLocalComparisonStatus()
         return true
@@ -170,6 +277,8 @@ QtObject {
 
     function startQuickComparison() {
         groupSnapshots = []
+        groupDecisions = ({})
+        showingGroup = false
         const selected = selectedSnapshot()
         if (!snapshotReady(selected))
             return
@@ -192,6 +301,8 @@ QtObject {
     // two panes begin exactly with the photos the user selected.
     function startSelectedComparison(leftValue, rightValue) {
         groupSnapshots = []
+        groupDecisions = ({})
+        showingGroup = false
         const left = normalizedSnapshot(leftValue)
         const right = normalizedSnapshot(rightValue)
         if (!snapshotReady(left) || !snapshotReady(right)
@@ -221,7 +332,7 @@ QtObject {
         const target = groupMode
             ? groupAdjacentSnapshot(current, direction, other)
             : adjacentSnapshot(current, direction)
-        if (!snapshotReady(target) || sameIdentity(target, other)) {
+        if (!(groupMode ? hasIdentity(target) : snapshotReady(target)) || sameIdentity(target, other)) {
             localComparisonStatusKey = "no-adjacent-photo"
             localComparisonStatusSlot = slot
             return
@@ -244,6 +355,8 @@ QtObject {
 
     function clearComparisonSlots() {
         groupSnapshots = []
+        showingGroup = false
+        groupDecisions = ({})
         leftComparisonSnapshot = null
         rightComparisonSnapshot = null
         compareMode = false
@@ -252,7 +365,9 @@ QtObject {
 
     function exitComparison() {
         compareMode = false
+        showingGroup = false
         groupSnapshots = []
+        groupDecisions = ({})
         clearLocalComparisonStatus()
     }
 
@@ -260,7 +375,9 @@ QtObject {
         target: comparison.controller
 
         function onItemCountChanged() {
-            if (comparison.controller.itemCount === 0)
+            // Marking the last unflagged photo can empty the Library filter.
+            // The explicit group is still the result set the user is reviewing.
+            if (comparison.controller.itemCount === 0 && !comparison.groupMode)
                 comparison.clearComparisonSlots()
         }
     }

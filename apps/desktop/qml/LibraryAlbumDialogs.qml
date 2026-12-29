@@ -14,6 +14,7 @@ Item {
         || deleteDialog.opened
 
     function openCreate() {
+        createDialog.manualOnly = false
         createDialog.open();
     }
 
@@ -37,6 +38,10 @@ Item {
         hostWidth: root.width
         controller: root.controller
         manualAlbums: root.manualAlbums
+        onCreateAlbumRequested: {
+            createDialog.manualOnly = true
+            createDialog.open()
+        }
     }
 
     LibraryAlbumManageDialog {

@@ -21,9 +21,10 @@ Popup {
     padding: 16
 
     property var targets: []
+    signal createAlbumRequested()
 
     function openTargets(selectedTargets) {
-        if (!selectedTargets || selectedTargets.length === 0 || membershipDialog.manualAlbums.length === 0 || membershipDialog.controller.libraryAlbumsBusy)
+        if (!selectedTargets || selectedTargets.length === 0 || membershipDialog.controller.libraryAlbumsBusy)
             return;
         membershipDialog.targets = selectedTargets;
         membershipDialog.open();
@@ -66,6 +67,7 @@ Popup {
 
             delegate: ShadowButton {
                 required property var modelData
+                objectName: "membershipAlbumChoice"
                 width: manualAlbumPicker.width
                 compact: true
                 text: String(modelData.name)
@@ -88,6 +90,14 @@ Popup {
 
         RowLayout {
             Layout.fillWidth: true
+
+            ShadowButton {
+                objectName: "membershipCreateAlbumButton"
+                compact: true
+                text: qsTr("Create album")
+                enabled: !membershipDialog.controller.libraryAlbumsBusy
+                onClicked: membershipDialog.createAlbumRequested()
+            }
 
             Item {
                 Layout.fillWidth: true

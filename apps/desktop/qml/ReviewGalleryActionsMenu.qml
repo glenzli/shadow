@@ -34,7 +34,8 @@ ShadowMenu {
     ShadowMenuItem {
         visible: menu.workspace.culling.candidateCount > 0
         height: visible ? implicitHeight : 0
-        text: qsTr("Compare candidates (%L1)").arg(menu.workspace.culling.candidateCount)
+        text: menu.workspace.culling.canResumeCandidates ? qsTr("Resume candidate duel")
+            : qsTr("Compare candidates (%L1)").arg(menu.workspace.culling.candidateCount)
         enabled: menu.workspace.culling.canStartArena
         onTriggered: menu.workspace.culling.startArena()
     }

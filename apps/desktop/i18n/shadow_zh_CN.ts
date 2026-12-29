@@ -13776,11 +13776,6 @@ Details: %3</source>
         <translation>%1 · %L2 张照片</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewGalleryToolbar.qml" line="257"/>
-        <source>Compare the two selected photos</source>
-        <translation>比较两张已选照片</translation>
-    </message>
-    <message>
         <location filename="../qml/ReviewGalleryToolbar.qml" line="258"/>
         <source>Compare the selected photo with the next photo</source>
         <translation>将已选照片与下一张照片比较</translation>
@@ -14950,16 +14945,6 @@ Already catalogued files remain safely stored.</source>
         <translation>撤回上次比较记录</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewComparisonView.qml" line="63"/>
-        <source>PHOTO COMPARISON</source>
-        <translation>照片比较</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewComparisonView.qml" line="74"/>
-        <source>Preview comparison · double-click to zoom, drag to pan. Use Precision for original detail.</source>
-        <translation>预览比较 · 双击缩放，拖动平移。原图细节请在精修中查看。</translation>
-    </message>
-    <message>
         <location filename="../qml/ReviewComparisonView.qml" line="82"/>
         <source>Link zoom and pan</source>
         <translation>联动缩放与平移</translation>
@@ -14975,19 +14960,9 @@ Already catalogued files remain safely stored.</source>
         <translation>退出比较（Esc）</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewComparisonView.qml" line="150"/>
-        <source>‹</source>
-        <translation>‹</translation>
-    </message>
-    <message>
         <location filename="../qml/ReviewComparisonView.qml" line="153"/>
         <source>Previous photo in this pane</source>
         <translation>此侧的上一张照片</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewComparisonView.qml" line="172"/>
-        <source>›</source>
-        <translation>›</translation>
     </message>
     <message>
         <location filename="../qml/ReviewComparisonView.qml" line="175"/>
@@ -15577,21 +15552,6 @@ Already catalogued files remain safely stored.</source>
         <translation>清除相似审片候选</translation>
     </message>
     <message>
-        <location filename="../qml/ReviewComparisonView.qml" line="72"/>
-        <source>Similar group · %L1 photos · arrows stay within this group. Check each photo before deciding.</source>
-        <translation>相似组 · %L1 张照片 · 箭头仅在组内切换。请逐张核对后再决定。</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewComparisonView.qml" line="152"/>
-        <source>Previous photo in this group</source>
-        <translation>组内上一张照片</translation>
-    </message>
-    <message>
-        <location filename="../qml/ReviewComparisonView.qml" line="174"/>
-        <source>Next photo in this group</source>
-        <translation>组内下一张照片</translation>
-    </message>
-    <message>
         <location filename="../qml/ReviewWorkspace.qml" line="476"/>
         <source>Similar candidates are not loaded in this view. Adjust filters or load more photos.</source>
         <translation>当前视图尚未载入这些相似候选。请调整筛选条件或加载更多照片。</translation>
@@ -15684,6 +15644,86 @@ Already catalogued files remain safely stored.</source>
     <message>
         <source>Compare candidates (%L1)</source>
         <translation>比较候选照片 (%L1)</translation>
+    </message>
+    <message>
+        <source>%L1 photos in group</source>
+        <translation>组内 %L1 张</translation>
+    </message>
+    <message>
+        <source>%L1 ★</source>
+        <translation>%L1 星</translation>
+    </message>
+    <message>
+        <source>Add picks to album (%L1)</source>
+        <translation>将入选照片加入相册（%L1 张）</translation>
+    </message>
+    <message>
+        <source>Add top picks to album</source>
+        <translation>将首选照片加入相册</translation>
+    </message>
+    <message>
+        <source>Choose left</source>
+        <translation>选左图</translation>
+    </message>
+    <message>
+        <source>Choose one…</source>
+        <translation>逐张决选…</translation>
+    </message>
+    <message>
+        <source>Choose right</source>
+        <translation>选右图</translation>
+    </message>
+    <message>
+        <source>Compare selected photos (C)</source>
+        <translation>对比所选照片（C）</translation>
+    </message>
+    <message>
+        <source>Compare two</source>
+        <translation>双图对比</translation>
+    </message>
+    <message>
+        <source>Decide later</source>
+        <translation>稍后决定</translation>
+    </message>
+    <message>
+        <source>Next page</source>
+        <translation>下一页</translation>
+    </message>
+    <message>
+        <source>No preference recorded. Skipped photos are still undecided.</source>
+        <translation>本轮暂无首选，跳过的照片仍可继续比较。</translation>
+    </message>
+    <message>
+        <source>Photo comparison</source>
+        <translation>照片对比</translation>
+    </message>
+    <message>
+        <source>Pick (P)</source>
+        <translation>标为入选（P）</translation>
+    </message>
+    <message>
+        <source>Preferred backup</source>
+        <translation>优先备选</translation>
+    </message>
+    <message>
+        <source>Previous page</source>
+        <translation>上一页</translation>
+    </message>
+    <message>
+        <source>Resume candidate duel</source>
+        <translation>继续决选</translation>
+    </message>
+    <message>
+        <source>Show group</source>
+        <translation>显示整组</translation>
+    </message>
+    <message>
+        <source>Tie (=)</source>
+        <translation>并列（=）</translation>
+    </message>
+    <message>
+        <source>Undecided</source>
+        <translation>待定</translation>
     </message>
 </context>
 <context>
