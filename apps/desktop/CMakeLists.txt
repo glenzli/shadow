@@ -941,8 +941,16 @@ qt_add_qml_module(
         qml/ServerManagerMain.qml
         qml/SettingsLibraryServerPane.qml
         qml/ShadowButton.qml
+        qml/ShadowIcon.qml
+        qml/ShadowIconButton.qml
         qml/ShadowSwitch.qml
         qml/Theme.qml
+)
+qt_add_resources(
+    shadow-server-manager shadow-server-manager-icons
+    PREFIX "/"
+    FILES
+        icons/duplicate.svg
 )
 target_compile_features(shadow-server-manager PRIVATE cxx_std_20)
 target_compile_definitions(
@@ -985,7 +993,7 @@ set_target_properties(
         MACOSX_BUNDLE_BUNDLE_NAME "Shadow Server"
         MACOSX_BUNDLE_GUI_IDENTIFIER "dev.shadow.photo.server"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_BUNDLE_VERSION "1"
+        MACOSX_BUNDLE_BUNDLE_VERSION "2"
         OUTPUT_NAME "Shadow Server"
 )
 
@@ -1335,7 +1343,7 @@ set_target_properties(
         MACOSX_BUNDLE_GUI_IDENTIFIER "dev.shadow.photo"
         MACOSX_BUNDLE_ICON_FILE "app-icon.icns"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_BUNDLE_VERSION "2"
+        MACOSX_BUNDLE_BUNDLE_VERSION "3"
         OUTPUT_NAME "Shadow"
 )
 endif()

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 
 project(
     Shadow
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Local-first photo catalog and non-destructive editor"
     LANGUAGES CXX
 )

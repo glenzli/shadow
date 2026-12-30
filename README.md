@@ -29,10 +29,14 @@ Shadow 的 AI 会话可以在授权的照片范围内协助选片、提出标记
 - **偏好学习**：这是产品的长期方向。目标是根据用户的比较、选择和调整逐渐理解其摄影偏好，并据此协助管理和处理照片。
 - **用户控制**：识别结果和未来的偏好建议保持可见、可调整、可撤销；原片保持只读。
 
+### 下载 macOS 预览版
+
+Shadow 0.2.0 适用于 Apple 芯片和 macOS 27.0 或更新版本。发布页提供安装包和校验值。可选 AI 模型和厂商专有解码器需单独配置。[Shadow 0.2.0 发布页](https://github.com/glenzli/shadow/releases/tag/v0.2.0)
+
 ### 当前可体验
 
-- **图库与整理**：导入本地文件夹，连接可选的局域网 Library；按照片身份合并多来源与 RAW/JPEG 等表现形式，并通过网格、胶片带、地图、筛选、评分、颜色标记、关键词、相册和检查器组织照片。
-- **选片**：多选后按 `C` 进入组内选片。每页同屏看六张，也能切到联动缩放的双图。用 `P`、`X`、`U` 和 `0`–`5` 标记当前照片，再把入选照片加入相册。最后两到六张可以开启可续选的逐张决选，两侧预览都显示后才可判定。
+- **图库与整理**：导入本地文件夹，连接可选的局域网 Library；按照片身份合并多来源与 RAW/JPEG 等表现形式，并通过网格、胶片带、地图、筛选、评分、颜色标记、关键词、相册和检查器组织照片。筛选后连续打标或评分时，只有当前结果可能受影响才重新查询，五星和智能相册计数照常更新。
+- **选片**：多选后按 `C` 进入组内选片。每页同屏看六张，也能切到联动缩放的双图。用 `P`、`X`、`U` 打标，`0`–`5` 评分，`L` 切换喜欢，再把入选照片加入相册。在设置的「快捷键」中可查看、改键或恢复默认。最后两到六张可以开启可续选的逐张决选，两侧预览都显示后才可判定。
 - **非破坏性精修**：节点化 Recipe 覆盖基础 RAW 开发、白平衡、色调与颜色、裁剪、旋转、透视/几何、局部蒙版、修复和液化；AI 主体与人物细节选择会自动创建并绑定新的调色节点。
 - **本地智能辅助**：人物分组、语义发现、AI RAW 降噪、焦点细节检查以及基于 SAM 2.1 和人脸解析的选择性蒙版，通过本地 Infer Runtime 执行并保留来源与执行信息。
 - **位置与交付**：地图浏览、逆地理信息、手动位置补全、无 GPS 照片的拍摄事件聚类，以及导出预设、格式/尺寸/质量控制和水印管理。
@@ -46,7 +50,7 @@ Shadow 的 AI 会话可以在授权的照片范围内协助选片、提出标记
 1. 在选片页点击「添加照片文件夹…」。已有照片时，可以从「更多」打开同一入口。导入时图库优先加载当前屏幕的缩略图。多选照片后按 `C`，按方向键换图、`P` 标为入选、`X` 标为拒选、`U` 清除标记，再用「将入选照片加入相册」整理结果。
 2. 需要协助选片时，打开标题栏的「AI 会话」图标，从当前选择、筛选结果、文件夹或相册准备照片集，再授权会话查看小预览。会话使用已登录的 Codex CLI。选片、星级和结果相册先进入草稿，确认后才保存。撤回授权会结束本次访问。
 3. 在精修中用「上一张」「下一张」连续看图，加载期间也能继续选择。打开参考片后选择「复制风格或参考片…」，勾选「按此参考片匹配曝光和白平衡」。回到图库选中目标照片并应用。Shadow 根据每张照片的亮度和可用 RAW 中性色估计调整，应用结果会显示实际处理情况。
-4. 在导出面板启用「同时导出多个预设」并勾选要交付的规格。点击预设名称可查看和调整设置，实际文件数由勾选项决定。目标文件夹暂时不可用时，受影响的文件会在渲染前标记为失败。恢复目标目录后，使用「重试失败的输出」续跑失败项，保留已经交付的文件。
+4. 在导出面板启用「同时导出多个预设」并勾选要交付的规格。点击预设名称可查看和调整设置，实际文件数由勾选项决定。符合条件时，Shadow 在编码当前照片的同时预先渲染下一张。目标文件夹暂时不可用时，受影响的文件会在渲染前标记为失败。恢复目标目录后，使用「重试失败的输出」续跑失败项，保留已经交付的文件。
 
 ### 当前边界
 
@@ -101,10 +105,14 @@ Shadow's AI conversation can help cull authorized photos, propose flags and resu
 - **Preference learning**: this is a long-term product direction. The goal is to develop an understanding of the user's photographic preferences from comparisons, selections, and adjustments, then use it to assist with management and processing.
 - **User control**: recognition results and future preference-driven suggestions remain visible, adjustable, and reversible; originals remain read-only.
 
+### Download the macOS preview
+
+Shadow 0.2.0 is available for Apple silicon on macOS 27.0 or later. See the release for the download and checksums. Optional AI models and proprietary camera decoders have separate setup. [Shadow 0.2.0 release](https://github.com/glenzli/shadow/releases/tag/v0.2.0)
+
 ### Available in the current build
 
-- **Library and organization**: import local folders and connect an optional LAN Library; merge multiple sources and representations such as RAW/JPEG by photo identity, then organize them through grid, filmstrip, map, filters, ratings, color labels, keywords, albums, and inspectors.
-- **Culling**. Press `C` with multiple photos selected to review six at a time. Compare two with linked zoom, flag and rate the active photo with `P`, `X`, `U`, and `0`–`5`, then add your picks to an album. A resumable duel is available for the final two to six candidates and accepts a judgment once both previews are visible.
+- **Library and organization**: import local folders and connect an optional LAN Library; merge multiple sources and representations such as RAW/JPEG by photo identity, then organize them through grid, filmstrip, map, filters, ratings, color labels, keywords, albums, and inspectors. Flagging and rating refresh filtered results only when the change can affect them. Five-star and intelligent album counts stay up to date.
+- **Culling**. Press `C` with multiple photos selected to review six at a time. Compare two with linked zoom, flag the active photo with `P`, `X`, or `U`, rate it with `0`–`5`, and toggle Like with `L`. Add your picks to an album. Open Keyboard Shortcuts in Settings to review, remap, or restore the defaults. A resumable duel is available for the final two to six candidates and accepts a judgment once both previews are visible.
 - **Non-destructive refinement**: a node-based Recipe covers foundational RAW development, white balance, tone and color, crop, rotation, perspective/geometry, local masks, retouch, and Liquify. AI subject and people-detail selections automatically create and bind a new grading node.
 - **Local intelligent assistance**: people grouping, semantic discovery, AI RAW denoise, focus-detail inspection, and selective masks based on SAM 2.1 and face parsing run through the local Infer Runtime and retain source and execution information.
 - **Location and delivery**: map browsing, reverse-geographic information, manual location completion, capture-event grouping for photos without GPS, plus export presets, format/size/quality control, and watermark management.
@@ -118,7 +126,7 @@ Shadow's AI conversation can help cull authorized photos, propose flags and resu
 1. In Review, click **Add Photo Folder…**. If the Library already contains photos, open the same action from **More**. During import, the Library prioritizes thumbnails in view. Select several photos and press `C`. Move through the group with the arrow keys, press `P` to pick, `X` to reject, or `U` to clear a flag, then use **Add picks to album**.
 2. For help culling, open the **AI conversation** icon in the title bar. Prepare a photo set from the selection, filtered Library, a folder, or an album, then authorize access to small previews. The conversation uses a signed-in Codex CLI. Flags, star ratings, and result albums are saved after you review and apply the draft. Withdrawing access ends the grant.
 3. Use **Previous photo** and **Next photo** in Precision to keep moving while photos load. Open the reference, choose **Copy style or reference…**, and enable **Match exposure and white balance to this photo**. Select targets in the Library and apply. Shadow estimates corrections from each target's brightness and available RAW neutral evidence and reports the outcome for each photo.
-4. Enable **Multiple presets** in Export and check the formats or sizes to deliver. Open any preset row to inspect or adjust its settings. The checked presets determine the exported files. Shadow marks affected files as failed before rendering if their destination folder is unavailable. When it becomes available again, use **Retry failed outputs** to finish the failed items and retain the files already delivered.
+4. Enable **Multiple presets** in Export and check the formats or sizes to deliver. Open any preset row to inspect or adjust its settings. The checked presets determine the exported files. For eligible outputs, the queue renders the next photo while encoding the current one. Shadow marks affected files as failed before rendering if their destination folder is unavailable. When it becomes available again, use **Retry failed outputs** to finish the failed items and retain the files already delivered.
 
 ### Current boundaries
 
