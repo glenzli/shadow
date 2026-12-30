@@ -575,10 +575,18 @@
     add_executable(
         shadow-application-settings-dialog-test
         tests/application_settings_dialog_test.cpp
+        src/shortcut_preferences.cpp
+        src/shortcut_preferences.hpp
+        src/ui_preferences.cpp
+        src/ui_preferences.hpp
     )
     target_compile_features(
         shadow-application-settings-dialog-test
         PRIVATE cxx_std_20
+    )
+    target_include_directories(
+        shadow-application-settings-dialog-test
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
     )
     target_link_libraries(
         shadow-application-settings-dialog-test
@@ -596,6 +604,7 @@
             qml/ApplicationSettingsDialog.qml
             qml/SettingsGeneralPane.qml
             qml/SettingsLibraryPane.qml
+            qml/SettingsShortcutsPane.qml
             qml/SettingsAiPane.qml
             qml/SettingsStoragePane.qml
             qml/MapProviderSettingsPane.qml
@@ -618,10 +627,12 @@
             icons/ai-models.svg
             icons/check.svg
             icons/folder-open.svg
+            icons/keyboard.svg
             icons/map.svg
             icons/refresh.svg
             icons/review-grid.svg
             icons/settings.svg
+            icons/storage.svg
     )
     if(MSVC)
         target_compile_options(

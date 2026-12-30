@@ -11,42 +11,156 @@ Item {
 
     property string recordingAction: ""
     property string feedback: ""
+    property Item captureReturnTarget: null
+
+    readonly property var displayRows: {
+        const rows = []
+        if (!visible || !preferences)
+            return rows
+        let section = ""
+        let ratings = null
+        for (const binding of preferences.rows) {
+            if (binding.section !== section) {
+                section = binding.section
+                ratings = null
+                rows.push({ kind: "heading", title: section })
+            }
+            if (binding.id.startsWith("rating")) {
+                if (!ratings) {
+                    ratings = []
+                    rows.push({ kind: "ratings", bindings: ratings })
+                }
+                ratings.push(binding)
+            } else {
+                rows.push({ kind: "shortcut", binding: binding })
+            }
+        }
+        return rows
+    }
 
     function cancelCapture() {
         recordingAction = ""
         feedback = ""
+        captureReturnTarget = null
     }
 
-    function startCapture(action) {
+    function startCapture(action, keycap) {
         recordingAction = action
         feedback = ""
+        captureReturnTarget = keycap
         capture.forceActiveFocus(Qt.OtherFocusReason)
+    }
+
+    function finishCapture() {
+        const keycap = captureReturnTarget
+        cancelCapture()
+        if (keycap && keycap.visible)
+            keycap.forceActiveFocus(Qt.TabFocusReason)
+        else
+            actionList.forceActiveFocus(Qt.TabFocusReason)
     }
 
     onVisibleChanged: if (!visible) cancelCapture()
 
-    ColumnLayout {
-        anchors.fill: parent
+    component Keycap: ShadowButton {
+        id: keycap
+        required property var binding
+        required property bool recording
+        required property bool invalid
+
+        objectName: "shortcutBinding-" + binding.id
+        text: binding.keys
+        accessibleName: qsTr("Change shortcut for %1").arg(binding.title) + " · " + text
+        compact: true
+        implicitHeight: Theme.compactControlHeight - 4
+        minimumButtonWidth: Theme.compactControlHeight
+        leftPadding: 8
+        rightPadding: 8
+        surfaceColor: Theme.controlQuiet
+        outlineColor: Theme.effectiveDark ? Theme.borderStrong : Theme.border
+        hoverSurfaceColor: Theme.controlQuietPressed
+        selected: recording
+        selectedSurfaceColor: invalid ? Theme.dangerSurface : Theme.warningSurface
+        selectedOutlineColor: invalid ? Theme.dangerBorder : Theme.warningBorder
+        selectedForegroundColor: Theme.textPrimary
+    }
+
+    component CaptureHint: Label {
+        objectName: "settingsShortcutFeedback"
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+        required property string feedback
+        text: feedback || qsTr("Press the new shortcut. Esc cancels.")
+        color: feedback.length > 0 ? Theme.dangerText : Theme.textSecondary
+        renderType: Theme.controlTextRenderType
+        font.pixelSize: Theme.fontMeta
+        wrapMode: Text.WordWrap
+    }
+
+    component SectionHeading: RowLayout {
+        Layout.fillWidth: true
         spacing: 10
+
+        property alias title: sectionTitle.text
+
+        Label {
+            id: sectionTitle
+            Layout.leftMargin: 8
+            color: Theme.textMuted
+            renderType: Theme.controlTextRenderType
+            font.pixelSize: Theme.fontSection
+            font.weight: Font.DemiBold
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: Theme.border
+        }
+    }
+
+    ColumnLayout {
+        width: Math.min(pane.width, 620)
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        spacing: 12
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            Layout.leftMargin: 8
+            spacing: 16
 
-            Label {
+            ColumnLayout {
                 Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                renderType: Theme.controlTextRenderType
-                color: Theme.textSecondary
-                text: pane.recordingAction.length > 0
-                    ? qsTr("Press the new shortcut. Esc cancels.")
-                    : qsTr("Select a shortcut to change it.")
+                spacing: 2
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Keyboard shortcuts")
+                    color: Theme.textPrimary
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontTitle
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.WordWrap
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Select a shortcut to change it.")
+                    color: Theme.textMuted
+                    renderType: Theme.controlTextRenderType
+                    font.pixelSize: Theme.fontMeta
+                    wrapMode: Text.WordWrap
+                }
             }
 
             ShadowButton {
                 objectName: "restoreDefaultShortcuts"
                 text: qsTr("Restore defaults")
                 compact: true
+                variant: ShadowButton.Ghost
                 enabled: Boolean(pane.preferences) && pane.preferences.customized
                 onClicked: {
                     pane.cancelCapture()
@@ -55,80 +169,181 @@ Item {
             }
         }
 
-        Label {
-            objectName: "settingsShortcutFeedback"
-            Layout.fillWidth: true
-            visible: pane.feedback.length > 0
-            color: Theme.textPrimary
-            renderType: Theme.controlTextRenderType
-            wrapMode: Text.WordWrap
-            text: pane.feedback
+        CaptureHint {
+            visible: !pane.recordingAction && pane.feedback.length > 0
+            feedback: pane.feedback
         }
 
-        ListView {
+        ScrollView {
             id: actionList
             objectName: "shortcutActionList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: pane.preferences ? pane.preferences.rows : []
-            section.property: "section"
-            ScrollBar.vertical: ScrollBar {}
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-            section.delegate: Item {
-                id: heading
-                required property string section
-                width: ListView.view.width
-                height: 30
-                Label {
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 5
-                    text: heading.section
-                    color: Theme.textMuted
-                    renderType: Theme.controlTextRenderType
-                    font.pixelSize: Theme.fontMeta
-                    font.weight: Font.DemiBold
+            ColumnLayout {
+                width: actionList.availableWidth
+                spacing: 2
+
+                Repeater {
+                    model: pane.displayRows
+
+                    Loader {
+                        id: entry
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: item ? item.implicitHeight : 0
+                        sourceComponent: {
+                            switch (modelData.kind) {
+                            case "heading": return heading
+                            case "ratings": return ratings
+                            default: return shortcut
+                            }
+                        }
+
+                        Component {
+                            id: heading
+
+                            SectionHeading {
+                                title: entry.modelData.title
+                                implicitHeight: 20
+                            }
+                        }
+
+                        Component {
+                            id: shortcut
+
+                            ColumnLayout {
+                                id: action
+                                readonly property var binding: entry.modelData.binding
+                                spacing: 4
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: Math.max(30, actionContents.implicitHeight + 4)
+                                    radius: Theme.compactControlRadius
+                                    color: actionHover.hovered ? Theme.buttonGhostHover : Theme.transparent
+
+                                    HoverHandler { id: actionHover }
+
+                                    RowLayout {
+                                        id: actionContents
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 10
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: action.binding.title
+                                            color: Theme.textPrimary
+                                            renderType: Theme.controlTextRenderType
+                                            font.pixelSize: Theme.fontBody
+                                            wrapMode: Text.WordWrap
+                                        }
+
+                                        Keycap {
+                                            id: actionKeycap
+                                            binding: action.binding
+                                            recording: pane.recordingAction === binding.id
+                                            invalid: pane.feedback.length > 0
+                                            onClicked: pane.startCapture(binding.id, actionKeycap)
+                                        }
+                                    }
+                                }
+
+                                CaptureHint {
+                                    visible: pane.recordingAction === action.binding.id
+                                    feedback: pane.feedback
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: ratings
+
+                            ColumnLayout {
+                                objectName: "settingsRatingShortcuts"
+                                spacing: 5
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 8
+                                    Layout.rightMargin: 8
+                                    Layout.topMargin: 4
+                                    Layout.bottomMargin: 4
+                                    spacing: 12
+
+                                    Label {
+                                        Layout.alignment: Qt.AlignTop
+                                        Layout.topMargin: 5
+                                        text: qsTr("Ratings")
+                                        color: Theme.textPrimary
+                                        renderType: Theme.controlTextRenderType
+                                        font.pixelSize: Theme.fontBody
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: entry.modelData.bindings
+
+                                            Column {
+                                                id: rating
+                                                required property int index
+                                                required property var modelData
+                                                spacing: 2
+
+                                                Keycap {
+                                                    id: ratingKeycap
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    binding: rating.modelData
+                                                    recording: pane.recordingAction === binding.id
+                                                    invalid: pane.feedback.length > 0
+                                                    onClicked: pane.startCapture(binding.id, ratingKeycap)
+                                                }
+
+                                                Label {
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    text: rating.index === 0 ? qsTr("Clear") : rating.index + " ★"
+                                                    color: Theme.textMuted
+                                                    renderType: Theme.controlTextRenderType
+                                                    font.pixelSize: Theme.fontMeta
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                CaptureHint {
+                                    visible: pane.recordingAction.startsWith("rating")
+                                    feedback: pane.feedback
+                                }
+                            }
+                        }
+                    }
                 }
-            }
 
-            delegate: RowLayout {
-                id: row
-                required property var modelData
-                width: ListView.view.width - 12
-                height: 37
-                spacing: 12
+                SectionHeading {
+                    Layout.topMargin: 8
+                    title: qsTr("Fixed shortcuts")
+                }
 
                 Label {
                     Layout.fillWidth: true
-                    text: row.modelData.title
-                    elide: Text.ElideRight
-                    color: Theme.textPrimary
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    Layout.bottomMargin: 5
+                    color: Theme.textMuted
                     renderType: Theme.controlTextRenderType
-                    font.pixelSize: Theme.fontBody
+                    font.pixelSize: Theme.fontMeta
+                    wrapMode: Text.WordWrap
+                    text: qsTr("Navigation keeps the arrow keys. In pairwise culling, ← and → choose a side and = ties. The brush uses [ and ] to change size.")
                 }
-
-                ShadowButton {
-                    objectName: "shortcutBinding-" + row.modelData.id
-                    Layout.minimumWidth: 106
-                    text: pane.recordingAction === row.modelData.id
-                        ? qsTr("Press keys…") : row.modelData.keys
-                    compact: true
-                    Accessible.name: qsTr("Change shortcut for %1").arg(row.modelData.title)
-                    onClicked: pane.startCapture(row.modelData.id)
-                }
-            }
-
-            footer: Label {
-                width: ListView.view.width - 16
-                topPadding: 12
-                bottomPadding: 4
-                color: Theme.textMuted
-                renderType: Theme.controlTextRenderType
-                font.pixelSize: Theme.fontMeta
-                wrapMode: Text.WordWrap
-                text: qsTr("Navigation keeps the arrow keys. In pairwise culling, ← and → choose a side and = ties. The brush uses [ and ] to change size.")
             }
         }
     }
@@ -138,6 +353,7 @@ Item {
         objectName: "shortcutKeyCapture"
         parent: pane
         visible: pane.recordingAction.length > 0
+        onActiveFocusChanged: if (!activeFocus && visible) pane.cancelCapture()
         Keys.onShortcutOverride: event => event.accepted = true
         Keys.onPressed: event => {
             event.accepted = true
@@ -145,8 +361,7 @@ Item {
                 return
             switch (event.key) {
             case Qt.Key_Escape:
-                pane.cancelCapture()
-                actionList.forceActiveFocus()
+                pane.finishCapture()
                 return
             case Qt.Key_Shift:
             case Qt.Key_Control:
@@ -156,10 +371,8 @@ Item {
                 return
             }
             pane.feedback = pane.preferences.assign(pane.recordingAction, event.key, event.modifiers)
-            if (pane.feedback.length === 0) {
-                pane.recordingAction = ""
-                actionList.forceActiveFocus()
-            }
+            if (pane.feedback.length === 0)
+                pane.finishCapture()
         }
     }
 }

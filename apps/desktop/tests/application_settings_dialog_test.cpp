@@ -1,11 +1,16 @@
+#include "ui_preferences.hpp"
+
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QMetaObject>
 #include <QObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickStyle>
-#include <QStringList>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
+#include <QTemporaryDir>
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
@@ -48,17 +53,30 @@ void drainBindings() {
     QCoreApplication::processEvents();
 }
 
+const QQuickItem* findItem(const QQuickItem* root, const QString& name) {
+    if (root == nullptr || root->objectName() == name) {
+        return root;
+    }
+    for (const auto* child : root->childItems()) {
+        if (const auto* item = findItem(child, name)) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication application(argc, argv);
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
 
-    QObject ui;
-    set(ui, "appearanceMode", QStringLiteral("system"));
-    set(ui, "languageMode", QStringLiteral("system"));
-    set(ui, "libraryThumbnailScale", 188);
-    set(ui, "exifFields", QStringList{QStringLiteral("camera"), QStringLiteral("lens")});
+    QTemporaryDir temporary;
+    if (!require(temporary.isValid(), "an isolated shortcut preference file is available")) {
+        return EXIT_FAILURE;
+    }
+    UiPreferences ui(application, temporary.filePath(QStringLiteral("ui.ini")));
 
     QObject ai;
     set(ai, "rawDenoiseExecutionAllowed", true);
@@ -117,6 +135,9 @@ int main(int argc, char* argv[]) {
     set(image_understanding, "canPause", false);
     set(image_understanding, "canResume", false);
 
+    QQuickWindow window;
+    window.resize(1200, 800);
+    window.show();
     QQmlEngine engine;
     QQmlComponent component{&engine};
     component.loadFromModule(
@@ -124,6 +145,7 @@ int main(int argc, char* argv[]) {
         QStringLiteral("ApplicationSettingsDialog")
     );
     std::unique_ptr<QObject> dialog{component.createWithInitialProperties({
+        {QStringLiteral("parent"), QVariant::fromValue(window.contentItem())},
         {QStringLiteral("preferences"), QVariant::fromValue(&ui)},
         {QStringLiteral("aiPreferences"), QVariant::fromValue(&ai)},
         {QStringLiteral("peopleAnalysisController"), QVariant::fromValue(&people)},
@@ -169,7 +191,7 @@ int main(int argc, char* argv[]) {
     QObject* const remote_address =
         dialog->findChild<QObject*>(QStringLiteral("remoteLibraryServerAddressField"));
     if (!require(
-            dialog->property("selectedIndex").toInt() == 2,
+            dialog->property("selectedIndex").toInt() == 3,
             "AI can be opened directly from the shared settings entry"
         )
         || !require(
@@ -195,12 +217,41 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    if (!require(
+            QMetaObject::invokeMethod(
+                dialog.get(),
+                "selectSection",
+                Q_ARG(QVariant, QVariant(2))
+            ) && dialog->property("selectedIndex").toInt() == 2,
+            "the shared settings shell opens Keyboard shortcuts"
+        )) {
+        return EXIT_FAILURE;
+    }
+    drainBindings();
+    const auto* content = dialog->property("contentItem").value<QQuickItem*>();
+    const auto* ratings = findItem(content, QStringLiteral("settingsRatingShortcuts"));
+    if (!require(ratings != nullptr, "ratings share one section of the shortcut page")) {
+        return EXIT_FAILURE;
+    }
+    for (int rating = 0; rating <= 5; ++rating) {
+        const QString key = QString::number(rating);
+        const auto* binding = findItem(ratings,
+            QStringLiteral("shortcutBinding-rating") + key
+        );
+        if (!require(
+                binding != nullptr && binding->property("text").toString() == key,
+                "each rating in the strip retains an individual editable binding"
+            )) {
+            return EXIT_FAILURE;
+        }
+    }
+
     return require(
                QMetaObject::invokeMethod(
                    dialog.get(),
                    "selectSection",
-                   Q_ARG(QVariant, QVariant(3))
-               ) && dialog->property("selectedIndex").toInt() == 3,
+                   Q_ARG(QVariant, QVariant(4))
+               ) && dialog->property("selectedIndex").toInt() == 4,
                "the settings shell switches to storage without opening another menu"
            )
                ? EXIT_SUCCESS

@@ -31,7 +31,7 @@ Popup {
     readonly property var sections: [
         { key: "general", title: qsTr("General"), subtitle: qsTr("Appearance & language"), icon: "qrc:/icons/settings.svg" },
         { key: "library", title: qsTr("Library"), subtitle: qsTr("Thumbnails & metadata"), icon: "qrc:/icons/review-grid.svg" },
-        { key: "shortcuts", title: qsTr("Keyboard shortcuts"), subtitle: qsTr("Review and editing"), icon: "qrc:/icons/edit.svg" },
+        { key: "shortcuts", title: qsTr("Keyboard shortcuts"), subtitle: qsTr("Review and editing"), icon: "qrc:/icons/keyboard.svg" },
         { key: "ai", title: qsTr("AI & Models"), subtitle: qsTr("Local processing policy"), icon: "qrc:/icons/ai-models.svg" },
         { key: "storage", title: qsTr("Storage & Cache"), subtitle: qsTr("Limits & maintenance"), icon: "qrc:/icons/storage.svg" },
         { key: "maps", title: qsTr("Maps & Location"), subtitle: qsTr("Offline city data & Google"), icon: "qrc:/icons/map.svg" }

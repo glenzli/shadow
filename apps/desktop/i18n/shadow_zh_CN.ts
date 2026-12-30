@@ -18223,16 +18223,28 @@ Already catalogued files remain safely stored.</source>
         <translation>修改「%1」的快捷键</translation>
     </message>
     <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Fixed shortcuts</source>
+        <translation>固定按键</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>键盘快捷键</translation>
+    </message>
+    <message>
         <source>Navigation keeps the arrow keys. In pairwise culling, ← and → choose a side and = ties. The brush uses [ and ] to change size.</source>
         <translation>方向键用于导航。两两选片时，← 和 → 分别选左、右，= 判平。画笔用 [ 和 ] 调整大小。</translation>
     </message>
     <message>
-        <source>Press keys…</source>
-        <translation>等待按键…</translation>
-    </message>
-    <message>
         <source>Press the new shortcut. Esc cancels.</source>
         <translation>按下新的快捷键，按 Esc 取消。</translation>
+    </message>
+    <message>
+        <source>Ratings</source>
+        <translation>星级</translation>
     </message>
     <message>
         <source>Restore defaults</source>
@@ -18240,7 +18252,7 @@ Already catalogued files remain safely stored.</source>
     </message>
     <message>
         <source>Select a shortcut to change it.</source>
-        <translation>选择要修改的快捷键。</translation>
+        <translation>点击键帽修改快捷键。</translation>
     </message>
 </context>
 <context>

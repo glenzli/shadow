@@ -833,6 +833,7 @@ qt_add_resources(
         icons/heart.svg
         icons/heart-filled.svg
         icons/heal.svg
+        icons/keyboard.svg
         icons/library-manage.svg
         icons/location-pin.svg
         icons/lock.svg
