@@ -14,6 +14,8 @@ Rectangle {
     property var editor: null
     property var targets: []
     property bool contextVisible: true
+    property bool referenceLookAvailable: false
+    signal referenceLookRequested()
     readonly property bool available: transferController !== null
     readonly property bool admissionEnabled: available
         && transferController.admissionEnabled !== false
@@ -81,6 +83,18 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+
+            ShadowIconButton {
+                objectName: "referenceLookEntry"
+                source: "qrc:/icons/color-mixer-colors.svg"
+                variant: ShadowIconButton.Secondary
+                text: qsTr("Reference look and style library")
+                toolTipText: text
+                accessibleName: text
+                visible: bar.referenceLookAvailable && bar.editorActive
+                enabled: bar.canCopy
+                onClicked: bar.referenceLookRequested()
+            }
 
             Item {
                 id: copyAction

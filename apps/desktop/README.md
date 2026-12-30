@@ -226,6 +226,17 @@ decisions, lighting outcomes, JPEG/PNG dimensions, and wall-clock phase timings.
 `SHADOW_DESKTOP_REFERENCE_LIGHT_ONLY=1` exercises an unedited reference, light-only apply, batch
 undo and reapplication before delivery.
 
+## Reference looks
+
+[Reference Look](qml/ReferenceLookDialog.qml) uses the Precision footer and owns a disposable
+before/after audition. [Look estimation](src/reference_look.cpp) normalizes tagged reference
+images, meters relative color across supported neutral tonal samples, and produces an
+ordinary global Grade Node. The [editor owner](src/edit_reference_look_controller.cpp) binds
+the audition to the target and applies one working-history transition. Strength changes
+reuse the warm input via the existing transient renderer. The
+[style library](src/reference_look_library.cpp) stores portable adjustments in the open
+StorageProfile and gives each application a fresh node identity.
+
 ## Shared node links
 
 [`shared_grade_link_controller.*`](src/shared_grade_link_controller.hpp) and

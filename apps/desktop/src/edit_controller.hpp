@@ -1276,6 +1276,7 @@ class EditController final : public QObject {
     friend class EditAiMaskController;
     friend class EditSubjectEmphasisController;
     friend class EditAutoStartController;
+    friend class EditReferenceLookController;
     friend class EditToolController;
     friend class EditPaintController;
     friend class EditTargetedCurveController;

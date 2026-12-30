@@ -77,6 +77,10 @@
         <source>Match this photo to the copied reference</source>
         <translation>根据参考片匹配这张照片的光线</translation>
     </message>
+    <message>
+        <source>Reference look and style library</source>
+        <translation>参考调色和风格库</translation>
+    </message>
 </context>
 <context>
     <name>AdjustmentTransferController</name>
@@ -18352,6 +18356,176 @@ Already catalogued files remain safely stored.</source>
     <message>
         <source>Undo selection decision</source>
         <translation>撤销选片决定</translation>
+    </message>
+</context>
+<context>
+    <name>EditReferenceLookController</name>
+    <message>
+        <source>Soft film</source>
+        <translation>柔和胶片</translation>
+    </message>
+    <message>
+        <source>Warm highlights</source>
+        <translation>暖调高光</translation>
+    </message>
+    <message>
+        <source>Clean contrast</source>
+        <translation>清透反差</translation>
+    </message>
+    <message>
+        <source>Could not read saved styles.</source>
+        <translation>无法读取已保存的风格。</translation>
+    </message>
+    <message>
+        <source>Choose a local reference photo.</source>
+        <translation>请选择本机的参考照片。</translation>
+    </message>
+    <message>
+        <source>Analyzing the reference photo…</source>
+        <translation>正在分析参考照片…</translation>
+    </message>
+    <message>
+        <source>Make room for a new adjustment node to preview this style.</source>
+        <translation>请为一个新调整节点留出位置，以预览此风格。</translation>
+    </message>
+    <message>
+        <source>Could not prepare an adjustment node.</source>
+        <translation>无法准备调整节点。</translation>
+    </message>
+    <message>
+        <source>The preview is busy. Choose a style to retry.</source>
+        <translation>预览暂时繁忙。请重新选择风格。</translation>
+    </message>
+    <message>
+        <source>Could not read the reference. Try a JPEG, PNG, TIFF or WebP.</source>
+        <translation>无法读取参考照片。请尝试 JPEG、PNG、TIFF 或 WebP 文件。</translation>
+    </message>
+    <message>
+        <source>Could not render the style preview. Choose a style to retry.</source>
+        <translation>无法渲染风格预览。请重新选择风格。</translation>
+    </message>
+    <message>
+        <source>Reference look</source>
+        <translation>参考调色</translation>
+    </message>
+    <message>
+        <source>The supported tones already have a similar color balance.</source>
+        <translation>可比较的色调已具有相近的色彩平衡。</translation>
+    </message>
+    <message>
+        <source>Too few reliable neutral tones to infer a look. Try another reference or a saved style.</source>
+        <translation>可供分析的中性色太少。请选择另一张参考照片，或使用已保存的风格。</translation>
+    </message>
+    <message>
+        <source>Style saved.</source>
+        <translation>已保存风格。</translation>
+    </message>
+    <message>
+        <source>Enter a style name of up to 80 characters.</source>
+        <translation>请输入最多 80 个字符的风格名称。</translation>
+    </message>
+    <message>
+        <source>A style already uses that name.</source>
+        <translation>已有同名风格。</translation>
+    </message>
+    <message>
+        <source>Remove a saved style before adding another.</source>
+        <translation>请移除一个已保存的风格，再添加新风格。</translation>
+    </message>
+    <message>
+        <source>Could not save the style.</source>
+        <translation>无法保存风格。</translation>
+    </message>
+    <message>
+        <source>Style removed.</source>
+        <translation>已移除风格。</translation>
+    </message>
+    <message>
+        <source>Could not remove the style.</source>
+        <translation>无法移除风格。</translation>
+    </message>
+    <message>
+        <source>Could not apply the style to this photo.</source>
+        <translation>无法将风格应用到这张照片。</translation>
+    </message>
+</context>
+<context>
+    <name>ReferenceLookDialog</name>
+    <message>
+        <source>Reference look</source>
+        <translation>参考调色</translation>
+    </message>
+    <message>
+        <source>Choose a reference photo</source>
+        <translation>选择参考照片</translation>
+    </message>
+    <message>
+        <source>Reference photos (*.jpg *.jpeg *.png *.tif *.tiff *.webp)</source>
+        <translation>参考照片 (*.jpg *.jpeg *.png *.tif *.tiff *.webp)</translation>
+    </message>
+    <message>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
+    </message>
+    <message>
+        <source>Remove this saved style?</source>
+        <translation>移除此已保存的风格？</translation>
+    </message>
+    <message>
+        <source>Choose reference…</source>
+        <translation>选择参考片…</translation>
+    </message>
+    <message>
+        <source>Choose a style</source>
+        <translation>选择风格</translation>
+    </message>
+    <message>
+        <source>Style library</source>
+        <translation>风格库</translation>
+    </message>
+    <message>
+        <source>Remove saved style…</source>
+        <translation>移除已保存的风格…</translation>
+    </message>
+    <message>
+        <source>Select a reference photo or a style to preview it here.</source>
+        <translation>选择参考照片或风格，即可在这里预览。</translation>
+    </message>
+    <message>
+        <source>Reference photo</source>
+        <translation>参考照片</translation>
+    </message>
+    <message>
+        <source>Hold to compare</source>
+        <translation>按住对比</translation>
+    </message>
+    <message>
+        <source>Strength</source>
+        <translation>强度</translation>
+    </message>
+    <message>
+        <source>Style name</source>
+        <translation>风格名称</translation>
+    </message>
+    <message>
+        <source>Save style</source>
+        <translation>保存风格</translation>
+    </message>
+    <message>
+        <source>Save style…</source>
+        <translation>保存风格…</translation>
+    </message>
+    <message>
+        <source>Save selected color settings…</source>
+        <translation>保存所选节点的调色设置…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Apply as node</source>
+        <translation>应用为节点</translation>
     </message>
 </context>
 </TS>

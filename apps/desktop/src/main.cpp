@@ -10,6 +10,7 @@
 #include "desktop_smoke/storage_profiles.hpp"
 #include "desktop_smoke_harness.hpp"
 #include "edit_controller.hpp"
+#include "edit_reference_look_controller.hpp"
 #include "edit_interchange_controller.hpp"
 #include "edit_neighbor_preheater.hpp"
 #include "edit_preview_presentation_context.hpp"
@@ -693,6 +694,7 @@ int main(int argc, char* argv[]) {
         editor(backend, edit_preview_store, edit_preview_presentation_context, &ai_preferences);
     EditNeighborPreheater edit_neighbor_preheater(backend, editor, justified_review_layout);
     EditInterchangeController edit_interchange_controller(*backend, editor);
+    EditReferenceLookController reference_look_controller(editor, backend, application_data);
     CodexPhotoAssistant codex_photo_assistant(backend, controller, editor);
     QObject::connect(
         &codex_photo_assistant,
@@ -954,6 +956,7 @@ int main(int argc, char* argv[]) {
     );
     engine.setInitialProperties({
         {QStringLiteral("codexPhotoAssistant"), QVariant::fromValue(&codex_photo_assistant)},
+        {QStringLiteral("referenceLookController"), QVariant::fromValue(&reference_look_controller)},
         {QStringLiteral("adjustmentTransferController"),
          QVariant::fromValue(&adjustment_transfer_controller)},
         {QStringLiteral("sharedGradeLinkController"),

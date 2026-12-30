@@ -413,6 +413,8 @@ qt_add_executable(
     src/desktop_smoke/review_mutations.hpp
     src/desktop_smoke/reference_delivery.cpp
     src/desktop_smoke/reference_delivery.hpp
+    src/desktop_smoke/reference_look.cpp
+    src/desktop_smoke/reference_look.hpp
     src/desktop_smoke/scenario_setup.cpp
     src/desktop_smoke/scenario_setup.hpp
     src/desktop_smoke/visual_capture.cpp
@@ -470,6 +472,12 @@ qt_add_executable(
     src/desktop_backend_auto_start.cpp
     src/edit_auto_start_controller.cpp
     src/edit_auto_start_controller.hpp
+    src/edit_reference_look_controller.cpp
+    src/edit_reference_look_controller.hpp
+    src/reference_look.cpp
+    src/reference_look.hpp
+    src/reference_look_library.cpp
+    src/reference_look_library.hpp
     src/edit_tool_controller.cpp
     src/edit_tool_controller.hpp
     src/edit_tool_protocol.cpp
@@ -1178,6 +1186,7 @@ qt_add_qml_module(
         qml/ReviewTravelCollections.qml
         qml/ReviewSharedGradePicker.qml
         qml/AdjustmentTransferBar.qml
+        qml/ReferenceLookDialog.qml
         qml/AdjustmentTransferDialog.qml
         qml/SharedGradeLinkPanel.qml
         qml/SharedGradeLinkDialog.qml

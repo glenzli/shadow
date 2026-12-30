@@ -15,6 +15,7 @@ ApplicationWindow {
     required property var editNeighborPreheater
     required property var editInterchangeController
     property var adjustmentTransferController: null
+    property var referenceLookController: null
     property var codexPhotoAssistant: null
     property bool photoConversationOpen: false
     property var sharedGradeLinkController: null
@@ -582,12 +583,22 @@ ApplicationWindow {
         }
     }
 
+    ReferenceLookDialog {
+        id: referenceLookDialog
+        controller: window.referenceLookController
+    }
+
     footer: Column {
         width: window.width
         AdjustmentTransferBar {
             id: adjustmentTransferBar
             width: parent.width
             transferController: window.adjustmentTransferController
+            referenceLookAvailable: window.referenceLookController !== null
+            onReferenceLookRequested: {
+                if (window.referenceLookController.open())
+                    referenceLookDialog.open()
+            }
             editor: window.workspaceIndex === window.precisionWorkspacePage ? window.editor : null
             targets: reviewWorkspace.batchSelectionTargets()
             contextVisible: window.workspaceIndex === window.reviewWorkspacePage

@@ -8,6 +8,7 @@
 #include "desktop_smoke/group_culling.hpp"
 #include "desktop_smoke/library_lifecycle.hpp"
 #include "desktop_smoke/reference_delivery.hpp"
+#include "desktop_smoke/reference_look.hpp"
 #include "desktop_smoke/review_mutations.hpp"
 #include "desktop_smoke/scenario_setup.hpp"
 #include "desktop_smoke/visual_capture.hpp"
@@ -105,6 +106,8 @@ void installDesktopSmokeHarness(
     const auto retry_ready_file = qEnvironmentVariable("SHADOW_DESKTOP_EXPORT_RETRY_READY_FILE");
     if (qEnvironmentVariableIsSet("SHADOW_DESKTOP_GROUP_CULL_SMOKE")) {
         DesktopSmoke::startGroupCulling(application, engine, controller);
+    } else if (qEnvironmentVariableIsSet("SHADOW_DESKTOP_REFERENCE_LOOK_SMOKE")) {
+        DesktopSmoke::startReferenceLook(application, engine, controller, editor);
     } else if (!reference_delivery.isEmpty()) {
         DesktopSmoke::startReferenceDelivery(
             application, engine, controller, editor, reference_delivery

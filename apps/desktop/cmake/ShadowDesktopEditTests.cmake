@@ -47,6 +47,13 @@
     target_link_libraries(shadow-adjustment-transfer-controller-test PRIVATE Qt6::Core Qt6::Gui Qt6::Test Qt6::Concurrent)
     add_test(NAME shadow-desktop-adjustment-transfer-controller COMMAND shadow-adjustment-transfer-controller-test)
     set_tests_properties(shadow-desktop-adjustment-transfer-controller PROPERTIES TIMEOUT 40 LABELS "desktop;grading")
+    qt_add_executable(shadow-reference-look-test
+        tests/reference_look_test.cpp src/reference_look.cpp src/reference_look_library.cpp)
+    target_compile_features(shadow-reference-look-test PRIVATE cxx_std_20)
+    target_include_directories(shadow-reference-look-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(shadow-reference-look-test PRIVATE Qt6::Gui Qt6::Test)
+    add_test(NAME shadow-desktop-reference-look COMMAND shadow-reference-look-test)
+    set_tests_properties(shadow-desktop-reference-look PROPERTIES TIMEOUT 20 LABELS "desktop;grading")
     add_executable(shadow-adjustment-reference-light-test
         tests/adjustment_reference_light_test.cpp src/adjustment_reference_light.cpp)
     target_compile_features(shadow-adjustment-reference-light-test PRIVATE cxx_std_20)
