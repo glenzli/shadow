@@ -96,6 +96,7 @@ void ReviewController::undoLastDecision() {
 }
 
 void ReviewController::projectDecisionState(const BackendReviewDecisionState& state) {
+    const auto previous = model_.decisionFor(state.photo_id);
     const QString flag = review_decision_flag_name(state.flag);
     const int rating = static_cast<int>(state.rating);
     const bool projected = model_.updateDecision(state.photo_id, state.head_sequence, flag, rating);
@@ -103,7 +104,14 @@ void ReviewController::projectDecisionState(const BackendReviewDecisionState& st
     emit decisionChanged(state.photo_id, state.head_sequence, flag, rating);
     if (filtered_model_.hasActiveServerFilter()) {
         scheduleFilterQuery();
-    } else {
+        return;
+    }
+
+    // Smart albums can filter by decisions. In an unfiltered Library, only
+    // crossing the five-star threshold changes a sidebar count.
+    if (!previous || previous->head_sequence >= state.head_sequence
+        || !album_coordinator_.albumId().isEmpty()
+        || (previous->rating == 5) != (rating == 5)) {
         refreshLibraryFacets();
     }
 }
