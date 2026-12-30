@@ -780,6 +780,14 @@
 <context>
     <name>ApplicationSettingsDialog</name>
     <message>
+        <source>Keyboard shortcuts</source>
+        <translation>键盘快捷键</translation>
+    </message>
+    <message>
+        <source>Review and editing</source>
+        <translation>选片与精修</translation>
+    </message>
+    <message>
         <location filename="../qml/ApplicationSettingsDialog.qml" line="32"/>
         <source>General</source>
         <translation>通用</translation>
@@ -18207,5 +18215,131 @@ Already catalogued files remain safely stored.</source>
     <message><source>Allow draft adjustments</source><translation>允许试调</translation></message>
     <message><source>Review drafts before saving. Access expires after 15 minutes or when you close the conversation.</source><translation>草稿由你确认后保存。授权在 15 分钟后或关闭会话时失效。</translation></message>
     <message><source>Allow sharing</source><translation>允许共享</translation></message>
+</context>
+<context>
+    <name>SettingsShortcutsPane</name>
+    <message>
+        <source>Change shortcut for %1</source>
+        <translation>修改「%1」的快捷键</translation>
+    </message>
+    <message>
+        <source>Navigation keeps the arrow keys. In pairwise culling, ← and → choose a side and = ties. The brush uses [ and ] to change size.</source>
+        <translation>方向键用于导航。两两选片时，← 和 → 分别选左、右，= 判平。画笔用 [ 和 ] 调整大小。</translation>
+    </message>
+    <message>
+        <source>Press keys…</source>
+        <translation>等待按键…</translation>
+    </message>
+    <message>
+        <source>Press the new shortcut. Esc cancels.</source>
+        <translation>按下新的快捷键，按 Esc 取消。</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>恢复默认</translation>
+    </message>
+    <message>
+        <source>Select a shortcut to change it.</source>
+        <translation>选择要修改的快捷键。</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutPreferences</name>
+    <message>
+        <source>%1 is already used by %2 in this workspace.</source>
+        <translation>当前工作区中，%1 已用于「%2」。</translation>
+    </message>
+    <message>
+        <source>Clear flag</source>
+        <translation>清除标记</translation>
+    </message>
+    <message>
+        <source>Clear rating</source>
+        <translation>清除星级</translation>
+    </message>
+    <message>
+        <source>Compare selected photos</source>
+        <translation>比较所选照片</translation>
+    </message>
+    <message>
+        <source>Could not save the shortcuts.</source>
+        <translation>无法保存快捷键。</translation>
+    </message>
+    <message>
+        <source>Next photo</source>
+        <translation>下一张照片</translation>
+    </message>
+    <message>
+        <source>Pick photo</source>
+        <translation>标为入选</translation>
+    </message>
+    <message>
+        <source>Precision</source>
+        <translation>精修</translation>
+    </message>
+    <message>
+        <source>Previous photo</source>
+        <translation>上一张照片</translation>
+    </message>
+    <message>
+        <source>Rate 1 star</source>
+        <translation>设为 1 星</translation>
+    </message>
+    <message>
+        <source>Rate 2 stars</source>
+        <translation>设为 2 星</translation>
+    </message>
+    <message>
+        <source>Rate 3 stars</source>
+        <translation>设为 3 星</translation>
+    </message>
+    <message>
+        <source>Rate 4 stars</source>
+        <translation>设为 4 星</translation>
+    </message>
+    <message>
+        <source>Rate 5 stars</source>
+        <translation>设为 5 星</translation>
+    </message>
+    <message>
+        <source>Redo edit</source>
+        <translation>重做编辑</translation>
+    </message>
+    <message>
+        <source>Reject photo</source>
+        <translation>标为淘汰</translation>
+    </message>
+    <message>
+        <source>Review and comparison</source>
+        <translation>选片与比较</translation>
+    </message>
+    <message>
+        <source>This key is reserved. Press a different shortcut.</source>
+        <translation>此按键已保留，请使用其他快捷键。</translation>
+    </message>
+    <message>
+        <source>This shortcut is unavailable.</source>
+        <translation>此快捷键不可用。</translation>
+    </message>
+    <message>
+        <source>Toggle Like</source>
+        <translation>设为喜欢或取消喜欢</translation>
+    </message>
+    <message>
+        <source>Toggle before and after</source>
+        <translation>切换编辑前后对照</translation>
+    </message>
+    <message>
+        <source>Toggle mask overlay</source>
+        <translation>显示或隐藏蒙版</translation>
+    </message>
+    <message>
+        <source>Undo edit</source>
+        <translation>撤销编辑</translation>
+    </message>
+    <message>
+        <source>Undo selection decision</source>
+        <translation>撤销选片决定</translation>
+    </message>
 </context>
 </TS>

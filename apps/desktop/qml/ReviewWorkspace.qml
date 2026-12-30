@@ -66,9 +66,14 @@ Item {
     }
     onGalleryPresentationChanged: decisionFlow.discardPreviewDecisions()
 
+    property var shortcutPreferences: null
+    property bool shortcutInputAllowed: true
+    readonly property bool reviewShortcutsAllowed: shortcutInputAllowed && !textInputActive
+
     readonly property bool textInputActive: {
         const item = review.Window.window ? review.Window.window.activeFocusItem : null
-        return item !== null && typeof item.cursorPosition === "number"
+        return Boolean(item) && (typeof item.cursorPosition === "number"
+                                 || item.inputMethodComposing === true)
     }
     readonly property bool canUndoDecision: controller.canUndoDecision
         && !locationCompletionActive && !comparison.compareMode && !culling.arenaActive
@@ -997,77 +1002,36 @@ Item {
     }
 
     Shortcut {
-        sequences: [StandardKey.Undo]
-        enabled: review.visible && review.canUndoDecision && !review.textInputActive
+        sequences: review.shortcutPreferences
+            ? review.shortcutPreferences.bindings.reviewUndo : [StandardKey.Undo]
+        enabled: review.visible && review.canUndoDecision && review.reviewShortcutsAllowed
         onActivated: review.undoDecision()
     }
 
     Shortcut {
         sequence: "Escape"
-        enabled: review.visible && review.comparison.compareMode
+        enabled: review.visible && review.reviewShortcutsAllowed && review.comparison.compareMode
             && !review.controller.comparisonBusy && !review.culling.arenaActive
         onActivated: review.comparison.exitComparison()
     }
 
     Shortcut {
-        sequence: "C"
-        enabled: review.visible && !review.textInputActive && review.selectedPhotoCount >= 2
+        sequences: review.shortcutPreferences
+            ? review.shortcutPreferences.bindings.compare : ["C"]
+        enabled: review.visible && review.reviewShortcutsAllowed && review.selectedPhotoCount >= 2
             && !review.comparison.compareMode && !review.culling.arenaActive
         onActivated: review.compareSelectedPhotos()
     }
 
-    Shortcut {
-        sequence: "P"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardFlag("picked")
-    }
-
-    Shortcut {
-        sequence: "U"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardFlag("unflagged")
-    }
-
-    Shortcut {
-        sequence: "X"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardFlag("rejected")
-    }
-
-    Shortcut {
-        sequence: "0"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardRating(0)
-    }
-
-    Shortcut {
-        sequence: "1"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardRating(1)
-    }
-
-    Shortcut {
-        sequence: "2"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardRating(2)
-    }
-
-    Shortcut {
-        sequence: "3"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardRating(3)
-    }
-
-    Shortcut {
-        sequence: "4"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardRating(4)
-    }
-
-    Shortcut {
-        sequence: "5"
-        enabled: review.visible && review.canQueueKeyboardDecision
-        onActivated: decisionFlow.submitKeyboardRating(5)
+    ReviewDecisionShortcuts {
+        preferences: review.shortcutPreferences
+        markingAllowed: review.visible && review.reviewShortcutsAllowed
+            && review.canQueueKeyboardDecision
+        likingAllowed: review.visible && review.reviewShortcutsAllowed
+            && review.canMutateDecision && decisionFlow.keyboardPreviewReady
+        onFlagRequested: flag => decisionFlow.submitKeyboardFlag(flag)
+        onRatingRequested: rating => decisionFlow.submitKeyboardRating(rating)
+        onLikeRequested: review.controller.togglePhotoLiked(review.selectedPhotoId)
     }
 
     ReviewPersonBar {

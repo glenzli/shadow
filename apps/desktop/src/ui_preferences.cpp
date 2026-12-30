@@ -40,7 +40,10 @@ UiPreferences::UiPreferences(
                     isolated_settings_file,
                     QSettings::IniFormat
                 )),
+      shortcuts_(*settings_),
       translator_(std::make_unique<QTranslator>()) {
+    connect(this, &UiPreferences::effectiveLanguageChanged,
+            &shortcuts_, &ShortcutPreferences::retranslate);
     const QString appearance_override = environmentOverride(
         appearance_environment_key
     );

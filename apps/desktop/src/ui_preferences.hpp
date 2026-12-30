@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shortcut_preferences.hpp"
+
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -19,6 +21,7 @@ class QTranslator;
 /// without rewriting the user's preference.
 class UiPreferences final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(ShortcutPreferences* shortcuts READ shortcuts CONSTANT)
     Q_PROPERTY(
         QString appearanceMode
         READ appearanceMode
@@ -80,6 +83,8 @@ public:
 
     /// Attaches the live QML engine after translators have been installed.
     /// Later language changes retranslate the already-created object tree.
+    ShortcutPreferences* shortcuts() noexcept { return &shortcuts_; }
+
     void attachEngine(QQmlEngine& engine) noexcept;
 
 signals:
@@ -105,6 +110,7 @@ private:
 
     QGuiApplication& application_;
     std::unique_ptr<QSettings> settings_;
+    ShortcutPreferences shortcuts_;
     std::unique_ptr<QTranslator> translator_;
     QPointer<QQmlEngine> engine_;
     QString appearance_mode_;

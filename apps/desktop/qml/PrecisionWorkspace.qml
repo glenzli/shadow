@@ -27,6 +27,9 @@ Item {
     // Special canvas tools are mutually exclusive and page-scoped. They do
     // not belong to a Grade Node parameter section because each tool owns a
     // coordinated inspector, pointer mode, and direct-manipulation overlay.
+    property var shortcutPreferences: null
+    property bool shortcutInputAllowed: true
+
     readonly property int toolNone: 0
     readonly property int toolMask: 1
     readonly property int toolCrop: 2
@@ -288,22 +291,24 @@ Item {
     }
 
     Shortcut {
-        sequences: [StandardKey.Undo]
-        enabled: precision.visible && precision.editor.active
+        sequences: precision.shortcutPreferences
+            ? precision.shortcutPreferences.bindings.editUndo : [StandardKey.Undo]
+        enabled: precision.shortcutInputAllowed && precision.visible && precision.editor.active
             && precision.editor.canUndo && !precision.editor.stateBusy
         onActivated: precision.editor.undo()
     }
 
     Shortcut {
-        sequences: [StandardKey.Redo]
-        enabled: precision.visible && precision.editor.active
+        sequences: precision.shortcutPreferences
+            ? precision.shortcutPreferences.bindings.editRedo : [StandardKey.Redo]
+        enabled: precision.shortcutInputAllowed && precision.visible && precision.editor.active
             && precision.editor.canRedo && !precision.editor.stateBusy
         onActivated: precision.editor.redo()
     }
 
     Shortcut {
         sequence: "Escape"
-        enabled: precision.visible && (precision.editor.pointColorPickerActive
+        enabled: precision.shortcutInputAllowed && precision.visible && (precision.editor.pointColorPickerActive
             || precision.editor.subjectEmphasis.active
             || precision.editor.subjectEmphasis.applied
             || precision.editor.whiteBalancePickerActive
@@ -315,8 +320,9 @@ Item {
     }
 
     Shortcut {
-        sequence: "O"
-        enabled: precision.visible
+        sequences: precision.shortcutPreferences
+            ? precision.shortcutPreferences.bindings.maskOverlay : ["O"]
+        enabled: precision.shortcutInputAllowed && precision.visible
             && precision.activeSpecialTool === precision.toolMask
         onActivated:
             precisionCanvas.maskOverlayVisible =
@@ -324,8 +330,9 @@ Item {
     }
 
     Shortcut {
-        sequence: "Y"
-        enabled: precision.visible && precision.editor.active
+        sequences: precision.shortcutPreferences
+            ? precision.shortcutPreferences.bindings.beforeAfter : ["Y"]
+        enabled: precision.shortcutInputAllowed && precision.visible && precision.editor.active
         onActivated: {
             if (precisionCanvas.comparisonActive)
                 precisionCanvas.comparisonActive = false
@@ -335,15 +342,17 @@ Item {
     }
 
     Shortcut {
-        sequence: "Ctrl+Alt+Left"
-        enabled: precision.visible && precision.editor.active
+        sequences: precision.shortcutPreferences
+            ? precision.shortcutPreferences.bindings.previousEdit : ["Ctrl+Alt+Left"]
+        enabled: precision.shortcutInputAllowed && precision.visible && precision.editor.active
             && Boolean(precision.editNeighborPreheater.previousTarget.photoId)
         onActivated: precision.adjacentEditRequested(-1)
     }
 
     Shortcut {
-        sequence: "Ctrl+Alt+Right"
-        enabled: precision.visible && precision.editor.active
+        sequences: precision.shortcutPreferences
+            ? precision.shortcutPreferences.bindings.nextEdit : ["Ctrl+Alt+Right"]
+        enabled: precision.shortcutInputAllowed && precision.visible && precision.editor.active
             && Boolean(precision.editNeighborPreheater.nextTarget.photoId)
         onActivated: precision.adjacentEditRequested(1)
     }
@@ -393,6 +402,7 @@ Item {
 
         PrecisionCanvas {
             id: precisionCanvas
+            shortcutInputAllowed: precision.shortcutInputAllowed
             objectName: "precisionCanvas"
             Layout.fillWidth: true
             Layout.fillHeight: true

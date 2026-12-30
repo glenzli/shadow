@@ -67,7 +67,7 @@ Rectangle {
     }
 
     Keys.onPressed: event => {
-        if (event.modifiers !== Qt.NoModifier)
+        if (view.review.reviewShortcutsAllowed === false || event.modifiers !== Qt.NoModifier)
             return
         switch (event.key) {
         case Qt.Key_Escape:
@@ -95,23 +95,20 @@ Rectangle {
                 return
             comparison.showGroupPair()
             break
-        case Qt.Key_P:
-            mark("picked")
-            break
-        case Qt.Key_U:
-            mark("unflagged")
-            break
-        case Qt.Key_X:
-            mark("rejected")
-            break
         default:
-            if (event.key < Qt.Key_0 || event.key > Qt.Key_5)
-                return
-            if (canMark)
-                review.controller.setPhotoRating(activePhoto.photoId, event.key - Qt.Key_0)
-            break
+            return
         }
         event.accepted = true
+    }
+
+    ReviewDecisionShortcuts {
+        preferences: view.review.shortcutPreferences
+        markingAllowed: view.visible && view.enabled && view.canMark
+            && view.review.reviewShortcutsAllowed
+        likingAllowed: markingAllowed
+        onFlagRequested: flag => view.mark(flag)
+        onRatingRequested: rating => view.review.controller.setPhotoRating(view.activePhoto.photoId, rating)
+        onLikeRequested: view.review.controller.togglePhotoLiked(view.activePhoto.photoId)
     }
 
     Connections {
@@ -121,8 +118,9 @@ Rectangle {
         function onRowsInserted() { Qt.callLater(view.comparison.refreshDisplayedGroupPreviews) }
     }
     Shortcut {
-        sequences: [StandardKey.Undo]
-        enabled: view.visible && view.enabled && !view.review.textInputActive
+        sequences: view.review.shortcutPreferences
+            ? view.review.shortcutPreferences.bindings.reviewUndo : [StandardKey.Undo]
+        enabled: view.visible && view.enabled && view.review.reviewShortcutsAllowed
             && view.review.controller.canUndoDecision && !view.review.controller.decisionBusy
         onActivated: view.review.controller.undoLastDecision()
     }

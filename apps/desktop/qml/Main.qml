@@ -136,6 +136,12 @@ ApplicationWindow {
         && !exportDialog.opened
         && !compositionDialog.opened
         && !historyDrawer.opened
+    readonly property bool photoShortcutsAllowed: {
+        const item = window.activeFocusItem
+        const editingText = item && (typeof item.cursorPosition === "number"
+                                     || item.inputMethodComposing === true)
+        return window.modalSurfaceClear && !applicationSettingsDialog.visible && !editingText
+    }
     readonly property bool nativeWebMapForegroundAllowed:
         window.workspaceIndex === mapWorkspacePage
         && modalSurfaceClear
@@ -460,6 +466,8 @@ ApplicationWindow {
         ReviewWorkspace {
             id: reviewWorkspace
             objectName: "reviewWorkspace"
+            shortcutPreferences: window.preferences.shortcuts
+            shortcutInputAllowed: window.photoShortcutsAllowed
             adjustmentTransferController: window.adjustmentTransferController
             onCopyPhotoStyleRequested: target => adjustmentTransferBar.openCopySettings(target)
             peopleController: window.peopleAnalysisController
@@ -507,6 +515,8 @@ ApplicationWindow {
             adjustmentTransferController: window.adjustmentTransferController
             sharedGradeLinkController: window.sharedGradeLinkController
             objectName: "precisionWorkspace"
+            shortcutPreferences: window.preferences.shortcuts
+            shortcutInputAllowed: window.photoShortcutsAllowed
             Layout.fillWidth: true
             Layout.fillHeight: true
             editor: window.editor

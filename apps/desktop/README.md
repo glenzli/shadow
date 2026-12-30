@@ -162,6 +162,18 @@ sources, compact readiness, and the next synchronized frame queued for presentat
 `SHADOW_DESKTOP_IMPORT_PHASE_TIMING` to correlate a bounded set of compact requests with
 their provider read and decode timings.
 
+## Keyboard shortcuts
+
+Settings → Keyboard shortcuts shows the Review, comparison, and Precision commands that can
+be reassigned. In Review and comparison, L toggles Like on the current photo. Pick, reject, unflag,
+and ratings keep their original default keys. Conflicts are checked in overlapping workspaces.
+Text entry and modal settings take focus before photo commands.
+
+[`src/shortcut_preferences.*`](src/shortcut_preferences.hpp) owns the command defaults,
+scope checks, and per-profile overrides. [`qml/ReviewDecisionShortcuts.qml`](qml/ReviewDecisionShortcuts.qml)
+keeps the binding and repeat policy common to Library selection and comparison; each view decides
+which ready photo to update.
+
 ## Copying adjustments between photos
 
 [`adjustment_transfer_controller.*`](src/adjustment_transfer_controller.hpp) owns the profile-local

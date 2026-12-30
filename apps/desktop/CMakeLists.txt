@@ -760,6 +760,8 @@ qt_add_executable(
     src/thumbnail_provider.hpp
     src/tone_curve_point_model.cpp
     src/tone_curve_point_model.hpp
+    src/shortcut_preferences.cpp
+    src/shortcut_preferences.hpp
     src/ui_preferences.cpp
     src/ui_preferences.hpp
 )
@@ -1039,6 +1041,7 @@ qt_add_qml_module(
         qml/LutManagerWindow.qml
         qml/LutExportDialog.qml
         qml/ApplicationSettingsDialog.qml
+        qml/SettingsShortcutsPane.qml
         qml/StorageProfilesDialog.qml
         qml/SettingsGeneralPane.qml
         qml/SettingsLibraryPane.qml
@@ -1139,6 +1142,7 @@ qt_add_qml_module(
         qml/ReviewPersonBar.qml
         qml/ReviewSelectionState.qml
         qml/ReviewDecisionFlow.qml
+        qml/ReviewDecisionShortcuts.qml
         qml/ReviewComparisonState.qml
         qml/ReviewComparisonView.qml
         qml/ReviewCullingState.qml

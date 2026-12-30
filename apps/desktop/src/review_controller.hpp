@@ -572,6 +572,7 @@ class ReviewController final : public QObject {
     Q_INVOKABLE void setPhotoRating(const QString& photo_id, int rating);
     Q_INVOKABLE void setPhotoColorLabel(const QString& photo_id, const QString& color_label);
     Q_INVOKABLE void setPhotoLiked(const QString& photo_id, bool liked);
+    Q_INVOKABLE void togglePhotoLiked(const QString& photo_id);
     Q_INVOKABLE bool
     saveRemoteLibraryConnection(const QString& server_address, const QString& token);
     Q_INVOKABLE QString saveRemoteLibraryConnection(

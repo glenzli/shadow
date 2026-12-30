@@ -19,6 +19,7 @@ import QtQuick.Window
 // - no recipe, persistent state, or image algorithm is owned here.
 Rectangle {
     id: canvas
+    property bool shortcutInputAllowed: true
     objectName: "precisionCanvas"
     Layout.fillWidth: true
     Layout.fillHeight: true
@@ -730,6 +731,7 @@ Rectangle {
                 }
 
                 PrecisionCanvasPickerInput {
+                    shortcutInputAllowed: canvas.shortcutInputAllowed
                     anchors.fill: parent
                     z: 100
                     editor: canvas.editor

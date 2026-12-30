@@ -82,6 +82,14 @@ void ReviewController::setPhotoLiked(const QString& photo_id, const bool liked) 
     );
 }
 
+void ReviewController::togglePhotoLiked(const QString& photo_id) {
+    // Comparison snapshots retain their selection identity. Resolve the
+    // current Like value from the model so repeat toggles see each completed write.
+    if (const auto current = model_.libraryStateFor(photo_id)) {
+        setPhotoLiked(photo_id, !current->liked);
+    }
+}
+
 void ReviewController::undoLastDecision() {
     const bool admitted = !comparison_coordinator_.busy();
     static_cast<void>(decision_coordinator_.undo(admitted));

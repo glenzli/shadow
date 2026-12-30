@@ -5,6 +5,8 @@
         tests/ui_preferences_test.cpp
         src/ui_preferences.cpp
         src/ui_preferences.hpp
+        src/shortcut_preferences.cpp
+        src/shortcut_preferences.hpp
     )
     target_compile_features(shadow-ui-preferences-test PRIVATE cxx_std_20)
     target_include_directories(
@@ -24,6 +26,19 @@
         )
     endif()
     add_test(NAME shadow-desktop-ui-preferences COMMAND shadow-ui-preferences-test)
+
+    add_executable(
+        shadow-shortcut-preferences-test
+        tests/shortcut_preferences_test.cpp
+        src/shortcut_preferences.cpp
+        src/shortcut_preferences.hpp
+    )
+    target_compile_features(shadow-shortcut-preferences-test PRIVATE cxx_std_20)
+    target_include_directories(
+        shadow-shortcut-preferences-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_link_libraries(shadow-shortcut-preferences-test PRIVATE Qt6::Gui)
+    add_test(NAME shadow-desktop-shortcut-preferences COMMAND shadow-shortcut-preferences-test)
 
     add_executable(
         shadow-ai-preferences-test

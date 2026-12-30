@@ -10,6 +10,7 @@ import QtQuick.Controls
 // affordance as one interaction lifecycle.
 Item {
     id: pickerInput
+    property bool shortcutInputAllowed: true
 
     required property var editor
     required property Item previewItem
@@ -37,8 +38,8 @@ Item {
     Shortcut {
         objectName: "retouchBrushSmallerShortcut"
         sequence: "["
-        context: Qt.ApplicationShortcut
-        enabled: pickerInput.enabled && pickerInput.editor.retouchPickerActive
+        enabled: pickerInput.shortcutInputAllowed && pickerInput.enabled
+            && pickerInput.editor.retouchPickerActive
             && !pickerInput.editor.stateBusy
         onActivated: {
             pickerInput.editor.adjustRetouchBrushRadius(-1)
@@ -49,8 +50,8 @@ Item {
     Shortcut {
         objectName: "retouchBrushLargerShortcut"
         sequence: "]"
-        context: Qt.ApplicationShortcut
-        enabled: pickerInput.enabled && pickerInput.editor.retouchPickerActive
+        enabled: pickerInput.shortcutInputAllowed && pickerInput.enabled
+            && pickerInput.editor.retouchPickerActive
             && !pickerInput.editor.stateBusy
         onActivated: {
             pickerInput.editor.adjustRetouchBrushRadius(1)
