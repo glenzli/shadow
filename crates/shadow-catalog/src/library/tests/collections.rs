@@ -1,7 +1,7 @@
 use super::{asset_registration_fixture::register, library_fact_fixture::facts_for};
 use crate::{
-    AlbumKind, Catalog, LibraryPhotoFilter, SetPhotoLibraryState, SmartAlbumQueryV1,
-    library_equipment_key,
+    AlbumKind, Catalog, LibraryFacetKind, LibraryPhotoFilter, LibraryPhotoOrder,
+    SetPhotoLibraryState, SmartAlbumQueryV1, library_equipment_key,
 };
 use shadow_domain::{CollectionId, EntityId, PhotoId};
 
@@ -117,6 +117,26 @@ fn smart_album_query_v1_is_canonical_validated_and_uses_the_indexed_grid() {
             .expect("count smart album"),
         1
     );
+    let scope = LibraryPhotoFilter {
+        album_id: Some(album.id),
+        ..LibraryPhotoFilter::default()
+    };
+    let page = catalog
+        .library_photo_page(&scope, LibraryPhotoOrder::FileNameAscending, None, 16)
+        .expect("page the selected Condition Album in the Library");
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].photo_id, matching.photo_id);
+    assert_eq!(catalog.library_photo_count(&scope).unwrap(), 1);
+    let refinements = LibraryPhotoFilter {
+        liked: Some(false),
+        ..scope.clone()
+    };
+    assert_eq!(catalog.library_photo_count(&refinements).unwrap(), 0);
+    let cameras = catalog
+        .library_facet_page(&scope, LibraryFacetKind::Camera, None, 16)
+        .expect("scope facets by a Condition Album's fixed camera predicate");
+    assert_eq!(cameras.items.len(), 1);
+    assert_eq!(cameras.items[0].photo_count, 1);
 
     assert!(
         catalog

@@ -15,7 +15,6 @@ use super::{
     LibraryPhotoCursorValue, LibraryPhotoFilter, LibraryPhotoOrder, LibraryPhotoPage,
     MAX_LIBRARY_FACET_PAGE_SIZE, MAX_LIBRARY_PAGE_SIZE,
     model::validate_library_photo_filter,
-    query_projection::library_photo_query_parts,
     rows::{read_library_facet, read_library_photo},
 };
 use crate::asset_registration::location_file_name_sort_key;
@@ -41,7 +40,7 @@ impl Catalog {
     ) -> Result<LibraryPhotoPage, CatalogError> {
         validate_library_photo_filter(filter)?;
         let page_size = requested_limit.clamp(1, MAX_LIBRARY_PAGE_SIZE);
-        let (from_sql, where_sql, filter_values) = library_photo_query_parts(filter);
+        let (from_sql, where_sql, filter_values) = self.library_scope_query_parts(filter)?;
 
         let mut page_sql = format!(
             "SELECT p.id, r.id, l.platform, l.native_path, l.display_path,
@@ -127,7 +126,7 @@ impl Catalog {
     /// facets.
     pub fn library_photo_count(&self, filter: &LibraryPhotoFilter) -> Result<u64, CatalogError> {
         validate_library_photo_filter(filter)?;
-        let (from_sql, where_sql, values) = library_photo_query_parts(filter);
+        let (from_sql, where_sql, values) = self.library_scope_query_parts(filter)?;
         let total: i64 = self.connection.query_row(
             &format!("SELECT COUNT(*) {from_sql} WHERE {where_sql}"),
             params_from_iter(values.iter()),
@@ -164,7 +163,7 @@ impl Catalog {
 
         let page_size = requested_limit.clamp(1, MAX_LIBRARY_FACET_PAGE_SIZE);
         let facet_filter = filter_without_facet(filter, kind);
-        let (from_sql, where_sql, mut values) = library_photo_query_parts(&facet_filter);
+        let (from_sql, where_sql, mut values) = self.library_scope_query_parts(&facet_filter)?;
         let spec = library_facet_sql(kind);
 
         let mut sql = format!(

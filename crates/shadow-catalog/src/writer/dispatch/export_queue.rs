@@ -24,6 +24,9 @@ pub(super) fn run_export_queue_message(catalog: &mut Catalog, message: ExportQue
         ExportQueueMessage::JobProgress(job_id, response) => {
             let _ = response.send(catalog.export_job_progress(job_id));
         }
+        ExportQueueMessage::PeekNext(response) => {
+            let _ = response.send(catalog.peek_next_export_item());
+        }
         ExportQueueMessage::ClaimNext(now_ms, response) => {
             let _ = response.send(catalog.claim_next_export_item(now_ms));
         }

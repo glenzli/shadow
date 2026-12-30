@@ -39,6 +39,11 @@ pub(crate) struct RenderedEditExport {
     pub snapshot_digest: [u8; 32],
 }
 
+struct ExportLookahead<'a> {
+    cancellation: &'a CancellationToken,
+    raster_byte_budget: u64,
+}
+
 impl DesktopSession {
     pub(crate) fn render_basic_edit_export(
         &self,
@@ -56,6 +61,34 @@ impl DesktopSession {
         source_path: &str,
         request: &ffi::FfiEditExportRequest,
     ) -> AnyResult<RenderedEditExport> {
+        self.render_export_receipt(photo_id, source_path, request, None)?
+            .context("full-quality export did not produce a raster")
+    }
+
+    pub(crate) fn render_export_lookahead(
+        &self,
+        photo_id: &str,
+        source_path: &str,
+        request: &ffi::FfiEditExportRequest,
+        raster_byte_budget: u64,
+        cancellation: &CancellationToken,
+    ) -> AnyResult<Option<ffi::FfiEditedExportRaster>> {
+        let lookahead = ExportLookahead {
+            cancellation,
+            raster_byte_budget,
+        };
+        Ok(self
+            .render_export_receipt(photo_id, source_path, request, Some(lookahead))?
+            .map(|rendered| rendered.raster))
+    }
+
+    fn render_export_receipt(
+        &self,
+        photo_id: &str,
+        source_path: &str,
+        request: &ffi::FfiEditExportRequest,
+        lookahead: Option<ExportLookahead<'_>>,
+    ) -> AnyResult<Option<RenderedEditExport>> {
         let (photo_id, source) = self.validated_photo_source(photo_id, source_path)?;
         let native_path = catalog_native_path(&source)?;
         if fingerprint_source(&native_path).context("read export source metadata")? != source.source
@@ -74,55 +107,77 @@ impl DesktopSession {
         if request.bit_depth != 8 && request.bit_depth != 16 {
             bail!("export bit depth must be 8 or 16");
         }
+        if let Some(ahead) = &lookahead
+            && (request.bit_depth != 8
+                || ahead.cancellation.is_cancelled()
+                || recipe.foundation.raw_ai_denoise().is_effective())
+        {
+            return Ok(None);
+        }
         let requirements = if request.bit_depth == 16 {
             DetailSessionRequirements::for_high_bit_export(&recipe.plan)
         } else {
             DetailSessionRequirements::for_render_plan(&recipe.plan)
         };
-        // Export has no cancellation surface today. Supplying an explicit
-        // token keeps source resolution on the same contract as preview and
-        // detail without pretending that the queue can currently signal it.
-        let foundation_cancellation = CancellationToken::default();
+        // A claimed output still finishes atomically. A queued lookahead can
+        // stop between tiles and never starts AI or a provider-only decode.
+        let default_cancellation = CancellationToken::default();
+        let cancellation = lookahead.as_ref().map(|ahead| ahead.cancellation);
         let raw_foundation = raw_foundation_ready_for_render(
             &self.raw_foundations,
             &self.raw_foundation_runtime,
             &native_path,
             source.source,
             recipe.foundation.raw_ai_denoise(),
-            &foundation_cancellation,
+            cancellation.unwrap_or(&default_cancellation),
         )?;
         ensure_known_quarantined_raw_does_not_open_for_export(&self.cache_root, &native_path)?;
-        let session = open_export_session(
-            &self.cache_root,
+        let Some(session) = open_export_session(
+            lookahead.is_none().then_some(self.cache_root.as_path()),
             &native_path,
             raw_development_plan,
             recipe.foundation.optics(),
             raw_foundation.as_ref(),
             source.source,
             requirements,
-        )?;
-        let raster = render_export_raster(&session, &recipe.plan, request.bit_depth)?;
+        )?
+        else {
+            return Ok(None);
+        };
+        if let Some(ahead) = &lookahead {
+            let size = recipe
+                .plan
+                .geometry
+                .output_dimensions(session.dimensions())?;
+            let estimated_bytes = u64::from(size.width)
+                .saturating_mul(u64::from(size.height))
+                .saturating_mul(3);
+            if ahead.cancellation.is_cancelled() || estimated_bytes > ahead.raster_byte_budget {
+                return Ok(None);
+            }
+        }
+        let raster = render_export_raster(&session, &recipe.plan, request.bit_depth, cancellation)?;
         if fingerprint_source(&native_path).context("re-read export source metadata")?
             != source.source
         {
             bail!(SOURCE_CHANGED);
         }
-        Ok(RenderedEditExport {
+        Ok(Some(RenderedEditExport {
             raster,
             snapshot_digest: recipe.snapshot_digest,
-        })
+        }))
     }
 }
 
 fn open_export_session(
-    cache_root: &Path,
+    provider_cache_root: Option<&Path>,
     native_path: &Path,
     raw_plan: RawDevelopmentPlan,
     optics: &OpticsSettings,
     raw_foundation: Option<&RawFoundationRenderSelection>,
     source: shadow_catalog::RepresentationFingerprint,
     requirements: DetailSessionRequirements,
-) -> AnyResult<PhotoEditDetailSession> {
+) -> AnyResult<Option<PhotoEditDetailSession>> {
     if let Some(selection) = raw_foundation {
         let loaded = load_raw_foundation_for_render(selection, native_path, source)?;
         let session = match loaded.staging_manifest_path.as_deref() {
@@ -144,7 +199,7 @@ fn open_export_session(
         }
         .context("prepare export from verified AI RAW foundation")?;
         ensure_foundation_development_receipt(raw_plan, session.raw_pipeline_receipt())?;
-        return Ok(session);
+        return Ok(Some(session));
     }
     match PhotoEditDetailSession::open_with_requirements(
         native_path,
@@ -154,9 +209,12 @@ fn open_export_session(
     ) {
         Ok(session) => {
             ensure_foundation_development_receipt(raw_plan, session.raw_pipeline_receipt())?;
-            Ok(session)
+            Ok(Some(session))
         }
         Err(public_decoder_error) => {
+            let Some(cache_root) = provider_cache_root else {
+                return Ok(None);
+            };
             let helper_path = configured_helper_path().ok_or_else(|| {
                 anyhow!(
                     "full-quality RAW export requires the isolated Provider Host RawFrame route; public decoder could not prepare export for {}: {public_decoder_error}",
@@ -185,7 +243,7 @@ fn open_export_session(
                 )
             })?;
             ensure_foundation_development_receipt(raw_plan, session.raw_pipeline_receipt())?;
-            Ok(session)
+            Ok(Some(session))
         }
     }
 }
@@ -194,9 +252,10 @@ fn render_export_raster(
     session: &PhotoEditDetailSession,
     plan: &AdjustmentRenderPlan,
     bit_depth: u8,
+    cancellation: Option<&CancellationToken>,
 ) -> AnyResult<ffi::FfiEditedExportRaster> {
     match bit_depth {
-        8 => render_export_raster8(session, plan),
+        8 => render_export_raster8(session, plan, cancellation),
         16 => render_export_raster16(session, plan),
         _ => bail!("export bit depth must be 8 or 16"),
     }
@@ -205,6 +264,7 @@ fn render_export_raster(
 fn render_export_raster8(
     session: &PhotoEditDetailSession,
     plan: &AdjustmentRenderPlan,
+    cancellation: Option<&CancellationToken>,
 ) -> AnyResult<ffi::FfiEditedExportRaster> {
     let dimensions = plan.geometry.output_dimensions(session.dimensions())?;
     let row_stride_bytes = dimensions
@@ -222,6 +282,9 @@ fn render_export_raster8(
     while y < dimensions.height {
         let mut x = 0;
         while x < dimensions.width {
+            if cancellation.is_some_and(CancellationToken::is_cancelled) {
+                bail!("export lookahead was cancelled");
+            }
             let rect = DetailTileRect {
                 x,
                 y,

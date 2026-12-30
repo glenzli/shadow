@@ -193,7 +193,9 @@ ExportTaskResult ExportTaskRunner::runDurableExport(
 
             bool item_succeeded = false;
             try {
-                const auto receipt = backend->executeDurableExportItem(*item, *raster_run);
+                const auto receipt = backend->executeDurableExportItem(
+                    *item, *raster_run, cancellation_token.get(), pause_token.get()
+                );
                 item_succeeded = true;
                 if (selected_job_id.isEmpty() || item->job_id == selected_job_id) {
                     add_receipt(result, receipt);

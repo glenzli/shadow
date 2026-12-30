@@ -9,11 +9,22 @@ use super::queue_fixtures::{SNAPSHOT_DIGEST, enqueue, seeded_item};
 fn queued_item_freezes_recipe_and_requires_receipt_before_completion() {
     let mut catalog = Catalog::open_in_memory().expect("catalog");
     let job = enqueue(&mut catalog);
+    let queued = catalog
+        .peek_next_export_item()
+        .expect("read queue head")
+        .expect("queued item");
+    assert_eq!(queued.state, ExportItemState::Queued);
+    assert_eq!(queued.attempt_count, 0);
+    assert_eq!(
+        catalog.peek_next_export_item().unwrap(),
+        Some(queued.clone())
+    );
     let claimed = catalog
         .claim_next_export_item(4)
         .expect("claim")
         .expect("one item");
     assert_eq!(claimed.state, ExportItemState::Preparing);
+    assert_eq!(claimed.id, queued.id);
     assert_eq!(claimed.attempt_count, 1);
     assert_eq!(job.state, ExportJobState::Queued);
 

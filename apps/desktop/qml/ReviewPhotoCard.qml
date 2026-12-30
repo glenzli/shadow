@@ -193,26 +193,33 @@ Item {
         }
 
         Rectangle {
+            id: flagMarker
+
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: 10
             anchors.rightMargin: 10
             width: 24
             height: 24
-            radius: Theme.compactControlRadius
-            visible: card.decisionFlag !== "unflagged"
-            color: card.decisionFlag === "picked"
-                ? Theme.successSurface : Theme.dangerSurface
-            border.color: card.decisionFlag === "picked"
-                ? Theme.successBorder : Theme.dangerBorder
+            radius: width / 2
+            visible: card.decisionFlag === "picked" || card.decisionFlag === "rejected"
+            color: "#b3191a1c"
 
-            ShadowIcon {
+            // These glyphs are already white and can be drawn without a tint layer.
+            Image {
                 anchors.centerIn: parent
-                source: card.decisionFlag === "picked"
-                    ? "qrc:/icons/pick.svg" : "qrc:/icons/reject.svg"
-                color: card.decisionFlag === "picked"
-                    ? Theme.successText : Theme.dangerText
-                size: 14
+                width: 16
+                height: 16
+                source: flagMarker.visible
+                    ? (card.decisionFlag === "picked"
+                       ? "qrc:/icons/pick.svg" : "qrc:/icons/reject.svg")
+                    : ""
+                sourceSize: Qt.size(
+                    Math.ceil(width * Screen.devicePixelRatio),
+                    Math.ceil(height * Screen.devicePixelRatio)
+                )
+                fillMode: Image.PreserveAspectFit
+                smooth: true
             }
         }
 

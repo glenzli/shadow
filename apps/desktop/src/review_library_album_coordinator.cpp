@@ -49,6 +49,15 @@ QString ReviewLibraryAlbumCoordinator::albumId() const {
     return album_id_;
 }
 
+const BackendLibraryAlbum* ReviewLibraryAlbumCoordinator::selectedAlbum() const noexcept {
+    for (const auto& album : albums_) {
+        if (album.id == album_id_) {
+            return &album;
+        }
+    }
+    return nullptr;
+}
+
 QVariantList ReviewLibraryAlbumCoordinator::albums() const {
     QVariantList result;
     result.reserve(albums_.size());

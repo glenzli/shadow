@@ -2,6 +2,29 @@
 
 // QML-facing photo decision and organization mutations.
 
+namespace {
+
+[[nodiscard]] bool decision_filter_matches(
+    const BackendLibraryPhotoFilter& filter,
+    const BackendReviewDecisionFlag flag,
+    const int rating
+) {
+    const bool flag_matches = filter.flag == BackendLibraryFlagFilter::Any
+        || (filter.flag == BackendLibraryFlagFilter::Unflagged
+            && flag == BackendReviewDecisionFlag::Unflagged)
+        || (filter.flag == BackendLibraryFlagFilter::Picked
+            && flag == BackendReviewDecisionFlag::Picked)
+        || (filter.flag == BackendLibraryFlagFilter::Rejected
+            && flag == BackendReviewDecisionFlag::Rejected);
+    return flag_matches && (!filter.has_minimum_rating || rating >= filter.minimum_rating);
+}
+
+[[nodiscard]] bool filters_decisions(const BackendLibraryPhotoFilter& filter) {
+    return filter.flag != BackendLibraryFlagFilter::Any || filter.has_minimum_rating;
+}
+
+} // namespace
+
 void ReviewController::setPhotoFlag(const QString& photo_id, const QString& flag) {
     if (remote_library_coordinator_.ownsPresentationPhoto(photo_id)) {
         const auto desired_flag = review_decision_flag_from_name(flag);
@@ -97,21 +120,33 @@ void ReviewController::undoLastDecision() {
 
 void ReviewController::projectDecisionState(const BackendReviewDecisionState& state) {
     const auto previous = model_.decisionFor(state.photo_id);
+    const auto previous_flag = previous && previous->head_sequence < state.head_sequence
+        ? review_decision_flag_from_name(previous->flag)
+        : std::nullopt;
     const QString flag = review_decision_flag_name(state.flag);
     const int rating = static_cast<int>(state.rating);
     const bool projected = model_.updateDecision(state.photo_id, state.head_sequence, flag, rating);
     (void)projected;
     emit decisionChanged(state.photo_id, state.head_sequence, flag, rating);
-    if (filtered_model_.hasActiveServerFilter()) {
+    const auto filter = currentLibraryFilter();
+    const auto* album = album_coordinator_.selectedAlbum();
+    const auto* condition = album && album->kind == BackendLibraryAlbumKind::Smart
+        ? &album->query_filter
+        : nullptr;
+    const auto matches = [&](const BackendReviewDecisionFlag value, const int stars) {
+        return decision_filter_matches(filter, value, stars)
+            && (!condition || decision_filter_matches(*condition, value, stars));
+    };
+    const bool membership_changed = previous_flag
+        ? matches(*previous_flag, previous->rating) != matches(state.flag, rating)
+        : filters_decisions(filter) || (condition && filters_decisions(*condition));
+    if (membership_changed || (!filter.album_id.isEmpty() && !album)) {
         scheduleFilterQuery();
         return;
     }
 
-    // Smart albums can filter by decisions. In an unfiltered Library, only
-    // crossing the five-star threshold changes a sidebar count.
-    if (!previous || previous->head_sequence >= state.head_sequence
-        || !album_coordinator_.albumId().isEmpty()
-        || (previous->rating == 5) != (rating == 5)) {
+    // A global five-star badge can change even when the current results stay put.
+    if (!previous_flag || (previous->rating == 5) != (rating == 5)) {
         refreshLibraryFacets();
     }
 }

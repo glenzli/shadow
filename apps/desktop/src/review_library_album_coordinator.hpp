@@ -51,6 +51,7 @@ public:
     ~ReviewLibraryAlbumCoordinator() override;
 
     [[nodiscard]] QString albumId() const;
+    [[nodiscard]] const BackendLibraryAlbum* selectedAlbum() const noexcept;
     [[nodiscard]] QVariantList albums() const;
     [[nodiscard]] bool busy() const noexcept;
     [[nodiscard]] StatusChannel statusChannel() const noexcept;

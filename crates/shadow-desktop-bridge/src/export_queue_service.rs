@@ -13,7 +13,8 @@ mod raster_run;
 
 use self::output_set::OutputSet;
 pub(crate) use self::raster_run::{
-    DurableExportRasterRun, OwnedDurableExportRaster, new_durable_export_raster_run,
+    DurableExportRasterRun, ExportLookaheadStop, OwnedDurableExportRaster,
+    new_durable_export_raster_run, new_export_lookahead_stop,
 };
 
 use anyhow::{Context, Result as AnyResult, anyhow, bail};

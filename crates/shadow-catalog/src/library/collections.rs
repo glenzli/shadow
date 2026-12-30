@@ -264,6 +264,23 @@ impl Catalog {
         album_id: CollectionId,
     ) -> Result<LibraryPhotoFilter, CatalogError> {
         let album = self.library_album_by_id(album_id)?;
+        Self::query_for_smart_album(&album)
+    }
+
+    pub(super) fn condition_filter_for_scope(
+        &self,
+        album_id: CollectionId,
+    ) -> Result<Option<LibraryPhotoFilter>, CatalogError> {
+        match self.library_album_by_id(album_id) {
+            Ok(album) if album.kind == AlbumKind::Smart => {
+                Self::query_for_smart_album(&album).map(Some)
+            }
+            Ok(_) | Err(CatalogError::AlbumNotFound(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn query_for_smart_album(album: &AlbumRecord) -> Result<LibraryPhotoFilter, CatalogError> {
         match (album.kind, album.query_json.as_deref()) {
             (AlbumKind::Smart, Some(query_json)) => {
                 SmartAlbumQueryV1::from_json(query_json)?.library_filter()

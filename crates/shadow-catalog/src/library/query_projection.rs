@@ -6,17 +6,42 @@
 use rusqlite::types::Value;
 use shadow_domain::EntityId;
 
+use crate::{Catalog, CatalogError};
+
 use super::{
     LibraryPhotoFilter,
     model::{capture_month_bounds, normalize_query_key},
 };
 
+impl Catalog {
+    pub(super) fn library_scope_query_parts(
+        &self,
+        filter: &LibraryPhotoFilter,
+    ) -> Result<(String, String, Vec<Value>), CatalogError> {
+        let Some(album_id) = filter.album_id else {
+            return Ok(library_photo_query_parts(filter));
+        };
+        let Some(condition) = self.condition_filter_for_scope(album_id)? else {
+            return Ok(library_photo_query_parts(filter));
+        };
+
+        // A Condition Album contributes its frozen predicates. Additional
+        // Library refinements narrow those results without changing the album.
+        let refinements = LibraryPhotoFilter {
+            album_id: None,
+            ..filter.clone()
+        };
+        let (from, current, mut values) = library_photo_query_parts(&refinements);
+        let (_, saved, saved_values) = library_photo_query_parts(&condition);
+        values.extend(saved_values);
+        Ok((from, format!("({current}) AND ({saved})"), values))
+    }
+}
+
 // This is one ordered compiler from the validated filter contract to SQL and
 // bound values; splitting individual predicates would make their order drift.
 #[allow(clippy::too_many_lines)]
-pub(super) fn library_photo_query_parts(
-    filter: &LibraryPhotoFilter,
-) -> (String, String, Vec<Value>) {
+fn library_photo_query_parts(filter: &LibraryPhotoFilter) -> (String, String, Vec<Value>) {
     // Both correlated subqueries are backed by the current v1 catalog's
     // `(photo, kind, created)` and `(representation, status, created)` indexes.
     // This keeps one logical row per photo without requiring a directory-derived

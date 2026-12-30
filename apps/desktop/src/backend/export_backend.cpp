@@ -13,18 +13,81 @@
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLoggingCategory>
 #include <QPainter>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <future>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 namespace {
+
+Q_LOGGING_CATEGORY(exportPipelineLog, "shadow.export.pipeline", QtInfoMsg)
+
+// The encoder keeps the current immutable Arc alive. This optional worker is
+// the only other caller of the raster run until it is joined.
+class ExportRasterLookahead final {
+  public:
+    ExportRasterLookahead(const std::atomic_bool* cancellation, const std::atomic_bool* pause)
+        : cancellation_(cancellation), pause_(pause) {}
+
+    ~ExportRasterLookahead() { finish(true); }
+
+    template <typename Prepare>
+    void start(Prepare prepare) {
+        if (!cancellation_ || stopping()) {
+            return;
+        }
+        try {
+            stop_.emplace(shadow::desktop::new_export_lookahead_stop());
+            const auto* token = &**stop_;
+            work_ = std::async(std::launch::async, [prepare = std::move(prepare), token] {
+                return prepare(*token);
+            });
+        } catch (const std::exception&) {
+            qCDebug(exportPipelineLog) << "Export lookahead worker unavailable";
+        }
+    }
+
+    void finish(const bool discard = false) noexcept {
+        if (!work_.valid()) {
+            return;
+        }
+        if (discard || stopping()) {
+            (*stop_)->cancel();
+        }
+        while (work_.wait_for(std::chrono::milliseconds(8)) != std::future_status::ready) {
+            if (stopping()) {
+                (*stop_)->cancel();
+            }
+        }
+        try {
+            static_cast<void>(work_.get());
+        } catch (const std::exception&) {
+            // A failed speculation leaves the queue unchanged. A subsequent
+            // claim uses the ordinary path and owns any terminal error.
+            qCDebug(exportPipelineLog) << "Export lookahead did not prepare pixels";
+        }
+    }
+
+  private:
+    [[nodiscard]] bool stopping() const noexcept {
+        return (cancellation_ && cancellation_->load(std::memory_order_acquire))
+            || (pause_ && pause_->load(std::memory_order_acquire));
+    }
+
+    const std::atomic_bool* cancellation_;
+    const std::atomic_bool* pause_;
+    std::optional<rust::Box<shadow::desktop::ExportLookaheadStop>> stop_;
+    std::future<bool> work_;
+};
 
 [[nodiscard]] QString qstring(const rust::String& value) {
     const auto length = std::min<std::size_t>(
@@ -345,9 +408,13 @@ std::shared_ptr<ExportBackend::RasterRun> ExportBackend::beginRasterRun() const 
 }
 
 BackendExportReceipt ExportBackend::executeDurableExportItem(
-    const BackendDurableExportItem& item, RasterRun& raster_run
+    const BackendDurableExportItem& item,
+    RasterRun& raster_run,
+    const std::atomic_bool* cancellation,
+    const std::atomic_bool* pause
 ) const {
     auto& bridge = *raster_run.bridge;
+    ExportRasterLookahead lookahead(cancellation, pause);
     std::uint8_t stage = 0;
     bool publication_recorded = false;
     bool rust_owns_item = false;
@@ -404,7 +471,21 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
 
         session_->begin_durable_export_write(item.item_id.toStdString());
         stage = 3;
+        qCDebug(exportPipelineLog) << "Export encoding started" << item.item_id;
+        if (options.tiff_bit_depth == 8) {
+            lookahead.start([this, &bridge, &item](const auto& stop) {
+                const bool ready = bridge.prepare_next_photo(
+                    *session_, item.job_id.toStdString(), item.photo_id.toStdString(), stop
+                );
+                if (ready) {
+                    qCDebug(exportPipelineLog) << "Next photo raster ready during export"
+                                               << item.item_id;
+                }
+                return ready;
+            });
+        }
         auto staged = stage_export_raster(raster->pixels(), item.output_path, options);
+        qCDebug(exportPipelineLog) << "Export encoding finished" << item.item_id;
         auto& receipt = staged.receipt;
         auto frozen = QJsonDocument::fromJson(receipt.receipt_json.toUtf8()).object();
         frozen.insert("photoId", item.photo_id);
@@ -430,8 +511,10 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
             throw std::runtime_error("the export size changed after staging");
         }
         session_->finish_durable_export_publication(item.item_id.toStdString(), item.attempt_count);
+        lookahead.finish();
         return std::move(staged.receipt);
     } catch (const ExportOutputConflict&) {
+        lookahead.finish(true);
         bridge.clear();
         if (rust_owns_item) {
             throw;
@@ -447,6 +530,7 @@ BackendExportReceipt ExportBackend::executeDurableExportItem(
         }
         throw;
     } catch (const std::exception& error) {
+        lookahead.finish(true);
         bridge.clear();
         if (publication_recorded) {
             // A recorded attempt may already have published its bytes.

@@ -120,7 +120,8 @@ use crate::{cache_maintenance_service::CacheMaintenanceService, library_service:
 use detail_tile_cache::EditDetailSessionCache;
 use edit_preview::{OwnedEditedPreview, WarmEditPreviewSessionCache};
 use export_queue_service::{
-    DurableExportRasterRun, OwnedDurableExportRaster, new_durable_export_raster_run,
+    DurableExportRasterRun, ExportLookaheadStop, OwnedDurableExportRaster,
+    new_durable_export_raster_run, new_export_lookahead_stop,
 };
 use history_service::HistoryService;
 use library_server_host::{LibraryServerHost, open_library_server_host_ffi};
@@ -2642,6 +2643,7 @@ mod ffi {
         ) -> Vec<u8>;
         type DesktopSession;
         type DurableExportRasterRun;
+        type ExportLookaheadStop;
         type OwnedDurableExportRaster;
         type LibraryServerHost;
         type OwnedEditedPreview;
@@ -3612,6 +3614,15 @@ mod ffi {
         ) -> Result<Box<OwnedDurableExportRaster>>;
         fn pixels(self: &OwnedDurableExportRaster) -> &FfiEditedExportRaster;
         fn clear(self: &mut DurableExportRasterRun);
+        fn new_export_lookahead_stop() -> Box<ExportLookaheadStop>;
+        fn cancel(self: &ExportLookaheadStop);
+        fn prepare_next_photo(
+            self: &mut DurableExportRasterRun,
+            session: &DesktopSession,
+            current_job_id: &str,
+            current_photo_id: &str,
+            stop: &ExportLookaheadStop,
+        ) -> Result<bool>;
         fn execute_durable_raw_dng_item(
             self: &DesktopSession,
             item: &FfiDurableExportItem,

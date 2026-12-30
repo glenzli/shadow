@@ -311,11 +311,14 @@ Popup {
                     Layout.fillWidth: true
                     spacing: 6
 
-                    BusyIndicator {
+                    Loader {
                         Layout.preferredWidth: 18
                         Layout.preferredHeight: 18
-                        visible: dialog.exportController.busy
-                        running: visible
+                        // Once the count is known the bar already explains progress.
+                        active: dialog.opened && dialog.exportController.busy
+                            && dialog.exportController.totalCount === 0
+                        visible: active
+                        sourceComponent: BusyIndicator {}
                     }
 
                     Label {
@@ -333,7 +336,7 @@ Popup {
                     id: exportProgress
                     Layout.fillWidth: true
                     Layout.preferredHeight: 4
-                    visible: dialog.exportController.busy
+                    visible: dialog.exportController.busy && dialog.exportController.totalCount > 0
                     from: 0
                     to: Math.max(1, dialog.exportController.totalCount)
                     value: Math.min(

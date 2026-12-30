@@ -9,10 +9,7 @@ use shadow_domain::{PhotoId, RepresentationId};
 
 use crate::{Catalog, CatalogError, row_codec::read_id};
 
-use super::{
-    LibraryPhotoFilter, model::validate_library_photo_filter,
-    query_projection::library_photo_query_parts,
-};
+use super::{LibraryPhotoFilter, model::validate_library_photo_filter};
 
 /// Maximum number of columns or rows accepted for one spatial aggregation.
 pub const MAX_LIBRARY_MAP_GRID_AXIS: u16 = 128;
@@ -79,7 +76,7 @@ impl Catalog {
         validate_library_photo_filter(filter)?;
         validate_map_request(viewport, grid)?;
 
-        let (from_sql, where_sql, filter_values) = library_photo_query_parts(filter);
+        let (from_sql, where_sql, filter_values) = self.library_scope_query_parts(filter)?;
         let crosses_antimeridian = viewport.west_longitude_e7 > viewport.east_longitude_e7;
         let normalized_east = if crosses_antimeridian {
             i64::from(viewport.east_longitude_e7) + 3_600_000_000_i64

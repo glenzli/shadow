@@ -146,6 +146,15 @@ impl CatalogHandle {
         })
     }
 
+    /// Reads the next queued export item without advancing its state or attempt.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError`] when the actor or persisted queue is unavailable.
+    pub fn peek_next_export_item(&self) -> Result<Option<ExportItemRecord>, CatalogError> {
+        self.request(|response| Message::ExportQueue(ExportQueueMessage::PeekNext(response)))
+    }
+
     /// Claims the next queued export item, atomically moving it to preparing.
     ///
     /// # Errors

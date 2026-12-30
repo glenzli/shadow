@@ -33,6 +33,7 @@ pub(in crate::writer) enum ExportQueueMessage {
         ExportJobId,
         SyncSender<Result<ExportJobProgress, CatalogError>>,
     ),
+    PeekNext(SyncSender<Result<Option<ExportItemRecord>, CatalogError>>),
     ClaimNext(
         i64,
         SyncSender<Result<Option<ExportItemRecord>, CatalogError>>,

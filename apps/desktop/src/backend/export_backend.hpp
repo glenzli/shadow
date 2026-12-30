@@ -6,6 +6,7 @@
 #include <QVariantList>
 #include <QVector>
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -95,7 +96,10 @@ class ExportBackend final {
     [[nodiscard]] std::optional<BackendDurableExportItem> claimNextDurableExportItem() const;
     [[nodiscard]] std::shared_ptr<RasterRun> beginRasterRun() const;
     [[nodiscard]] BackendExportReceipt executeDurableExportItem(
-        const BackendDurableExportItem& item, RasterRun& raster_run
+        const BackendDurableExportItem& item,
+        RasterRun& raster_run,
+        const std::atomic_bool* cancellation = nullptr,
+        const std::atomic_bool* pause = nullptr
     ) const;
     void cancelDurableExportJob(const QString& job_id) const;
     [[nodiscard]] BackendDurableExportProgress durableExportProgress(const QString& job_id) const;

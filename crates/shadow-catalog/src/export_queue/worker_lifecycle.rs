@@ -1,6 +1,6 @@
 //! Resumable worker transitions, receipts, cancellation, and startup recovery.
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use shadow_domain::EntityId;
 
 use crate::{Catalog, CatalogError, cache_artifact::non_negative_u64, row_codec::read_id};
@@ -17,6 +17,20 @@ use super::{
 };
 
 impl Catalog {
+    /// Reads the same queue head that a claim would select, without taking ownership.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError`] if the persisted queue cannot be read.
+    pub fn peek_next_export_item(&self) -> Result<Option<ExportItemRecord>, CatalogError> {
+        let Some(id) = next_queued_export_id(&self.connection)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .export_item(id)?
+            .filter(|item| item.state == ExportItemState::Queued))
+    }
+
     /// Claims the oldest queued item atomically, moving it to `Preparing`.
     ///
     /// The Catalog actor serializes callers today; keeping this operation
@@ -30,14 +44,7 @@ impl Catalog {
         now_ms: i64,
     ) -> Result<Option<ExportItemRecord>, CatalogError> {
         let transaction = self.connection.transaction()?;
-        let id = transaction
-            .query_row(
-                "SELECT id FROM export_items WHERE state = 'queued'
-                 ORDER BY created_at_ms, job_id, position, id LIMIT 1",
-                [],
-                |row| read_id::<ExportItemId>(row, 0),
-            )
-            .optional()?;
+        let id = next_queued_export_id(&transaction)?;
         let Some(id) = id else {
             transaction.commit()?;
             return Ok(None);
@@ -205,6 +212,18 @@ impl Catalog {
             CatalogError::InvalidExport("recovered export item count exceeds usize".into())
         })
     }
+}
+
+fn next_queued_export_id(connection: &Connection) -> Result<Option<ExportItemId>, CatalogError> {
+    connection
+        .query_row(
+            "SELECT id FROM export_items WHERE state = 'queued'
+             ORDER BY created_at_ms, job_id, position, id LIMIT 1",
+            [],
+            |row| read_id::<ExportItemId>(row, 0),
+        )
+        .optional()
+        .map_err(Into::into)
 }
 
 pub(super) fn transition_export_item_in_transaction(

@@ -359,10 +359,12 @@ Item {
                 }
             }
 
-            BusyIndicator {
+            // Remove the indicator when it stops. A hidden panel cannot
+            // complete the style's render-thread fade-out animation.
+            Loader {
                 anchors.centerIn: parent
-                running: root.controller.libraryKeywordsBusy
-                visible: running
+                active: root.visible && root.controller.libraryKeywordsBusy
+                sourceComponent: BusyIndicator {}
             }
         }
 
